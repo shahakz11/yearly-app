@@ -21,6 +21,11 @@ var EVENTS_LIST_FIELDS =
   'nextPageToken,items(id,summary,description,start,end,reminders,recurringEventId)';
 var CALENDAR_LIST_MAX_RESULTS = 250;
 var CALENDAR_LIST_FIELDS = 'nextPageToken,items(id,summary,primary,accessRole,timeZone)';
+var MAX_CALENDAR_LIST_PAGES = 20;
+var MAX_EVENTS_PAGES_PER_CALENDAR = 20;
+var CALENDAR_API_MAX_RETRIES = 3;
+var CALENDAR_API_BASE_DELAY_MS = 250;
+var CALENDAR_API_MAX_DELAY_MS = 2000;
 var MAX_ENRICHMENT_SNAPSHOTS = 50;
 var MAX_SNAPSHOT_PROPERTY_BYTES = 7500;
 var MAX_SNAPSHOT_TOTAL_BYTES = 450 * 1024;
@@ -586,7 +591,172 @@ function getV3EventEndDate(event, fallbackStart) {
 }
 
 /**
- * Lists all CalendarList entries via Calendar Advanced Service with pagination.
+ * Determines whether a Calendar Advanced Service error is transient and safe to retry.
+ * Retries HTTP 429, HTTP 5xx, and 403 rate-limit/quota errors, while immediately rejecting
+ * OAuth/authorization errors, 400/401/404 errors, and 403 permission errors.
+ *
+ * @param {*} err
+ * @return {boolean}
+ */
+function isRetryableCalendarApiError(err) {
+  if (!err) return false;
+  if (isAuthorizationError(err)) return false;
+
+  var statusCode = null;
+  if (typeof err === 'object') {
+    var rawCode =
+      err.code !== undefined
+        ? err.code
+        : err.status !== undefined
+          ? err.status
+          : err.statusCode !== undefined
+            ? err.statusCode
+            : err.details && err.details.code !== undefined
+              ? err.details.code
+              : null;
+    if (rawCode !== null && rawCode !== undefined && rawCode !== '') {
+      var parsedCode = Number(rawCode);
+      if (!isNaN(parsedCode) && parsedCode > 0) {
+        statusCode = parsedCode;
+      }
+    }
+  }
+
+  var textParts = [];
+  if (typeof err === 'string') {
+    textParts.push(err);
+  } else if (typeof err === 'object') {
+    if (err.message) textParts.push(String(err.message));
+    if (err.reason) textParts.push(String(err.reason));
+    if (err.details && typeof err.details === 'object') {
+      if (err.details.message) textParts.push(String(err.details.message));
+      if (Array.isArray(err.details.errors)) {
+        for (var ei = 0; ei < err.details.errors.length; ei++) {
+          var detailErr = err.details.errors[ei];
+          if (detailErr && detailErr.reason) textParts.push(String(detailErr.reason));
+          if (detailErr && detailErr.message) textParts.push(String(detailErr.message));
+        }
+      }
+    }
+  }
+  if (textParts.length === 0) {
+    textParts.push(String(err));
+  }
+  var combinedLower = textParts.join(' ').toLowerCase();
+
+  if (statusCode === null) {
+    var statusMatch = combinedLower.match(/\b(400|401|403|404|429|5\d{2})\b/);
+    if (statusMatch) {
+      statusCode = parseInt(statusMatch[1], 10);
+    }
+  }
+
+  if (statusCode === 400 || statusCode === 401 || statusCode === 404) {
+    return false;
+  }
+
+  if (statusCode === 429 || (statusCode !== null && statusCode >= 500 && statusCode <= 599)) {
+    return true;
+  }
+
+  if (
+    combinedLower.indexOf('ratelimitexceeded') !== -1 ||
+    combinedLower.indexOf('userratelimitexceeded') !== -1 ||
+    combinedLower.indexOf('quotaexceeded') !== -1 ||
+    combinedLower.indexOf('rate limit exceeded') !== -1 ||
+    combinedLower.indexOf('too many requests') !== -1 ||
+    combinedLower.indexOf('backend error') !== -1 ||
+    combinedLower.indexOf('service unavailable') !== -1 ||
+    combinedLower.indexOf('internal error') !== -1 ||
+    combinedLower.indexOf('internal server error') !== -1 ||
+    combinedLower.indexOf('bad gateway') !== -1 ||
+    combinedLower.indexOf('gateway timeout') !== -1
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Executes a Google Calendar Advanced Service RPC with bounded exponential backoff and jitter.
+ * Retries transient 429, 403 rate-limit, and 5xx errors via Utilities.sleep while rethrowing
+ * non-retryable errors immediately.
+ *
+ * @param {string} operationName Short operation identifier for structured diagnostics
+ * @param {function(): *} fn RPC invocation callback
+ * @param {Object} [options] Optional `{ maxRetries, baseDelayMs, maxDelayMs, sleepFn, randomFn }`
+ * @return {*}
+ */
+function callCalendarApiWithRetry(operationName, fn, options) {
+  var opts = options || {};
+  var maxRetries =
+    typeof opts.maxRetries === 'number' && opts.maxRetries >= 0
+      ? Math.floor(opts.maxRetries)
+      : CALENDAR_API_MAX_RETRIES;
+  var baseDelayMs =
+    typeof opts.baseDelayMs === 'number' && opts.baseDelayMs > 0
+      ? opts.baseDelayMs
+      : CALENDAR_API_BASE_DELAY_MS;
+  var maxDelayMs =
+    typeof opts.maxDelayMs === 'number' && opts.maxDelayMs > 0
+      ? opts.maxDelayMs
+      : CALENDAR_API_MAX_DELAY_MS;
+  var sleepFn =
+    typeof opts.sleepFn === 'function'
+      ? opts.sleepFn
+      : typeof Utilities !== 'undefined' && Utilities && typeof Utilities.sleep === 'function'
+        ? function (ms) {
+            Utilities.sleep(ms);
+          }
+        : null;
+  var randomFn = typeof opts.randomFn === 'function' ? opts.randomFn : Math.random;
+
+  var attempt = 0;
+  while (true) {
+    try {
+      return fn();
+    } catch (err) {
+      if (attempt >= maxRetries || !isRetryableCalendarApiError(err)) {
+        throw err;
+      }
+      var expDelay = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt));
+      var jitterCap = Math.min(100, Math.max(1, Math.floor(baseDelayMs / 2)));
+      var jitter = Math.floor(Math.max(0, Math.min(0.999999, Number(randomFn()) || 0)) * jitterCap);
+      var delayMs = Math.min(maxDelayMs, expDelay + jitter);
+      attempt += 1;
+      logAddOnWarn(
+        'AddOn:callCalendarApiWithRetry',
+        '[Auto-Gifter] Retrying transient Calendar API error on ' +
+          (operationName || 'Calendar.RPC') +
+          ' (attempt ' +
+          attempt +
+          '/' +
+          maxRetries +
+          ', wait ' +
+          delayMs +
+          'ms): ' +
+          err,
+        {
+          operation: operationName || 'Calendar.RPC',
+          attempt: attempt,
+          maxRetries: maxRetries,
+          delayMs: delayMs,
+        },
+        err
+      );
+      if (sleepFn) {
+        try {
+          sleepFn(delayMs);
+        } catch (_) {}
+      }
+    }
+  }
+}
+
+/**
+ * Lists all CalendarList entries via Calendar Advanced Service with bounded pagination,
+ * cycle detection, and transient retry backoff.
  * Falls back gracefully if CalendarList is unavailable.
  *
  * @return {Array<Object>}
@@ -602,6 +772,8 @@ function listAllCalendarListEntries() {
   }
   try {
     var pageToken = null;
+    var pageCount = 0;
+    var seenPageTokens = {};
     do {
       var args = {
         maxResults: CALENDAR_LIST_MAX_RESULTS,
@@ -610,14 +782,38 @@ function listAllCalendarListEntries() {
       if (pageToken) {
         args.pageToken = pageToken;
       }
-      var resp = Calendar.CalendarList.list(args);
+      var resp = callCalendarApiWithRetry('CalendarList.list', function () {
+        return Calendar.CalendarList.list(args);
+      });
       if (resp && Array.isArray(resp.items)) {
         for (var i = 0; i < resp.items.length; i++) {
           entries.push(resp.items[i]);
         }
       }
       pageToken = resp && resp.nextPageToken ? resp.nextPageToken : null;
-    } while (pageToken);
+      pageCount += 1;
+      if (pageToken) {
+        if (seenPageTokens[pageToken]) {
+          logAddOnWarn(
+            'AddOn:listAllCalendarListEntries',
+            '[Auto-Gifter] Stopping CalendarList pagination due to repeated nextPageToken.',
+            { pageCount: pageCount }
+          );
+          break;
+        }
+        seenPageTokens[pageToken] = true;
+        if (pageCount >= MAX_CALENDAR_LIST_PAGES) {
+          logAddOnWarn(
+            'AddOn:listAllCalendarListEntries',
+            '[Auto-Gifter] Reached MAX_CALENDAR_LIST_PAGES (' +
+              MAX_CALENDAR_LIST_PAGES +
+              '); stopping pagination.',
+            { pageCount: pageCount, maxPages: MAX_CALENDAR_LIST_PAGES }
+          );
+          break;
+        }
+      }
+    } while (pageToken && pageCount < MAX_CALENDAR_LIST_PAGES);
   } catch (err) {
     logAddOnWarn(
       'AddOn:listAllCalendarListEntries',
@@ -630,7 +826,8 @@ function listAllCalendarListEntries() {
 }
 
 /**
- * Lists all events in a calendar within [startDate, endDate] via Calendar.Events.list.
+ * Lists all events in a calendar within [startDate, endDate] via Calendar.Events.list
+ * with bounded pagination, cycle detection, and transient retry backoff.
  *
  * @param {string} calendarId
  * @param {Date} startDate
@@ -647,6 +844,8 @@ function listEventsInRange(calendarId, startDate, endDate) {
     return items;
   }
   var pageToken = null;
+  var pageCount = 0;
+  var seenPageTokens = {};
   do {
     var args = {
       timeMin: startDate.toISOString(),
@@ -659,14 +858,42 @@ function listEventsInRange(calendarId, startDate, endDate) {
     if (pageToken) {
       args.pageToken = pageToken;
     }
-    var resp = Calendar.Events.list(calendarId, args);
+    var resp = callCalendarApiWithRetry('Events.list', function () {
+      return Calendar.Events.list(calendarId, args);
+    });
     if (resp && Array.isArray(resp.items)) {
       for (var i = 0; i < resp.items.length; i++) {
         items.push(resp.items[i]);
       }
     }
     pageToken = resp && resp.nextPageToken ? resp.nextPageToken : null;
-  } while (pageToken);
+    pageCount += 1;
+    if (pageToken) {
+      if (seenPageTokens[pageToken]) {
+        logAddOnWarn(
+          'AddOn:listEventsInRange',
+          '[Auto-Gifter] Stopping Events.list pagination due to repeated nextPageToken.',
+          { calendarId: calendarId, pageCount: pageCount }
+        );
+        break;
+      }
+      seenPageTokens[pageToken] = true;
+      if (pageCount >= MAX_EVENTS_PAGES_PER_CALENDAR) {
+        logAddOnWarn(
+          'AddOn:listEventsInRange',
+          '[Auto-Gifter] Reached MAX_EVENTS_PAGES_PER_CALENDAR (' +
+            MAX_EVENTS_PAGES_PER_CALENDAR +
+            '); stopping pagination.',
+          {
+            calendarId: calendarId,
+            pageCount: pageCount,
+            maxPages: MAX_EVENTS_PAGES_PER_CALENDAR,
+          }
+        );
+        break;
+      }
+    }
+  } while (pageToken && pageCount < MAX_EVENTS_PAGES_PER_CALENDAR);
   return items;
 }
 
@@ -725,7 +952,9 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
     for (var j = 0; j < idsToTry.length; j++) {
       var candidateId = idsToTry[j];
       try {
-        var event = Calendar.Events.get(calId, candidateId);
+        var event = callCalendarApiWithRetry('Events.get', function () {
+          return Calendar.Events.get(calId, candidateId);
+        });
         if (event) {
           logAddOnInfo(
             '[Auto-Gifter] Found event by ID: ' + candidateId + ' in calendar: ' + calId
@@ -1592,9 +1821,13 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
   var shell = Object.assign({}, record, {
     originalDescription: '',
     masterOriginalDescription: record.masterOriginalDescription !== null ? '' : null,
+    descriptionTruncated: true,
   });
   var baseBytes = getUtf8ByteLength(JSON.stringify(shell));
   var remaining = Math.max(0, maxBytes - baseBytes);
+
+  var origBefore = record.originalDescription;
+  var masterBefore = record.masterOriginalDescription;
 
   if (hasOrig && hasMaster) {
     var origJsonExtra = getUtf8ByteLength(JSON.stringify(record.originalDescription)) - 2;
@@ -1632,13 +1865,33 @@ function boundSnapshotRecordToBytes(record, maxBytes) {
     );
   }
 
+  if (
+    record.originalDescription !== origBefore ||
+    record.masterOriginalDescription !== masterBefore
+  ) {
+    record.descriptionTruncated = true;
+  }
+
   serialized = JSON.stringify(record);
   if (getUtf8ByteLength(serialized) > maxBytes) {
     record.originalDescription = '';
     if (record.masterOriginalDescription !== null) {
       record.masterOriginalDescription = '';
     }
+    record.descriptionTruncated = true;
     serialized = JSON.stringify(record);
+  }
+  if (record.descriptionTruncated) {
+    logAddOnWarn(
+      'AddOn:saveEnrichmentSnapshot',
+      '[Auto-Gifter] Truncated oversized Undo snapshot description to fit UserProperties 9 KB limit.',
+      {
+        eventId: record.eventId || '',
+        maxBytes: maxBytes,
+        finalBytes: getUtf8ByteLength(serialized),
+        descriptionTruncated: true,
+      }
+    );
   }
   return serialized;
 }
@@ -1997,18 +2250,34 @@ function saveEnrichmentSnapshot(
       totalSnapshotBytes += bytes;
     }
 
+    var totalQuotaEvictedCount = 0;
     while (index.length > 1 && totalSnapshotBytes > MAX_SNAPSHOT_TOTAL_BYTES) {
       var quotaEvictedKey = index.shift();
       totalSnapshotBytes -= entrySizes[quotaEvictedKey] || 0;
+      totalQuotaEvictedCount += 1;
       if (quotaEvictedKey && typeof userProps.deleteProperty === 'function') {
         try {
           userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + quotaEvictedKey);
         } catch (_) {}
       }
     }
+    if (totalQuotaEvictedCount > 0) {
+      logAddOnWarn(
+        'AddOn:saveEnrichmentSnapshot',
+        '[Auto-Gifter] Evicted ' +
+          totalQuotaEvictedCount +
+          ' oldest Undo snapshot(s) to stay within total UserProperties budget.',
+        {
+          evictedCount: totalQuotaEvictedCount,
+          remainingBytes: totalSnapshotBytes,
+          maxTotalBytes: MAX_SNAPSHOT_TOTAL_BYTES,
+        }
+      );
+    }
 
     // Persist snapshot and index, evicting oldest snapshots if PropertiesService throws a quota error
     var persisted = false;
+    var writeErrorEvictedCount = 0;
     while (!persisted) {
       try {
         userProps.setProperty(SNAPSHOT_PROP_PREFIX + key, serializedRecord);
@@ -2017,6 +2286,7 @@ function saveEnrichmentSnapshot(
       } catch (writeErr) {
         if (index.length > 1) {
           var oldestKey = index.shift();
+          writeErrorEvictedCount += 1;
           if (oldestKey && typeof userProps.deleteProperty === 'function') {
             try {
               userProps.deleteProperty(SNAPSHOT_PROP_PREFIX + oldestKey);
@@ -2026,6 +2296,15 @@ function saveEnrichmentSnapshot(
           throw writeErr;
         }
       }
+    }
+    if (writeErrorEvictedCount > 0) {
+      logAddOnWarn(
+        'AddOn:saveEnrichmentSnapshot',
+        '[Auto-Gifter] Evicted ' +
+          writeErrorEvictedCount +
+          ' oldest Undo snapshot(s) after PropertiesService quota error.',
+        { evictedCount: writeErrorEvictedCount }
+      );
     }
 
     return record;
@@ -3018,7 +3297,9 @@ function clearEventPopupReminders(event, calendarId) {
   var targetCalId = calendarId || event._calendarId || 'primary';
   var emptyReminders = { useDefault: false, overrides: [] };
   try {
-    Calendar.Events.patch({ reminders: emptyReminders }, targetCalId, event.id);
+    callCalendarApiWithRetry('Events.patch', function () {
+      return Calendar.Events.patch({ reminders: emptyReminders }, targetCalId, event.id);
+    });
     event.reminders = emptyReminders;
     logAddOnInfo('[Auto-Gifter] Cleared popup reminders for sent celebration ' + event.id);
     return true;
@@ -3110,7 +3391,9 @@ function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
   if (!remindersPayload) return;
 
   try {
-    Calendar.Events.patch({ reminders: remindersPayload }, targetCalId, event.id);
+    callCalendarApiWithRetry('Events.patch', function () {
+      return Calendar.Events.patch({ reminders: remindersPayload }, targetCalId, event.id);
+    });
     event.reminders = remindersPayload;
     logAddOnInfo(
       '[Auto-Gifter] Applied reminders (' +
@@ -3236,8 +3519,10 @@ function enrichCalendarEvent(
         typeof Calendar.Events.get === 'function'
       ) {
         try {
-          var masterBefore = Calendar.Events.get(targetCalId, event.recurringEventId, {
-            fields: 'description,reminders',
+          var masterBefore = callCalendarApiWithRetry('Events.get', function () {
+            return Calendar.Events.get(targetCalId, event.recurringEventId, {
+              fields: 'description,reminders',
+            });
           });
           if (masterBefore) {
             masterOrigDesc =
@@ -3278,7 +3563,9 @@ function enrichCalendarEvent(
       }
       var instancePatched = false;
       try {
-        Calendar.Events.patch(patchBody, targetCalId, targetEventId);
+        callCalendarApiWithRetry('Events.patch', function () {
+          return Calendar.Events.patch(patchBody, targetCalId, targetEventId);
+        });
         if (descriptionChanged) {
           event.description = enrichedDescription;
         }
@@ -3311,7 +3598,9 @@ function enrichCalendarEvent(
       // 4. Update recurring master event if applicable
       if (event.recurringEventId && event.recurringEventId !== targetEventId) {
         try {
-          Calendar.Events.patch(patchBody, targetCalId, event.recurringEventId);
+          callCalendarApiWithRetry('Events.patch', function () {
+            return Calendar.Events.patch(patchBody, targetCalId, event.recurringEventId);
+          });
           logAddOnInfo('[Auto-Gifter] Recurring series description updated.');
           success = true;
         } catch (err) {
@@ -3428,7 +3717,9 @@ function enrichCalendarEvent(
           if (targetReminders) {
             targetPatch.reminders = targetReminders;
           }
-          Calendar.Events.patch(targetPatch, 'primary', targetEvent.id);
+          callCalendarApiWithRetry('Events.patch', function () {
+            return Calendar.Events.patch(targetPatch, 'primary', targetEvent.id);
+          });
           targetEvent.description = targetDescription;
           if (targetReminders) {
             targetEvent.reminders = targetReminders;
@@ -3469,7 +3760,9 @@ function enrichCalendarEvent(
           newEventResource.reminders = remindersPayload;
         }
 
-        var created = Calendar.Events.insert(newEventResource, 'primary');
+        var created = callCalendarApiWithRetry('Events.insert', function () {
+          return Calendar.Events.insert(newEventResource, 'primary');
+        });
         if (created) {
           if (targetEventId && created.id) {
             var companionSnapshotPayload = {
@@ -4693,7 +4986,9 @@ function getActiveCalendarIdentity() {
       Calendar.Calendars &&
       typeof Calendar.Calendars.get === 'function'
     ) {
-      var primaryCal = Calendar.Calendars.get('primary', { fields: 'id' });
+      var primaryCal = callCalendarApiWithRetry('Calendars.get', function () {
+        return Calendar.Calendars.get('primary', { fields: 'id' });
+      });
       if (primaryCal && typeof primaryCal.id === 'string' && primaryCal.id.indexOf('@') !== -1) {
         var trimmedCalId = primaryCal.id.trim();
         if (helper && typeof helper.cachePrimaryCalendarMetadata === 'function') {
@@ -4711,9 +5006,11 @@ function getActiveCalendarIdentity() {
       Calendar.CalendarList &&
       typeof Calendar.CalendarList.list === 'function'
     ) {
-      var calList = Calendar.CalendarList.list({
-        maxResults: CALENDAR_LIST_MAX_RESULTS,
-        fields: CALENDAR_LIST_FIELDS,
+      var calList = callCalendarApiWithRetry('CalendarList.list', function () {
+        return Calendar.CalendarList.list({
+          maxResults: CALENDAR_LIST_MAX_RESULTS,
+          fields: CALENDAR_LIST_FIELDS,
+        });
       });
       var items = calList && Array.isArray(calList.items) ? calList.items : [];
       for (var i = 0; i < items.length; i++) {
@@ -5323,7 +5620,9 @@ function onQuickAddCelebration(e) {
         .build();
     }
 
-    Calendar.Events.insert(built.resource, 'primary');
+    callCalendarApiWithRetry('Events.insert', function () {
+      return Calendar.Events.insert(built.resource, 'primary');
+    });
 
     var refreshedCard = onCalendarHomepage(e);
     return CardService.newActionResponseBuilder()
@@ -5457,10 +5756,11 @@ function onSaveAddonSettings(e) {
   }
   saveAutoEnrichOnSyncEnabled(autoEnrichEnabled);
 
+  var triggerRemovalResult = null;
   if (weeklyEnabled) {
     ensureWeeklyTriggerInstalled();
   } else {
-    removeWeeklyTrigger();
+    triggerRemovalResult = removeWeeklyTrigger();
   }
 
   var notificationText;
@@ -5483,6 +5783,11 @@ function onSaveAddonSettings(e) {
       ' (' +
       reminderChannel +
       '). Existing enriched events update when you re-sync.';
+  }
+
+  if (triggerRemovalResult && triggerRemovalResult.skippedDueToLock) {
+    notificationText +=
+      ' Weekly auto-sync is currently running; trigger removal was deferred and will retry automatically (or save settings again shortly).';
   }
 
   var responseBuilder = CardService.newActionResponseBuilder().setNotification(
@@ -7536,7 +7841,12 @@ function onUndoEnrichCalendarEvent(e) {
         .build();
     }
     try {
-      Calendar.Events.remove(snapshot.companionCalendarId || 'primary', snapshot.companionEventId);
+      callCalendarApiWithRetry('Events.remove', function () {
+        return Calendar.Events.remove(
+          snapshot.companionCalendarId || 'primary',
+          snapshot.companionEventId
+        );
+      });
       removeEnrichmentSnapshot(
         snapshot.calendarId || resolvedCalId,
         snapshot.eventId || targetEventId
@@ -7598,7 +7908,9 @@ function onUndoEnrichCalendarEvent(e) {
     }
 
     try {
-      Calendar.Events.patch(patchBody, resolvedCalId, targetEventId);
+      callCalendarApiWithRetry('Events.patch', function () {
+        return Calendar.Events.patch(patchBody, resolvedCalId, targetEventId);
+      });
       event.description = restoredDescription;
       if (restoredReminders !== null) {
         event.reminders = restoredReminders;
@@ -7617,7 +7929,9 @@ function onUndoEnrichCalendarEvent(e) {
           } else {
             var masterEvent =
               typeof Calendar.Events.get === 'function'
-                ? Calendar.Events.get(resolvedCalId, masterId)
+                ? callCalendarApiWithRetry('Events.get', function () {
+                    return Calendar.Events.get(resolvedCalId, masterId);
+                  })
                 : null;
             masterPatch.description =
               masterEvent && typeof revertFn === 'function'
@@ -7629,7 +7943,9 @@ function onUndoEnrichCalendarEvent(e) {
               ? snapshot.masterOriginalReminders
               : { useDefault: true };
           }
-          Calendar.Events.patch(masterPatch, resolvedCalId, masterId);
+          callCalendarApiWithRetry('Events.patch', function () {
+            return Calendar.Events.patch(masterPatch, resolvedCalId, masterId);
+          });
         } catch (masterErr) {
           logAddOnWarn(
             'AddOn:onUndoEnrichCalendarEvent',
@@ -7819,7 +8135,9 @@ function onDismissCelebration(e) {
 
     if (hasPatch) {
       try {
-        Calendar.Events.patch(patchPayload, resolvedCalId, targetEventId);
+        callCalendarApiWithRetry('Events.patch', function () {
+          return Calendar.Events.patch(patchPayload, resolvedCalId, targetEventId);
+        });
         if (typeof patchPayload.description === 'string') {
           event.description = patchPayload.description;
         }
@@ -8213,7 +8531,9 @@ function onSaveEditCelebration(e) {
     }
 
     var targetMasterId = resolveGasMasterEventId(event, eventId);
-    var patched = Calendar.Events.patch(patchBody, resolvedCalId, targetMasterId);
+    var patched = callCalendarApiWithRetry('Events.patch', function () {
+      return Calendar.Events.patch(patchBody, resolvedCalId, targetMasterId);
+    });
     var updatedEvent = Object.assign({}, event || {}, patched || {}, {
       id: (patched && patched.id) || targetMasterId,
       summary: (patched && patched.summary) || patchBody.summary,
@@ -8383,7 +8703,9 @@ function onDeleteCelebration(e) {
       resource: restoreResource,
     });
 
-    Calendar.Events.remove(resolvedCalId, targetMasterId);
+    callCalendarApiWithRetry('Events.remove', function () {
+      return Calendar.Events.remove(resolvedCalId, targetMasterId);
+    });
     removeEnrichmentSnapshot(resolvedCalId, (event && event.id) || targetMasterId);
 
     var deletedCard = CardService.newCardBuilder().setHeader(
@@ -8477,7 +8799,9 @@ function onUndoDeleteCelebration(e) {
     }
 
     var targetCalId = snapshot.calendarId || 'primary';
-    var restored = Calendar.Events.insert(snapshot.resource, targetCalId);
+    var restored = callCalendarApiWithRetry('Events.insert', function () {
+      return Calendar.Events.insert(snapshot.resource, targetCalId);
+    });
     clearGasDeleteUndoSnapshot();
 
     var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -11898,21 +12222,25 @@ function dailyCelebrationScan() {
  * from the project.
  *
  * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
- * @return {number} Count of deleted triggers
+ * @return {{ removed: number, skippedDueToLock: boolean, status: string }}
  */
 function removeWeeklyTrigger(alreadyLocked) {
-  if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function')
-    return 0;
+  if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function') {
+    return { removed: 0, skippedDueToLock: false, status: 'unavailable' };
+  }
 
   var lock = alreadyLocked ? null : acquireUserLock(2000);
   if (lock === false) {
-    logAddOnInfo(
-      '[Auto-Gifter] removeWeeklyTrigger skipped: another execution holds the user lock.'
+    logAddOnWarn(
+      'AddOn:removeWeeklyTrigger',
+      '[Auto-Gifter] removeWeeklyTrigger deferred: another execution holds the user lock.',
+      { skippedDueToLock: true }
     );
-    return 0;
+    return { removed: 0, skippedDueToLock: true, status: 'lock_contention' };
   }
 
   var deleted = 0;
+  var hadError = false;
   try {
     var triggers = ScriptApp.getProjectTriggers() || [];
     for (var i = 0; i < triggers.length; i++) {
@@ -11934,6 +12262,7 @@ function removeWeeklyTrigger(alreadyLocked) {
       logAddOnInfo('[Auto-Gifter] Removed ' + deleted + ' weekly/obsolete time-driven trigger(s).');
     }
   } catch (err) {
+    hadError = true;
     logAddOnWarn(
       'AddOn:removeWeeklyTrigger',
       '[Auto-Gifter] Note removing weekly trigger: ' + err,
@@ -11943,7 +12272,11 @@ function removeWeeklyTrigger(alreadyLocked) {
   } finally {
     releaseUserLock(lock);
   }
-  return deleted;
+  return {
+    removed: deleted,
+    skippedDueToLock: false,
+    status: hadError ? 'error' : deleted > 0 ? 'removed' : 'none',
+  };
 }
 
 /**
@@ -12292,7 +12625,9 @@ function testEnrichmentInEditor() {
   };
   try {
     if (Calendar.CalendarList && typeof Calendar.CalendarList.get === 'function') {
-      var fetched = Calendar.CalendarList.get('primary');
+      var fetched = callCalendarApiWithRetry('CalendarList.get', function () {
+        return Calendar.CalendarList.get('primary');
+      });
       if (fetched) primaryCal = fetched;
     }
   } catch (_) {}
@@ -12516,6 +12851,11 @@ if (typeof module !== 'undefined' && module.exports) {
     listAllCalendarListEntries: listAllCalendarListEntries,
     listEventsInRange: listEventsInRange,
     scanCelebrationsInWindow: scanCelebrationsInWindow,
+    isRetryableCalendarApiError: isRetryableCalendarApiError,
+    callCalendarApiWithRetry: callCalendarApiWithRetry,
+    CALENDAR_API_MAX_RETRIES: CALENDAR_API_MAX_RETRIES,
+    MAX_CALENDAR_LIST_PAGES: MAX_CALENDAR_LIST_PAGES,
+    MAX_EVENTS_PAGES_PER_CALENDAR: MAX_EVENTS_PAGES_PER_CALENDAR,
     EVENTS_LIST_MAX_RESULTS: EVENTS_LIST_MAX_RESULTS,
     EVENTS_LIST_FIELDS: EVENTS_LIST_FIELDS,
     CALENDAR_LIST_MAX_RESULTS: CALENDAR_LIST_MAX_RESULTS,

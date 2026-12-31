@@ -412,6 +412,194 @@ export function verifyReadmeVersionParity(rootDir = DEFAULT_ROOT_DIR) {
   return { passed: localPasses, failures: localFailures };
 }
 
+const QA_EXTENSION_VERSION_RE = /^\*\*Version:\*\*\s*([^\s]+)\s*$/m;
+const QA_WORKFLOW_REF_RE = /\.github\/workflows\/([a-z0-9._-]+\.ya?ml)\b/gi;
+const QA_WHATSAPP_FLORISTONE_EXPECTATION_RE =
+  /(?:whatsapp[^\n]*(?:and\s+(?:the\s+)?(?:floristone|bouquet)[^\n]*link|includes?\s+(?:the\s+)?(?:floristone|bouquet)[^\n]*link)|floristone\s+gifting\s+link)/i;
+
+export function verifyManualQaChecklistHygiene(rootDir = DEFAULT_ROOT_DIR) {
+  const localFailures = [];
+  const localPasses = [];
+  const recordPass = (msg) => localPasses.push(msg);
+  const recordFail = (msg) => localFailures.push(msg);
+
+  const extManifestPath = path.join(rootDir, 'extension', 'manifest.json');
+  const gasManifestPath = path.join(rootDir, 'gas', 'appsscript.json');
+  const extChecklistRel = 'internal-docs/qa/MANUAL_QA_EXTENSION.md';
+  const addonChecklistRel = 'internal-docs/qa/MANUAL_QA_ADDON.md';
+  const extChecklistPath = path.join(rootDir, extChecklistRel);
+  const addonChecklistPath = path.join(rootDir, addonChecklistRel);
+
+  // 1. Validate Chrome Extension manual QA checklist
+  if (!fs.existsSync(extManifestPath)) {
+    recordFail('Missing extension/manifest.json for manual QA checklist hygiene check');
+  } else if (!fs.existsSync(extChecklistPath)) {
+    recordFail(`Missing ${extChecklistRel} for manual QA checklist hygiene check`);
+  } else {
+    let extManifest;
+    try {
+      extManifest = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+    } catch (err) {
+      recordFail(`Invalid JSON in extension/manifest.json: ${err.message}`);
+    }
+
+    if (extManifest) {
+      const expectedVersion =
+        typeof extManifest.version === 'string' ? extManifest.version.trim() : '';
+      const extChecklist = fs.readFileSync(extChecklistPath, 'utf8');
+      const versionMatch = QA_EXTENSION_VERSION_RE.exec(extChecklist);
+      const foundVersion = versionMatch ? versionMatch[1].trim() : '';
+
+      if (!expectedVersion) {
+        recordFail('extension/manifest.json is missing a valid version string');
+      } else if (foundVersion !== expectedVersion) {
+        recordFail(
+          `${extChecklistRel} version '${foundVersion || 'missing'}' does not match extension/manifest.json — update ${extChecklistRel} to Version: ${expectedVersion}`
+        );
+      } else {
+        recordPass(`${extChecklistRel} version (${foundVersion}) matches extension/manifest.json`);
+      }
+
+      const removedExtLabels = ['Send Bouquet', 'Sync & Enrich All Celebrations'];
+      const extLabelHits = [];
+      for (const label of removedExtLabels) {
+        if (extChecklist.toLowerCase().includes(label.toLowerCase())) {
+          extLabelHits.push(label);
+          recordFail(`${extChecklistRel} references removed UI label '${label}'`);
+        }
+      }
+      if (extLabelHits.length === 0) {
+        recordPass(`${extChecklistRel} contains no removed extension CTA/sync labels`);
+      }
+
+      if (QA_WHATSAPP_FLORISTONE_EXPECTATION_RE.test(extChecklist)) {
+        recordFail(
+          `${extChecklistRel} must not expect FloristOne links in WhatsApp shares (raw floristone.com/cart.cfm URLs are stripped by CoreEngine)`
+        );
+      } else {
+        recordPass(`${extChecklistRel} does not expect FloristOne links in WhatsApp shares`);
+      }
+    }
+  }
+
+  // 2. Validate Google Workspace Add-on manual QA checklist
+  if (!fs.existsSync(gasManifestPath)) {
+    recordFail('Missing gas/appsscript.json for manual QA checklist hygiene check');
+  } else if (!fs.existsSync(addonChecklistPath)) {
+    recordFail(`Missing ${addonChecklistRel} for manual QA checklist hygiene check`);
+  } else {
+    let gasManifest;
+    try {
+      gasManifest = JSON.parse(fs.readFileSync(gasManifestPath, 'utf8'));
+    } catch (err) {
+      recordFail(`Invalid JSON in gas/appsscript.json: ${err.message}`);
+    }
+
+    if (gasManifest) {
+      const addonChecklist = fs.readFileSync(addonChecklistPath, 'utf8');
+      const addonChecklistLower = addonChecklist.toLowerCase();
+
+      // 2a. Workflow filename validation (case-insensitive)
+      const workflowsDir = path.join(rootDir, '.github', 'workflows');
+      const existingWorkflowsLower = new Set(
+        fs.existsSync(workflowsDir)
+          ? fs
+              .readdirSync(workflowsDir, { withFileTypes: true })
+              .filter((entry) => entry.isFile() && /\.(?:ya?ml)$/i.test(entry.name))
+              .map((entry) => entry.name.toLowerCase())
+          : []
+      );
+
+      const referencedWorkflows = [...addonChecklist.matchAll(QA_WORKFLOW_REF_RE)].map((m) => ({
+        full: m[0],
+        name: m[1],
+        nameLower: m[1].toLowerCase(),
+      }));
+
+      let workflowMismatch = false;
+      const seenMissing = new Set();
+      for (const ref of referencedWorkflows) {
+        if (!existingWorkflowsLower.has(ref.nameLower) && !seenMissing.has(ref.nameLower)) {
+          seenMissing.add(ref.nameLower);
+          workflowMismatch = true;
+          recordFail(
+            `${addonChecklistRel} references nonexistent workflow '${ref.full}' — use an existing file in .github/workflows/`
+          );
+        }
+      }
+
+      const citesDeployYml = referencedWorkflows.some((ref) => ref.nameLower === 'deploy.yml');
+      if (!citesDeployYml) {
+        workflowMismatch = true;
+        recordFail(
+          `${addonChecklistRel} must reference .github/workflows/deploy.yml for Google Apps Script deploys`
+        );
+      }
+      if (!workflowMismatch) {
+        recordPass(
+          `${addonChecklistRel} workflow references are valid and include .github/workflows/deploy.yml`
+        );
+      }
+
+      // 2b. GAS manifest brand colors (case-insensitive)
+      const layout = gasManifest.addOns?.common?.layoutProperties || {};
+      const expectedPrimary = String(layout.primaryColor || '').trim();
+      const expectedSecondary = String(layout.secondaryColor || '').trim();
+      let colorError = false;
+
+      if (!expectedPrimary || !expectedSecondary) {
+        colorError = true;
+        recordFail(
+          'gas/appsscript.json is missing addOns.common.layoutProperties primaryColor or secondaryColor'
+        );
+      } else {
+        if (!addonChecklistLower.includes(expectedPrimary.toLowerCase())) {
+          colorError = true;
+          recordFail(
+            `${addonChecklistRel} is missing gas/appsscript.json primaryColor ${expectedPrimary}`
+          );
+        }
+        if (!addonChecklistLower.includes(expectedSecondary.toLowerCase())) {
+          colorError = true;
+          recordFail(
+            `${addonChecklistRel} is missing gas/appsscript.json secondaryColor ${expectedSecondary}`
+          );
+        }
+      }
+
+      const legacyColors = ['#FF3008', '#006241'];
+      for (const legacyHex of legacyColors) {
+        if (addonChecklistLower.includes(legacyHex.toLowerCase())) {
+          colorError = true;
+          recordFail(`${addonChecklistRel} contains legacy brand color ${legacyHex}`);
+        }
+      }
+      if (!colorError) {
+        recordPass(
+          `${addonChecklistRel} brand colors match gas/appsscript.json (${expectedPrimary} / ${expectedSecondary})`
+        );
+      }
+
+      // 2c. Removed labels & WhatsApp FloristOne link expectation
+      if (addonChecklistLower.includes('send bouquet')) {
+        recordFail(`${addonChecklistRel} references removed UI label 'Send Bouquet'`);
+      } else {
+        recordPass(`${addonChecklistRel} contains no removed add-on CTA labels`);
+      }
+
+      if (QA_WHATSAPP_FLORISTONE_EXPECTATION_RE.test(addonChecklist)) {
+        recordFail(
+          `${addonChecklistRel} must not expect FloristOne or bouquet links in WhatsApp shares`
+        );
+      } else {
+        recordPass(`${addonChecklistRel} does not expect FloristOne links in WhatsApp shares`);
+      }
+    }
+  }
+
+  return { passed: localPasses, failures: localFailures };
+}
+
 function runCli() {
   console.log('=== Running Repository Hygiene Checks ===');
 
@@ -676,6 +864,15 @@ function runCli() {
     pass(msg);
   }
   for (const msg of readmeVersionCheck.failures) {
+    fail(msg);
+  }
+
+  // 10. Manual QA checklists parity against manifests, workflows, colors, and UI copy
+  const qaChecklistCheck = verifyManualQaChecklistHygiene(ROOT_DIR);
+  for (const msg of qaChecklistCheck.passed) {
+    pass(msg);
+  }
+  for (const msg of qaChecklistCheck.failures) {
     fail(msg);
   }
 
