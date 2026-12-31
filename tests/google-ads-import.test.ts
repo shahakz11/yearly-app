@@ -7,6 +7,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const CSV_PATH = path.join(REPO_ROOT, 'marketing-kit', 'google-ads-import.csv');
 const PACK_PATH = path.join(REPO_ROOT, 'marketing-kit', 'google-ads-campaign-pack.md');
 const DOCS_DIR = path.join(REPO_ROOT, 'docs');
+const ANALYTICS_PATH = path.join(DOCS_DIR, 'assets', 'analytics.js');
 const SITEMAP_PATH = path.join(DOCS_DIR, 'sitemap.xml');
 
 const SITE_ORIGIN = 'https://yearly.click';
@@ -177,10 +178,32 @@ function extractCampaignPackSitelinkUrls(packContent: string): string[] {
   ).map((match) => match[1]);
 }
 
+function extractGoogleAdsConversionSendTo(analyticsSource: string): string {
+  const match = analyticsSource.match(
+    /\b(?:var|const|let)\s+GOOGLE_ADS_CONVERSION_SEND_TO\s*=\s*['"]([^'"]+)['"]/
+  );
+  if (!match) {
+    throw new Error('Could not find GOOGLE_ADS_CONVERSION_SEND_TO in docs/assets/analytics.js');
+  }
+  return match[1];
+}
+
+function extractMarkdownSection(packContent: string, sectionNumber: number): string {
+  const pattern = new RegExp(
+    `##\\s+${sectionNumber}\\.\\s+[\\s\\S]*?(?=\\r?\\n##\\s+${sectionNumber + 1}\\.|$)`
+  );
+  const match = packContent.match(pattern);
+  if (!match) {
+    throw new Error(`Could not find Section ${sectionNumber} in campaign pack`);
+  }
+  return match[0];
+}
+
 describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () => {
   const rawCsv = fs.readFileSync(CSV_PATH, 'utf8');
   const { headers, rows } = parseCsv(rawCsv);
   const packContent = fs.readFileSync(PACK_PATH, 'utf8');
+  const analyticsSource = fs.readFileSync(ANALYTICS_PATH, 'utf8');
   const sitemapUrls = extractSitemapUrls(fs.readFileSync(SITEMAP_PATH, 'utf8'));
   const packAdGroupHubs = extractCampaignPackAdGroupHubs(packContent);
 
@@ -252,6 +275,19 @@ describe('marketing-kit/google-ads-import.csv guardrails and lint checks', () =>
 
     expect(packContent).toContain('**$0.85**');
     expect(packContent).toContain('**Paused on import**');
+
+    const expectedFinalUrlSuffix = campaign['Final URL suffix'];
+    const expectedConversionSendTo = extractGoogleAdsConversionSendTo(analyticsSource);
+    expect(expectedConversionSendTo).toMatch(/^AW-\d+\/[A-Za-z0-9_-]+$/);
+
+    const section1 = extractMarkdownSection(packContent, 1);
+    expect(section1).toContain(expectedFinalUrlSuffix);
+    expect(section1).toContain(expectedConversionSendTo);
+
+    const section6 = extractMarkdownSection(packContent, 6);
+    expect(section6).toContain(expectedFinalUrlSuffix);
+    expect(section6).toContain(expectedConversionSendTo);
+    expect(section6).toContain('Steps 9–13');
   });
 
   it('targets only United States and Canada with Location of presence', () => {
