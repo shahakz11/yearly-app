@@ -2663,9 +2663,15 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     expect(listEl.children.length).toBe(1);
     expect(listEl.children[0].dataset.id).toBe('f-4');
 
-    // Search for non-matching query -> emptyFilterState visible
-    searchInput.value = 'NoSuchPerson';
-    searchInput.dispatchEvent(new MockEvent('input'));
+    // Search for non-matching query -> emptyFilterState visible after 120ms debounce
+    jest.useFakeTimers();
+    try {
+      searchInput.value = 'NoSuchPerson';
+      searchInput.dispatchEvent(new MockEvent('input'));
+      jest.advanceTimersByTime(120);
+    } finally {
+      jest.useRealTimers();
+    }
     expect(listEl.children.length).toBe(0);
     expect(countEl.textContent).toBe('0');
     expect(emptyFilterState.classList.contains('hidden')).toBe(false);
@@ -4978,8 +4984,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
       // Non-matching search query also hides budget bar and shows Clear filters
       dom.clearFiltersBtn.dispatchEvent(new MockEvent('click'));
-      dom.searchInput.value = 'NoSuchRecipient';
-      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      jest.useFakeTimers();
+      try {
+        dom.searchInput.value = 'NoSuchRecipient';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+      } finally {
+        jest.useRealTimers();
+      }
       expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
       expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
       expect(dom.emptyFilterTitle.textContent).toBe('No matching celebrations');
@@ -5012,8 +5024,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(dom.emptyFilterState.classList.contains('hidden')).toBe(true);
 
       // Search inside Dismissed for non-matching name -> search mismatch copy + Clear filters
-      dom.searchInput.value = 'Unknown';
-      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      jest.useFakeTimers();
+      try {
+        dom.searchInput.value = 'Unknown';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+      } finally {
+        jest.useRealTimers();
+      }
       expect(dom.occasionGroup.classList.contains('hidden')).toBe(true);
       expect(dom.budgetBar.classList.contains('hidden')).toBe(true);
       expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
@@ -5022,8 +5040,14 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(dom.clearFiltersBtn.textContent).toBe('Clear filters');
 
       // Search matching dismissed entry -> card shown with Restore button
-      dom.searchInput.value = 'Jordan';
-      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      jest.useFakeTimers();
+      try {
+        dom.searchInput.value = 'Jordan';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+      } finally {
+        jest.useRealTimers();
+      }
       expect(listEl.children.length).toBe(1);
       const restoreBtn = listEl.querySelector('.btn-restore-event')!;
       expect(restoreBtn).toBeTruthy();
@@ -5405,6 +5429,418 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(profile).toBeTruthy();
       expect(profile.reminderDays).toContain(14);
       expect(card.querySelector('.card-custom-reminders-pill')).toBeTruthy();
+    });
+  });
+
+  describe('Debounced popup search, lookup caching, and unchanged render skipping', () => {
+    beforeEach(() => {
+      if (popup && typeof popup.resetCelebrationFilters === 'function') {
+        popup.resetCelebrationFilters();
+      }
+    });
+
+    afterEach(() => {
+      if (popup && typeof popup.resetCelebrationFilters === 'function') {
+        popup.resetCelebrationFilters();
+      }
+    });
+
+    function mountSearchAndStatusDom() {
+      const countSpan = env.document.createElement('span');
+      countSpan.id = 'celebrationCount';
+      env.document.body.appendChild(countSpan);
+
+      const filtersWrap = env.document.createElement('div');
+      filtersWrap.id = 'celebrationsFilters';
+
+      const searchInput = env.document.createElement('input') as any;
+      searchInput.id = 'celebrationSearchInput';
+      searchInput.type = 'search';
+      filtersWrap.appendChild(searchInput);
+
+      const statusGroup = env.document.createElement('div');
+      statusGroup.id = 'statusFilterChips';
+      const statusChips: Record<string, any> = {};
+      [
+        { key: 'upcoming', label: 'Upcoming', active: true },
+        { key: 'this_week', label: 'This Week', active: false },
+        { key: 'sent', label: 'Sent', active: false },
+        { key: 'dismissed', label: 'Dismissed', active: false },
+      ].forEach((st) => {
+        const btn = env.document.createElement('button');
+        btn.className = st.active ? 'status-filter-chip active' : 'status-filter-chip';
+        btn.dataset.status = st.key;
+        btn.setAttribute('aria-pressed', st.active ? 'true' : 'false');
+        btn.textContent = st.label;
+        statusGroup.appendChild(btn);
+        statusChips[st.key] = btn;
+      });
+      filtersWrap.appendChild(statusGroup);
+      env.document.body.appendChild(filtersWrap);
+
+      const emptyFilterState = env.document.createElement('div');
+      emptyFilterState.id = 'emptyFilterState';
+      emptyFilterState.className = 'empty-state hidden';
+      const emptyFilterTitle = env.document.createElement('h3');
+      emptyFilterTitle.id = 'emptyFilterTitle';
+      const emptyFilterHint = env.document.createElement('p');
+      emptyFilterHint.id = 'emptyFilterHint';
+      const clearFiltersBtn = env.document.createElement('button');
+      clearFiltersBtn.id = 'clearFiltersBtn';
+      clearFiltersBtn.textContent = 'Clear filters';
+      emptyFilterState.appendChild(emptyFilterTitle);
+      emptyFilterState.appendChild(emptyFilterHint);
+      emptyFilterState.appendChild(clearFiltersBtn);
+      env.document.body.appendChild(emptyFilterState);
+
+      return {
+        countSpan,
+        searchInput,
+        statusChips,
+        emptyFilterState,
+        emptyFilterTitle,
+        emptyFilterHint,
+        clearFiltersBtn,
+      };
+    }
+
+    it('debounces rapid search typing by 120ms and renders immediately when cleared to empty string', async () => {
+      const dom = mountSearchAndStatusDom();
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+      );
+      await storage.saveCachedCelebrations([
+        {
+          id: 'db-1',
+          recipientName: 'Sarah',
+          rawTitle: "Sarah's Birthday",
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 5,
+        },
+        {
+          id: 'db-2',
+          recipientName: 'Samuel',
+          rawTitle: "Samuel's Birthday",
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 5,
+        },
+        {
+          id: 'db-3',
+          recipientName: 'David',
+          rawTitle: "David's Graduation",
+          celebrationType: 'milestone',
+          date: futureDate,
+          daysUntil: 5,
+        },
+      ]);
+
+      await popup.init();
+      const listEl = env.document.getElementById('celebrationsList')!;
+      expect(listEl.children.length).toBe(3);
+
+      let domRebuildCount = 0;
+      const origAppendChild = listEl.appendChild.bind(listEl);
+      listEl.appendChild = ((node: any) => {
+        domRebuildCount += 1;
+        return origAppendChild(node);
+      }) as any;
+
+      jest.useFakeTimers();
+      try {
+        // Rapid keystrokes within 120ms batch into a single render
+        dom.searchInput.value = 'S';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(40);
+        expect(listEl.children.length).toBe(3);
+        expect(domRebuildCount).toBe(0);
+
+        dom.searchInput.value = 'Sa';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(40);
+        expect(listEl.children.length).toBe(3);
+        expect(domRebuildCount).toBe(0);
+
+        dom.searchInput.value = 'Sar';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(119);
+        expect(listEl.children.length).toBe(3);
+        expect(domRebuildCount).toBe(0);
+
+        jest.advanceTimersByTime(1);
+        expect(listEl.children.length).toBe(1);
+        expect(dom.countSpan.textContent).toBe('1');
+        expect(domRebuildCount).toBe(1);
+
+        // Pending non-empty timer is cancelled and clearing to '' renders immediately
+        dom.searchInput.value = 'David';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(50);
+        expect(listEl.children.length).toBe(1);
+
+        dom.searchInput.value = '';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        // Immediate reset without advancing timers
+        expect(listEl.children.length).toBe(3);
+        expect(dom.countSpan.textContent).toBe('3');
+
+        // Advancing timers past 120ms does not trigger the cancelled 'David' search
+        jest.advanceTimersByTime(200);
+        expect(listEl.children.length).toBe(3);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('skips DOM teardowns when consecutive keystrokes yield the same visible cards while still updating empty-state copy', async () => {
+      const dom = mountSearchAndStatusDom();
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+      );
+      await storage.saveCachedCelebrations([
+        {
+          id: 'sig-1',
+          recipientName: 'Sarah',
+          rawTitle: "Sarah's Birthday",
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 5,
+        },
+        {
+          id: 'sig-2',
+          recipientName: 'David',
+          rawTitle: "David's Birthday",
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 5,
+        },
+      ]);
+
+      await popup.init();
+      const listEl = env.document.getElementById('celebrationsList')!;
+      expect(listEl.children.length).toBe(2);
+
+      jest.useFakeTimers();
+      try {
+        dom.searchInput.value = 'Sar';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+        expect(listEl.children.length).toBe(1);
+        const sarahCardNode = listEl.children[0];
+
+        // Narrowing 'Sar' -> 'Sara' -> 'Sarah' keeps the exact same visible card DOM node
+        dom.searchInput.value = 'Sara';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+        expect(listEl.children.length).toBe(1);
+        expect(listEl.children[0]).toBe(sarahCardNode);
+
+        dom.searchInput.value = 'Sarah';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+        expect(listEl.children.length).toBe(1);
+        expect(listEl.children[0]).toBe(sarahCardNode);
+
+        // Reset search and switch to empty Sent view (0 items, no search query)
+        dom.searchInput.value = '';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        dom.statusChips.sent.dispatchEvent(new MockEvent('click'));
+        expect(dom.emptyFilterState.classList.contains('hidden')).toBe(false);
+        expect(dom.emptyFilterTitle.textContent).toBe('No sent gifts yet');
+
+        // Transitioning from no search query to non-matching search query when list.length === 0
+        // must still update emptyFilterState copy because hasSearchQuery changes the signature
+        dom.searchInput.value = 'NoSuchGift';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+        expect(dom.emptyFilterTitle.textContent).toBe('No matching celebrations');
+
+        // Clearing search restores Sent empty state copy immediately
+        dom.searchInput.value = '';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        expect(dom.emptyFilterTitle.textContent).toBe('No sent gifts yet');
+
+        // Clean up filter state
+        dom.statusChips.upcoming.dispatchEvent(new MockEvent('click'));
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('caches sent status and search haystacks in O(C) across keystrokes and invalidates on mark-sent, undo-sent, dismiss, and restore', async () => {
+      const dom = mountSearchAndStatusDom();
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 6 * 24 * 60 * 60 * 1000)
+      );
+      const celebrations = Array.from({ length: 20 }, (_, i) => ({
+        id: `cache-evt-${i}`,
+        calendarId: 'primary',
+        recipientName: i === 0 ? 'Alice' : `Friend ${i}`,
+        rawTitle: i === 0 ? "Alice's Birthday" : `Friend ${i}'s Birthday`,
+        celebrationType: 'birthday',
+        date: futureDate,
+        daysUntil: 6,
+      }));
+      await storage.saveCachedCelebrations(celebrations);
+      await storage.logGiftSent({
+        eventId: 'cache-evt-19',
+        recipientName: 'Friend 19',
+        celebrationType: 'birthday',
+        eventDate: futureDate,
+        giftName: 'Roses',
+        brand: 'FloristOne',
+      });
+
+      const getGiftSentSpy = jest.spyOn(storage, 'getGiftSentRecord');
+      try {
+        await popup.init();
+        const listEl = env.document.getElementById('celebrationsList')!;
+        expect(dom.countSpan.textContent).toBe('19');
+
+        // After initial hydration, searching across multiple keystrokes makes 0 getGiftSentRecord calls
+        getGiftSentSpy.mockClear();
+        jest.useFakeTimers();
+        try {
+          for (const q of ['a', 'al', 'ali', 'alic', 'alice']) {
+            dom.searchInput.value = q;
+            dom.searchInput.dispatchEvent(new MockEvent('input'));
+            jest.advanceTimersByTime(120);
+          }
+        } finally {
+          jest.useRealTimers();
+        }
+        expect(listEl.children.length).toBe(1);
+        expect(getGiftSentSpy).toHaveBeenCalledTimes(0);
+
+        // Clear search and mark Alice as sent -> cache invalidates and Alice moves to Sent
+        dom.searchInput.value = '';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        expandCard(listEl.querySelector('.celebration-card'));
+        const markBtn = listEl.querySelector('.btn-mark-sent')!;
+        markBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+        expect(dom.countSpan.textContent).toBe('18');
+
+        // Switch to Sent -> Alice appears; Undo Sent -> cache invalidates and Alice returns to Upcoming
+        dom.statusChips.sent.dispatchEvent(new MockEvent('click'));
+        const aliceUndoBtn = listEl.querySelector('.btn-undo-sent')!;
+        expect(aliceUndoBtn).toBeTruthy();
+        aliceUndoBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+
+        dom.statusChips.upcoming.dispatchEvent(new MockEvent('click'));
+        expect(dom.countSpan.textContent).toBe('19');
+
+        // Dismiss first celebration -> cache invalidates and count drops to 18
+        const dismissBtn = listEl.children[0].querySelector('.card-dismiss-btn')!;
+        dismissBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+        expect(dom.countSpan.textContent).toBe('18');
+
+        // Restore from Dismissed tab -> cache invalidates and count returns to 19
+        dom.statusChips.dismissed.dispatchEvent(new MockEvent('click'));
+        const restoreBtn = listEl.querySelector('.btn-restore-event')!;
+        restoreBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+        dom.statusChips.upcoming.dispatchEvent(new MockEvent('click'));
+        expect(dom.countSpan.textContent).toBe('19');
+      } finally {
+        getGiftSentSpy.mockRestore();
+      }
+    });
+
+    it('micro-benchmark: 10-character search across C=150 celebrations and H=100 gift-history entries avoids O(C*H) scans and redundant DOM rebuilds', async () => {
+      const dom = mountSearchAndStatusDom();
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 10 * 24 * 60 * 60 * 1000)
+      );
+
+      // C = 150 celebrations (unique target 'Alexanders' at index 149)
+      const celebrations = Array.from({ length: 150 }, (_, i) => ({
+        id: `bench-evt-${i}`,
+        calendarId: 'primary',
+        recipientName: i === 149 ? 'Alexanders' : `Contact ${String(i).padStart(3, '0')}`,
+        rawTitle:
+          i === 149 ? "Alexanders's Birthday" : `Contact ${String(i).padStart(3, '0')}'s Birthday`,
+        celebrationType: 'birthday',
+        calendarName: 'Primary',
+        date: futureDate,
+        daysUntil: 10 + (i % 30),
+      }));
+
+      // H = 100 gift-history entries (none matching bench-evt-149)
+      const giftHistory = Array.from({ length: 100 }, (_, h) => ({
+        id: `hist-${h}`,
+        eventId: `past-evt-${h}`,
+        calendarId: 'primary',
+        recipientName: `Past Recipient ${h}`,
+        celebrationType: 'birthday',
+        eventDate: '2025-01-01',
+        giftName: 'Bouquet',
+        brand: 'FloristOne',
+        status: 'sent',
+      }));
+
+      await storage.saveCachedCelebrations(celebrations);
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set({ autogifter_gift_history: giftHistory }, () => resolve());
+      });
+
+      const getGiftSentSpy = jest.spyOn(storage, 'getGiftSentRecord');
+      try {
+        await popup.init();
+        const listEl = env.document.getElementById('celebrationsList')!;
+        expect(dom.countSpan.textContent).toBe('150');
+        expect(listEl.children.length).toBe(8); // PAGE_SIZE = 8
+
+        // Measure 10-character search after initial load
+        getGiftSentSpy.mockClear();
+        let domRebuilds = 0;
+        const origAppendChild = listEl.appendChild.bind(listEl);
+        listEl.appendChild = ((node: any) => {
+          domRebuilds += 1;
+          return origAppendChild(node);
+        }) as any;
+
+        const query = 'Alexanders'; // 10 characters
+        jest.useFakeTimers();
+        try {
+          // 1) Realistic typing (50ms between chars) -> batched into 1 DOM rebuild & 0 gift-history scans
+          for (let i = 1; i <= query.length; i++) {
+            dom.searchInput.value = query.slice(0, i);
+            dom.searchInput.dispatchEvent(new MockEvent('input'));
+            jest.advanceTimersByTime(50);
+          }
+          jest.advanceTimersByTime(120);
+
+          expect(listEl.children.length).toBe(1);
+          expect(dom.countSpan.textContent).toBe('1');
+          expect(domRebuilds).toBe(1);
+          expect(getGiftSentSpy).toHaveBeenCalledTimes(0);
+
+          // 2) Slow typing across unchanged visible slice ('Alex' -> 'Alexa' -> ... -> 'Alexanders')
+          // Even when each keystroke settles past 120ms, unchanged signature causes 0 additional DOM rebuilds
+          const settledCard = listEl.children[0];
+          domRebuilds = 0;
+          for (let i = 4; i <= query.length; i++) {
+            dom.searchInput.value = query.slice(0, i);
+            dom.searchInput.dispatchEvent(new MockEvent('input'));
+            jest.advanceTimersByTime(120);
+          }
+          expect(listEl.children[0]).toBe(settledCard);
+          expect(domRebuilds).toBe(0);
+          expect(getGiftSentSpy).toHaveBeenCalledTimes(0);
+
+          // Reset cleanly
+          dom.searchInput.value = '';
+          dom.searchInput.dispatchEvent(new MockEvent('input'));
+        } finally {
+          jest.useRealTimers();
+        }
+      } finally {
+        getGiftSentSpy.mockRestore();
+      }
     });
   });
 });
