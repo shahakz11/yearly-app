@@ -4994,8 +4994,13 @@ textarea:focus-visible,
   color: var(--yearly-text-muted, #475569);
 }
 
+.import-summary-failed {
+  color: var(--yearly-error-text, var(--yearly-rose-dark));
+  font-weight: 700;
+}
+
 .import-preview-list {
-  max-height: 168px;
+  max-height: 216px;
   overflow-y: auto;
   border: 1px solid var(--yearly-slate-200);
   border-radius: 8px;
@@ -5009,6 +5014,16 @@ textarea:focus-visible,
   padding: 6px 8px;
   border-bottom: 1px solid var(--yearly-slate-200);
   font-size: 12px;
+}
+
+.import-preview-row--failed {
+  align-items: flex-start;
+  padding: 8px;
+  background: var(--yearly-slate-white);
+}
+
+.import-preview-row--failed input[type='checkbox'] {
+  margin-top: 2px;
 }
 
 .import-preview-row:last-child {
@@ -5026,7 +5041,15 @@ textarea:focus-visible,
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+
+.import-row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
 }
 
 .import-row-name {
@@ -5040,6 +5063,14 @@ textarea:focus-visible,
 .import-row-meta {
   font-size: 11px;
   color: var(--yearly-text-muted, #475569);
+  font-variant-numeric: tabular-nums;
+}
+
+.import-row-error {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--yearly-error-text, var(--yearly-rose-dark));
+  word-break: break-word;
 }
 
 .import-row-badge {
@@ -5060,7 +5091,8 @@ textarea:focus-visible,
   color: #92400e;
 }
 
-.import-row-badge.invalid {
+.import-row-badge.invalid,
+.import-row-badge.failed {
   background: var(--yearly-rose-light);
   color: var(--yearly-rose-dark);
 }
@@ -5675,8 +5707,22 @@ textarea:focus-visible,
     border-bottom-color: var(--popup-border);
   }
 
+  .import-preview-row--failed {
+    background: var(--popup-surface);
+  }
+
   .import-row-name {
     color: var(--popup-text-primary);
+  }
+
+  .import-summary-failed,
+  .import-row-error {
+    color: var(--yearly-dark-error-text, #fda4af);
+  }
+
+  .import-row-badge.failed {
+    background: var(--yearly-dark-rose-surface, #3b1322);
+    color: var(--yearly-dark-error-text, #fda4af);
   }
 
   .import-progress-text {
