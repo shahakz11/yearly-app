@@ -11,6 +11,7 @@ import {
   MockScriptApp,
   MockLockService,
   MockSession,
+  MockUtilities,
 } from './mocks/GasMocks';
 
 // Setup GAS globals before requiring GAS source modules
@@ -8234,6 +8235,334 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(utf8Spy).toHaveBeenCalled();
       } finally {
         utf8Spy.mockRestore();
+      }
+    });
+  });
+
+  describe('Calendar API retry, bounded pagination, snapshot guards, and trigger lock feedback', () => {
+    it('callCalendarApiWithRetry retries 429, 403 rate-limit, and 5xx errors with exponential backoff via Utilities.sleep', () => {
+      const sleepSpy = jest.spyOn(MockUtilities, 'sleep').mockImplementation(() => {});
+      try {
+        // 1. Recovers after 429, 403 userRateLimitExceeded, and 503 errors
+        let attempts = 0;
+        const transientErrors = [
+          Object.assign(new Error('429 Too Many Requests'), { code: 429 }),
+          Object.assign(
+            new Error('GoogleJsonResponseException: API call failed: userRateLimitExceeded'),
+            { code: 403 }
+          ),
+          Object.assign(new Error('503 Service Unavailable'), { code: 503 }),
+        ];
+        const result = AddOn.callCalendarApiWithRetry(
+          'Events.list',
+          () => {
+            if (attempts < transientErrors.length) {
+              throw transientErrors[attempts++];
+            }
+            return { items: [{ id: 'ok_1' }] };
+          },
+          { randomFn: () => 0.5 }
+        );
+        expect(result).toEqual({ items: [{ id: 'ok_1' }] });
+        expect(attempts).toBe(3);
+        expect(sleepSpy).toHaveBeenCalledTimes(3);
+        const delays = sleepSpy.mock.calls.map((call) => call[0]);
+        expect(delays[0]).toBeGreaterThanOrEqual(250);
+        expect(delays[1]).toBeGreaterThan(delays[0]);
+        expect(delays[2]).toBeGreaterThan(delays[1]);
+        expect(delays[2]).toBeLessThanOrEqual(2000);
+
+        // 2. Also classifies rateLimitExceeded in details.errors and HTTP 500
+        sleepSpy.mockClear();
+        let detailAttempts = 0;
+        const detailResult = AddOn.callCalendarApiWithRetry('Events.patch', () => {
+          detailAttempts++;
+          if (detailAttempts === 1) {
+            throw Object.assign(new Error('Forbidden'), {
+              code: 403,
+              details: { errors: [{ reason: 'rateLimitExceeded' }] },
+            });
+          }
+          if (detailAttempts === 2) {
+            throw new Error('GoogleJsonResponseException: 500 Internal Server Error');
+          }
+          return { patched: true };
+        });
+        expect(detailResult).toEqual({ patched: true });
+        expect(detailAttempts).toBe(3);
+        expect(sleepSpy).toHaveBeenCalledTimes(2);
+
+        // 3. Rethrows after exhausting max retries
+        sleepSpy.mockClear();
+        let exhaustedCalls = 0;
+        expect(() =>
+          AddOn.callCalendarApiWithRetry('Events.get', () => {
+            exhaustedCalls++;
+            throw Object.assign(new Error('502 Bad Gateway'), { code: 502 });
+          })
+        ).toThrow('502 Bad Gateway');
+        expect(exhaustedCalls).toBe(AddOn.CALENDAR_API_MAX_RETRIES + 1);
+        expect(sleepSpy).toHaveBeenCalledTimes(AddOn.CALENDAR_API_MAX_RETRIES);
+      } finally {
+        sleepSpy.mockRestore();
+      }
+    });
+
+    it('callCalendarApiWithRetry stops immediately on 400, 401, 404, permission 403, and authorization errors without sleeping', () => {
+      const sleepSpy = jest.spyOn(MockUtilities, 'sleep').mockImplementation(() => {});
+      try {
+        const nonRetryableErrors = [
+          Object.assign(new Error('400 Bad Request'), { code: 400 }),
+          Object.assign(new Error('401 Unauthorized'), { code: 401 }),
+          Object.assign(new Error('404 Not Found'), { code: 404 }),
+          Object.assign(new Error('403 Forbidden: insufficientPermissions'), { code: 403 }),
+          new Error('Authorization is required to perform that action.'),
+        ];
+
+        for (const err of nonRetryableErrors) {
+          let calls = 0;
+          expect(() =>
+            AddOn.callCalendarApiWithRetry('Events.get', () => {
+              calls++;
+              throw err;
+            })
+          ).toThrow(err);
+          expect(calls).toBe(1);
+        }
+        expect(sleepSpy).not.toHaveBeenCalled();
+      } finally {
+        sleepSpy.mockRestore();
+      }
+    });
+
+    it('callCalendarApiWithRetry remains compatible when Utilities.sleep is omitted in mocks', () => {
+      const origUtilities = (global as any).Utilities;
+      (global as any).Utilities = { getUuid: origUtilities.getUuid };
+      try {
+        let calls = 0;
+        const result = AddOn.callCalendarApiWithRetry('Events.patch', () => {
+          calls++;
+          if (calls === 1) {
+            throw Object.assign(new Error('429 Too Many Requests'), { code: 429 });
+          }
+          return 'recovered';
+        });
+        expect(result).toBe('recovered');
+        expect(calls).toBe(2);
+      } finally {
+        (global as any).Utilities = origUtilities;
+      }
+    });
+
+    it('applyPopupReminders recovers from transient Calendar.Events.patch errors via callCalendarApiWithRetry', () => {
+      const sleepSpy = jest.spyOn(MockUtilities, 'sleep').mockImplementation(() => {});
+      const origPatch = MockCalendarAdvancedService.Events.patch;
+      let patchAttempts = 0;
+      const patchSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'patch')
+        .mockImplementation((resource: any, calId: string, eventId: string) => {
+          patchAttempts++;
+          if (patchAttempts === 1) {
+            throw Object.assign(new Error('429 Rate Limit Exceeded'), { code: 429 });
+          }
+          return origPatch(resource, calId, eventId);
+        });
+
+      try {
+        const evt = MockCalendarAdvancedService.addEvent('primary', {
+          id: 'evt_retry_patch_1',
+          summary: "Maya's Birthday",
+          start: { date: '2026-10-15' },
+          end: { date: '2026-10-16' },
+        });
+        AddOn.applyPopupReminders(evt, [7, 1], 'primary', {
+          reminders: [7, 1],
+          remindersMuted: false,
+          alertHour: 11,
+          reminderChannel: 'popup',
+        });
+        expect(patchAttempts).toBe(2);
+        expect(sleepSpy).toHaveBeenCalledTimes(1);
+        expect(evt.reminders).toBeDefined();
+        expect(evt.reminders?.overrides?.length ?? 0).toBeGreaterThan(0);
+      } finally {
+        patchSpy.mockRestore();
+        sleepSpy.mockRestore();
+      }
+    });
+
+    it('listAllCalendarListEntries terminates on MAX_CALENDAR_LIST_PAGES and duplicate nextPageToken', () => {
+      let pageCalls = 0;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.CalendarList, 'list')
+        .mockImplementation(() => {
+          pageCalls++;
+          return {
+            items: [
+              {
+                id: `cal_${pageCalls}@example.com`,
+                summary: `Cal ${pageCalls}`,
+                accessRole: 'owner',
+              },
+            ],
+            nextPageToken: `token_${pageCalls}`,
+          };
+        });
+
+      try {
+        const capped = AddOn.listAllCalendarListEntries();
+        expect(pageCalls).toBe(AddOn.MAX_CALENDAR_LIST_PAGES);
+        expect(capped).toHaveLength(AddOn.MAX_CALENDAR_LIST_PAGES);
+
+        // Cycle detection: repeated nextPageToken stops immediately
+        pageCalls = 0;
+        listSpy.mockImplementation(() => {
+          pageCalls++;
+          return {
+            items: [
+              {
+                id: `cycle_cal_${pageCalls}@example.com`,
+                summary: 'Cycle',
+                accessRole: 'owner',
+              },
+            ],
+            nextPageToken: 'stuck_token',
+          };
+        });
+        const cycled = AddOn.listAllCalendarListEntries();
+        expect(pageCalls).toBe(2);
+        expect(cycled).toHaveLength(2);
+      } finally {
+        listSpy.mockRestore();
+      }
+    });
+
+    it('listEventsInRange terminates on MAX_EVENTS_PAGES_PER_CALENDAR and duplicate nextPageToken', () => {
+      const start = new Date('2026-01-01T00:00:00Z');
+      const end = new Date('2026-12-31T00:00:00Z');
+      let pageCalls = 0;
+      const listSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'list')
+        .mockImplementation(() => {
+          pageCalls++;
+          return {
+            items: [
+              {
+                id: `evt_page_${pageCalls}`,
+                summary: `Event ${pageCalls}`,
+                start: { date: '2026-06-01' },
+                end: { date: '2026-06-02' },
+              },
+            ],
+            nextPageToken: `evt_token_${pageCalls}`,
+          };
+        });
+
+      try {
+        const capped = AddOn.listEventsInRange('primary', start, end);
+        expect(pageCalls).toBe(AddOn.MAX_EVENTS_PAGES_PER_CALENDAR);
+        expect(capped).toHaveLength(AddOn.MAX_EVENTS_PAGES_PER_CALENDAR);
+
+        // Cycle detection: repeated nextPageToken stops immediately
+        pageCalls = 0;
+        listSpy.mockImplementation(() => {
+          pageCalls++;
+          return {
+            items: [
+              {
+                id: `cycle_evt_${pageCalls}`,
+                summary: 'Cycle Event',
+                start: { date: '2026-06-01' },
+                end: { date: '2026-06-02' },
+              },
+            ],
+            nextPageToken: 'loop_token',
+          };
+        });
+        const cycled = AddOn.listEventsInRange('primary', start, end);
+        expect(pageCalls).toBe(2);
+        expect(cycled).toHaveLength(2);
+      } finally {
+        listSpy.mockRestore();
+      }
+    });
+
+    it('saveEnrichmentSnapshot sets descriptionTruncated under 9 KB UTF-8 and logs structured diagnostics', () => {
+      const logSpy = jest.spyOn(Observability, 'log');
+      try {
+        const hugeDesc = 'Celebration planning notes 🎂✨\n'.repeat(400);
+        expect(Buffer.byteLength(hugeDesc, 'utf8')).toBeGreaterThan(9216);
+
+        const saved = AddOn.saveEnrichmentSnapshot('primary', 'evt_trunc_flag', {
+          originalDescription: hugeDesc,
+          originalReminders: { useDefault: true },
+        });
+        expect(saved).not.toBeNull();
+        expect(saved.descriptionTruncated).toBe(true);
+
+        const loaded = AddOn.getEnrichmentSnapshot('primary', 'evt_trunc_flag');
+        expect(loaded).not.toBeNull();
+        expect(loaded.descriptionTruncated).toBe(true);
+
+        const userProps = MockPropertiesService.getUserProperties();
+        const storedRaw = userProps.getProperty('autogifter_snap_' + saved.key);
+        expect(storedRaw).toBeTruthy();
+        expect(Buffer.byteLength(storedRaw!, 'utf8')).toBeLessThanOrEqual(7500);
+
+        const warnCall = logSpy.mock.calls.find(
+          (call) =>
+            call[0] === 'WARN' &&
+            call[1] === 'AddOn:saveEnrichmentSnapshot' &&
+            Boolean(call[3]) &&
+            (call[3] as Record<string, unknown>).descriptionTruncated === true
+        );
+        expect(warnCall).toBeDefined();
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('removeWeeklyTrigger distinguishes lock contention from zero triggers removed, and onSaveAddonSettings surfaces a lock-contention notification', () => {
+      const userLock = MockLockService.getUserLock();
+      const origTryLock = userLock.tryLock.bind(userLock);
+
+      // 1. Zero triggers present without lock contention
+      const noneResult = AddOn.removeWeeklyTrigger();
+      expect(noneResult).toEqual({ removed: 0, skippedDueToLock: false, status: 'none' });
+
+      // 2. Active weekly trigger removed cleanly
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      const removedResult = AddOn.removeWeeklyTrigger();
+      expect(removedResult).toEqual({ removed: 1, skippedDueToLock: false, status: 'removed' });
+
+      // 3. Lock contention returns explicit skippedDueToLock status and does not delete trigger
+      MockScriptApp.newTrigger('autoSyncWeeklyTrigger').timeBased().everyWeeks(1).create();
+      const tryLockSpy = jest.spyOn(userLock, 'tryLock').mockImplementation(() => false);
+      try {
+        const lockResult = AddOn.removeWeeklyTrigger();
+        expect(lockResult).toEqual({
+          removed: 0,
+          skippedDueToLock: true,
+          status: 'lock_contention',
+        });
+        expect(MockScriptApp.getProjectTriggers()).toHaveLength(1);
+
+        // 4. onSaveAddonSettings notifies user when disabling weeklyAutoSync hits lock contention
+        const response = AddOn.onSaveAddonSettings({
+          formInputs: {
+            reminders: ['7', '1'],
+            alertHour: ['11'],
+            reminderChannel: ['popup'],
+            enableReminders: ['true'],
+            weeklyAutoSync: ['false'],
+          },
+        });
+        expect(response.notification).toBeDefined();
+        expect(response.notification.text).toContain('Settings saved');
+        expect(response.notification.text).toContain('trigger removal was deferred');
+      } finally {
+        tryLockSpy.mockImplementation(origTryLock);
+        tryLockSpy.mockRestore();
       }
     });
   });
