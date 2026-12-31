@@ -930,6 +930,216 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
       expect(notesInput.value).toBe('Loves oolong tea');
       expect(repeatCheckbox.checked).toBe(true);
     });
+
+    it('mounts standalone footer delete confirmation without edit form, handles focus/Escape/Keep Event, and deletes with Undo', async () => {
+      const recurringEvent = {
+        id: 'evt-footer-del_20260514',
+        recurringEventId: 'evt-footer-del',
+        calendarId: 'primary',
+        summary: "Sarah Chen's 30th Birthday",
+        rawTitle: "Sarah Chen's 30th Birthday",
+        recipientName: 'Sarah Chen',
+        celebrationType: 'birthday',
+        dateISO: '2026-05-14',
+        daysUntil: 4,
+        isReadOnly: false,
+      };
+      storage.saveCachedCelebrations([recurringEvent]);
+
+      const scrollCalls: Array<{ className: string; args: any[] }> = [];
+      const origCreateElement = env.document.createElement.bind(env.document);
+      jest.spyOn(env.document, 'createElement').mockImplementation((tag: string) => {
+        const el = origCreateElement(tag) as any;
+        el.scrollIntoView = jest.fn((...args: any[]) => {
+          scrollCalls.push({ className: el.className, args });
+        });
+        return el;
+      });
+
+      const deleteSpy = jest.spyOn(storage, 'deleteCelebrationEvent').mockResolvedValue({
+        ok: true,
+        targetEventId: 'evt-footer-del',
+        isRecurring: true,
+        undoSnapshot: { kind: 'delete', eventObj: recurringEvent },
+      });
+      const restoreSpy = jest.spyOn(storage, 'restoreDeletedCelebrationEvent').mockResolvedValue({
+        ok: true,
+        celebration: recurringEvent,
+      });
+
+      const container = env.document.getElementById('celebrationList')!;
+      const card = popup.renderCelebrationCard(recurringEvent, container);
+      card
+        .querySelector('.card-accordion-trigger')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const footerActions = card.querySelector('.card-footer-actions');
+      const footerDeleteBtn = card.querySelector('.btn-delete-event-inline');
+      expect(footerActions).toBeTruthy();
+      expect(footerDeleteBtn).toBeTruthy();
+      expect(footerDeleteBtn.getAttribute('aria-expanded')).toBe('false');
+
+      // Click footer Delete -> mounts standalone confirm inside .card-footer-actions without .inline-edit-form
+      footerDeleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      expect(card.querySelector('.inline-edit-form')).toBeNull();
+      const confirmBox = footerActions.querySelector('.inline-delete-confirm');
+      expect(confirmBox).toBeTruthy();
+      expect(confirmBox.getAttribute('role')).toBe('alertdialog');
+      expect(confirmBox.textContent).toContain('recurring yearly series');
+      expect(footerDeleteBtn.getAttribute('aria-expanded')).toBe('true');
+
+      const confirmDeleteBtn = confirmBox.querySelector('.btn-confirm-delete');
+      expect(confirmDeleteBtn).toBeTruthy();
+      expect(env.document.activeElement).toBe(confirmDeleteBtn);
+      expect(confirmBox.scrollIntoView).toHaveBeenCalledWith({
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+
+      // Clicking Keep Event dismisses confirmation and returns focus to footer Delete button
+      confirmBox
+        .querySelector('.btn-cancel-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(footerActions.querySelector('.inline-delete-confirm')).toBeNull();
+      expect(footerDeleteBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(env.document.activeElement).toBe(footerDeleteBtn);
+
+      // Re-open and press Escape -> dismisses confirmation and returns focus to footer Delete button
+      footerDeleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const confirmBox2 = footerActions.querySelector('.inline-delete-confirm');
+      expect(confirmBox2).toBeTruthy();
+      confirmBox2.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(footerActions.querySelector('.inline-delete-confirm')).toBeNull();
+      expect(footerDeleteBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(env.document.activeElement).toBe(footerDeleteBtn);
+
+      // Re-open and confirm delete -> invokes deleteCelebrationEvent and Undo toast
+      footerDeleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      footerActions
+        .querySelector('.btn-confirm-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+      expect(env.document.getElementById('undoToastMessage')!.textContent).toContain('Deleted');
+
+      env.document
+        .getElementById('undoDismissBtn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+      expect(restoreSpy).toHaveBeenCalledTimes(1);
+      expect(scrollCalls.length).toBeGreaterThan(0);
+    });
+
+    it('keeps footer delete and inline edit mutually exclusive, scrolls inlineEditHost into view, and focuses nameInput', () => {
+      const writableEvent = {
+        id: 'evt-scroll-1',
+        calendarId: 'primary',
+        summary: "Jordan's Birthday",
+        recipientName: 'Jordan',
+        celebrationType: 'birthday',
+        dateISO: '2026-06-20',
+        daysUntil: 6,
+        isReadOnly: false,
+      };
+
+      const origCreateElement = env.document.createElement.bind(env.document);
+      jest.spyOn(env.document, 'createElement').mockImplementation((tag: string) => {
+        const el = origCreateElement(tag) as any;
+        el.scrollIntoView = jest.fn();
+        return el;
+      });
+
+      const container = env.document.getElementById('celebrationList')!;
+      const card = popup.renderCelebrationCard(writableEvent, container);
+      card
+        .querySelector('.card-accordion-trigger')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const inlineEditHost = card.querySelector('.inline-edit-host') as any;
+      const footerActions = card.querySelector('.card-footer-actions');
+      const footerDeleteBtn = card.querySelector('.btn-delete-event-inline');
+      const footerEditBtn = card.querySelector('.btn-edit-event-inline');
+
+      // Open footer delete first
+      footerDeleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(footerActions.querySelector('.inline-delete-confirm')).toBeTruthy();
+
+      // Clicking footer Edit closes footer delete, scrolls inlineEditHost into view, and focuses nameInput
+      footerEditBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(footerActions.querySelector('.inline-delete-confirm')).toBeNull();
+      expect(footerDeleteBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(inlineEditHost.classList.contains('hidden')).toBe(false);
+      expect(inlineEditHost.scrollIntoView).toHaveBeenCalledWith({
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+      const nameInput = card.querySelector('.inline-edit-input');
+      expect(env.document.activeElement).toBe(nameInput);
+
+      // Inside edit form, clicking Delete Event reveals confirm box, scrolls it into view, and focuses confirm btn
+      const editDeleteBtn = card.querySelector('.btn-inline-delete');
+      editDeleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const editConfirmBox = inlineEditHost.querySelector('.inline-delete-confirm') as any;
+      expect(editConfirmBox.classList.contains('hidden')).toBe(false);
+      expect(editConfirmBox.scrollIntoView).toHaveBeenCalledWith({
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+      expect(env.document.activeElement).toBe(editConfirmBox.querySelector('.btn-confirm-delete'));
+
+      // Pressing Escape inside edit form's confirm box hides it and returns focus to Delete Event button
+      editConfirmBox.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(editConfirmBox.classList.contains('hidden')).toBe(true);
+      expect(env.document.activeElement).toBe(editDeleteBtn);
+
+      // Clicking footer Delete while edit form is open closes inlineEditHost
+      footerDeleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(inlineEditHost.classList.contains('hidden')).toBe(true);
+      expect(card.querySelector('.inline-edit-form')).toBeNull();
+      expect(footerActions.querySelector('.inline-delete-confirm')).toBeTruthy();
+    });
+
+    it('scrolls inlineEditHost into view and focuses nameInput when clicking Edit Reminder Copy', () => {
+      const readOnlyCompanionEvent = {
+        id: 'ro-comp-1',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        summary: "Mom's Birthday",
+        recipientName: 'Mom',
+        celebrationType: 'birthday',
+        dateISO: '2026-07-04',
+        daysUntil: 12,
+        isReadOnly: true,
+        hasYearlyLinks: true,
+        companionEventId: 'comp-evt-123',
+      };
+
+      const origCreateElement = env.document.createElement.bind(env.document);
+      jest.spyOn(env.document, 'createElement').mockImplementation((tag: string) => {
+        const el = origCreateElement(tag) as any;
+        el.scrollIntoView = jest.fn();
+        return el;
+      });
+
+      const container = env.document.getElementById('celebrationList')!;
+      const card = popup.renderCelebrationCard(readOnlyCompanionEvent, container);
+      card
+        .querySelector('.card-accordion-trigger')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const inlineEditHost = card.querySelector('.inline-edit-host') as any;
+      const editCopyBtn = card.querySelector('.btn-edit-copy');
+      expect(editCopyBtn).toBeTruthy();
+      editCopyBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      expect(inlineEditHost.classList.contains('hidden')).toBe(false);
+      expect(inlineEditHost.scrollIntoView).toHaveBeenCalledWith({
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+      expect(env.document.activeElement).toBe(card.querySelector('.inline-edit-input'));
+    });
   });
 
   // =========================================================================

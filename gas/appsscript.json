@@ -39,7 +39,12 @@
         "https://api.whatsapp.com/",
         "https://mail.google.com/",
         "https://yearly.click/",
-        "https://support.google.com/"
+        "https://support.google.com/",
+        "https://contacts.google.com/",
+        "https://www.ups.com/",
+        "https://www.fedex.com/",
+        "https://tools.usps.com/",
+        "https://www.dhl.com/"
       ],
       "universalActions": [
         {
