@@ -509,6 +509,237 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
     }
   });
 
+  test('Popup inline edit and delete confirmation pass WCAG 2.2 AA contrast in light and dark modes', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const popup = await openSeededPopup(context, extensionId, theme);
+      try {
+        const editBtn = popup.locator('.celebration-card .card-edit-btn').first();
+        await expect(editBtn).toBeVisible();
+        await editBtn.click();
+
+        const form = popup.locator('.inline-edit-form').first();
+        await expect(form).toBeVisible();
+
+        const deleteBtn = form.locator('.btn-inline-delete').first();
+        await expect(deleteBtn).toBeVisible();
+        await deleteBtn.click();
+
+        const confirmBox = form.locator('.inline-delete-confirm').first();
+        await expect(confirmBox).toBeVisible();
+
+        const colors = await popup.evaluate(() => {
+          const parseRgb = (str: string) => {
+            const m = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+            return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+          };
+          const lum = (rgb: number[]) => {
+            const lin = rgb.map((v) => {
+              const s = v / 255;
+              return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+          };
+          const ratio = (fgStr: string, bgStr: string) => {
+            const fg = parseRgb(fgStr);
+            const bg = parseRgb(bgStr);
+            if (!fg || !bg) return 0;
+            const l1 = Math.max(lum(fg), lum(bg));
+            const l2 = Math.min(lum(fg), lum(bg));
+            return (l1 + 0.05) / (l2 + 0.05);
+          };
+
+          const card = document.querySelector('.celebration-card') as HTMLElement;
+          const editIcon = document.querySelector('.card-edit-btn') as HTMLElement;
+          const formEl = document.querySelector('.inline-edit-form') as HTMLElement;
+          const labelEl = document.querySelector('.inline-edit-label') as HTMLElement;
+          const inputEl = document.querySelector('.inline-edit-input') as HTMLElement;
+          const checkboxRow = document.querySelector('.inline-edit-checkbox-row') as HTMLElement;
+          const saveBtn = document.querySelector('.btn-inline-save') as HTMLElement;
+          const cancelBtn = document.querySelector('.btn-inline-cancel') as HTMLElement;
+          const delBtn = document.querySelector('.btn-inline-delete') as HTMLElement;
+          const confirmEl = document.querySelector('.inline-delete-confirm') as HTMLElement;
+          const confirmText = document.querySelector('.inline-delete-confirm-text') as HTMLElement;
+          const confirmDelBtn = document.querySelector('.btn-confirm-delete') as HTMLElement;
+
+          const cardBg = getComputedStyle(card).backgroundColor;
+          const formBg = getComputedStyle(formEl).backgroundColor;
+          const confirmBg = getComputedStyle(confirmEl).backgroundColor;
+
+          return {
+            formBg,
+            confirmBg,
+            editIconContrast: ratio(getComputedStyle(editIcon).color, cardBg),
+            labelContrast: ratio(getComputedStyle(labelEl).color, formBg),
+            inputContrast: ratio(
+              getComputedStyle(inputEl).color,
+              getComputedStyle(inputEl).backgroundColor
+            ),
+            checkboxContrast: ratio(getComputedStyle(checkboxRow).color, formBg),
+            saveContrast: ratio(
+              getComputedStyle(saveBtn).color,
+              getComputedStyle(saveBtn).backgroundColor
+            ),
+            cancelContrast: ratio(
+              getComputedStyle(cancelBtn).color,
+              getComputedStyle(cancelBtn).backgroundColor
+            ),
+            deleteContrast: ratio(
+              getComputedStyle(delBtn).color,
+              getComputedStyle(delBtn).backgroundColor
+            ),
+            confirmTextContrast: ratio(getComputedStyle(confirmText).color, confirmBg),
+            confirmDeleteContrast: ratio(
+              getComputedStyle(confirmDelBtn).color,
+              getComputedStyle(confirmDelBtn).backgroundColor
+            ),
+          };
+        });
+
+        if (theme === 'dark') {
+          expect(colors.formBg).not.toBe('rgb(250, 248, 255)');
+          expect(colors.confirmBg).not.toBe('rgb(254, 242, 242)');
+        }
+        expect(colors.editIconContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.labelContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.inputContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.checkboxContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.saveContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.cancelContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.deleteContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.confirmTextContrast).toBeGreaterThanOrEqual(4.5);
+        expect(colors.confirmDeleteContrast).toBeGreaterThanOrEqual(4.5);
+
+        const contrastResults = await new AxeBuilder({ page: popup })
+          .withRules(['color-contrast'])
+          .analyze();
+        expect(
+          contrastResults.violations,
+          `Expected 0 color-contrast violations in Popup inline edit & delete confirmation (${theme} theme)`
+        ).toEqual([]);
+      } finally {
+        await popup.close();
+      }
+    }
+  });
+
+  test('Google Calendar modal inline edit and delete confirmation meet WCAG AA contrast in dark and light themes', async () => {
+    for (const mode of ['light', 'dark-attr', 'dark-media'] as const) {
+      const page = await context.newPage();
+      try {
+        await page.emulateMedia({ colorScheme: mode === 'light' ? 'light' : 'dark' });
+        await page.goto('https://calendar.google.com/calendar/u/0/r', {
+          waitUntil: 'domcontentloaded',
+        });
+
+        if (mode === 'dark-attr') {
+          await page.evaluate(() => {
+            const mainEl = document.querySelector('[role="main"]') as HTMLElement | null;
+            if (mainEl) mainEl.style.backgroundColor = '#131314';
+            document.body.style.backgroundColor = '#131314';
+            document.documentElement.style.backgroundColor = '#131314';
+          });
+        } else if (mode === 'dark-media') {
+          await page.evaluate(() => {
+            const mainEl = document.querySelector('[role="main"]') as HTMLElement | null;
+            if (mainEl) mainEl.style.backgroundColor = 'transparent';
+            document.body.style.backgroundColor = 'transparent';
+            document.documentElement.style.backgroundColor = 'transparent';
+          });
+        }
+
+        const sarahBadge = page.locator(
+          '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+        );
+        await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+        await sarahBadge.click();
+
+        const modalCard = page.locator('.autogifter-modal-card');
+        await expect(modalCard).toBeVisible({ timeout: 5000 });
+
+        if (mode === 'dark-media') {
+          await page.evaluate(() => {
+            const host = document.getElementById('autogifter-modal-host');
+            if (host) host.removeAttribute('data-theme');
+            const root = host?.shadowRoot;
+            const backdrop = root?.querySelector('.autogifter-modal-backdrop');
+            if (backdrop) backdrop.removeAttribute('data-theme');
+          });
+        }
+
+        await page.locator('.autogifter-btn-modal-edit').first().click();
+        await expect(page.locator('.autogifter-modal-edit-form').first()).toBeVisible();
+        await page
+          .locator('.autogifter-modal-edit-form .autogifter-btn-modal-delete')
+          .first()
+          .click();
+        await expect(page.locator('.autogifter-modal-delete-confirm').first()).toBeVisible();
+
+        const metrics = await page.evaluate(() => {
+          const parseRgb = (str: string) => {
+            const m = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+            return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+          };
+          const lum = (rgb: number[]) => {
+            const lin = rgb.map((v) => {
+              const s = v / 255;
+              return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+          };
+          const ratio = (fgStr: string, bgStr: string) => {
+            const fg = parseRgb(fgStr);
+            const bg = parseRgb(bgStr);
+            if (!fg || !bg) return 0;
+            const l1 = Math.max(lum(fg), lum(bg));
+            const l2 = Math.min(lum(fg), lum(bg));
+            return (l1 + 0.05) / (l2 + 0.05);
+          };
+
+          const host = document.getElementById('autogifter-modal-host');
+          const root = host?.shadowRoot;
+          if (!root) return null;
+
+          const saveBtn = root.querySelector('.autogifter-btn-modal-save') as HTMLElement;
+          const deleteBtn = root.querySelector('.autogifter-btn-modal-delete') as HTMLElement;
+          const confirmBox = root.querySelector('.autogifter-modal-delete-confirm') as HTMLElement;
+          const confirmTxt = root.querySelector('.autogifter-modal-delete-text') as HTMLElement;
+          const confirmDelBtn = root.querySelector(
+            '.autogifter-btn-modal-confirm-delete'
+          ) as HTMLElement;
+
+          const confirmBg = getComputedStyle(confirmBox).backgroundColor;
+          return {
+            confirmBg,
+            saveContrast: ratio(
+              getComputedStyle(saveBtn).color,
+              getComputedStyle(saveBtn).backgroundColor
+            ),
+            deleteContrast: ratio(
+              getComputedStyle(deleteBtn).color,
+              getComputedStyle(deleteBtn).backgroundColor
+            ),
+            confirmTextContrast: ratio(getComputedStyle(confirmTxt).color, confirmBg),
+            confirmDeleteContrast: ratio(
+              getComputedStyle(confirmDelBtn).color,
+              getComputedStyle(confirmDelBtn).backgroundColor
+            ),
+          };
+        });
+
+        expect(metrics).not.toBeNull();
+        if (mode !== 'light') {
+          expect(metrics!.confirmBg).not.toBe('rgb(254, 242, 242)');
+        }
+        expect(metrics!.saveContrast).toBeGreaterThanOrEqual(4.5);
+        expect(metrics!.deleteContrast).toBeGreaterThanOrEqual(4.5);
+        expect(metrics!.confirmTextContrast).toBeGreaterThanOrEqual(4.5);
+        expect(metrics!.confirmDeleteContrast).toBeGreaterThanOrEqual(4.5);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
   test('SEO guide pages pass WCAG 2.2 AA and expose compliant FloristOne bouquet CTA labels', async () => {
     const flowerGuidePage = await context.newPage();
     try {

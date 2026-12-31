@@ -160,14 +160,21 @@ function renderDesktopCtas(page) {
     return `        <!-- CTA & Mobile Toggle -->
         <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button id="btn-toggle-motion" type="button" aria-pressed="false" aria-label="Pause animations"
-            class="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors whitespace-nowrap cursor-pointer">
+            class="inline-flex items-center justify-center gap-1.5 w-11 h-11 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200/80 border border-slate-200/80 transition-colors whitespace-nowrap cursor-pointer">
             <svg focusable="false" id="motion-toggle-icon" aria-hidden="true" class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
               <rect x="6" y="4" width="4" height="16" rx="1"></rect>
               <rect x="14" y="4" width="4" height="16" rx="1"></rect>
             </svg>
             <span id="motion-toggle-label" class="hidden sm:inline lg:hidden 2xl:inline">Pause animations</span>
           </button>
-          <div data-install-slot="quiz_header" class="hidden sm:inline-flex items-center">
+          <div data-install-slot="quiz_header" class="hidden sm:inline-flex items-center gap-2">
+            <a href="${WORKSPACE_MARKETPLACE_URL}" target="_blank" rel="noopener noreferrer"
+              data-gwm-cta="header" data-gwm-responsive-show="xl:inline-flex"
+              data-install-role="secondary" data-cta-location="header" data-cta-target="workspace_marketplace"
+              data-install-quiet-class="hidden xl:inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap transition-colors"
+              class="hidden xl:inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3 py-2 rounded-xl transition border border-slate-300/80 whitespace-nowrap">
+              <span data-install-label>Google Workspace™ Add-on</span>
+            </a>
             <a id="header-primary-cta" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer"
               data-install-role="primary" data-cta-location="header" data-cta-target="chrome_web_store"
               class="hidden sm:inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm transition whitespace-nowrap">
@@ -337,7 +344,7 @@ ${renderDesktopCtas(page)}
       <nav aria-label="Mobile navigation" class="space-y-2">
 ${mobileLinks}
 ${renderMobileCtas(page)}
-        <p class="mobile-menu-esc-hint">Press Esc to close</p>
+        <p class="mobile-menu-esc-hint keyboard-only-hint">Press Esc to close</p>
       </nav>
     </div>
   </header>

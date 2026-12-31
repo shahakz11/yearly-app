@@ -84,6 +84,7 @@ function createMockAnchor(href: string, extraAttrs: Record<string, string> = {})
 interface MockUiElement {
   tagName: string;
   id: string;
+  className?: string;
   type?: string;
   href?: string;
   textContent: string;
@@ -103,9 +104,14 @@ interface MockUiElement {
   appendChild: (child: { textContent?: string }) => unknown;
   addEventListener: (type: string, cb: () => void) => void;
   click: () => void;
+  focus: () => void;
+  contains: (target: unknown) => boolean;
 }
 
-function createMockUiElement(tagName: string): MockUiElement {
+function createMockUiElement(
+  tagName: string,
+  onFocus?: (el: MockUiElement) => void
+): MockUiElement {
   let ownText = '';
   const el: MockUiElement = {
     tagName: tagName.toUpperCase(),
@@ -140,6 +146,22 @@ function createMockUiElement(tagName: string): MockUiElement {
     },
     click() {
       (el.listeners.click || []).forEach((cb) => cb());
+    },
+    focus() {
+      if (onFocus) {
+        onFocus(el);
+      }
+    },
+    contains(target: unknown): boolean {
+      if (target === el) return true;
+      for (const child of el.children) {
+        if (child === target) return true;
+        const mockChild = child as Partial<MockUiElement>;
+        if (typeof mockChild.contains === 'function' && mockChild.contains(target)) {
+          return true;
+        }
+      }
+      return false;
     },
   };
   return el;
@@ -202,6 +224,7 @@ function runAnalyticsSandbox(options: {
   const documentMock: Record<string, unknown> = {
     readyState: 'complete',
     cookie: '',
+    activeElement: null as MockUiElement | null,
     head: {
       appendChild: (node: { async: boolean; src: string }) => {
         appendedScripts.push(node);
@@ -218,7 +241,9 @@ function runAnalyticsSandbox(options: {
       if (tag === 'script') {
         return { async: false, src: '' };
       }
-      const el = createMockUiElement(tag);
+      const el = createMockUiElement(tag, (focused) => {
+        documentMock.activeElement = focused;
+      });
       createdElements.push(el);
       return el;
     },
@@ -307,9 +332,21 @@ function runAnalyticsSandbox(options: {
     footerContainerEl,
     dataLayer,
     YearlyAnalytics,
+    createdElements,
     getElementById: findById,
     dispatchClick: (anchor: MockAnchor) => {
       (listeners.click || []).forEach((cb) => cb({ target: anchor }));
+    },
+    dispatchKeydown: (key: string) => {
+      let defaultPrevented = false;
+      const ev = {
+        key,
+        preventDefault: () => {
+          defaultPrevented = true;
+        },
+      };
+      (listeners.keydown || []).forEach((cb) => cb(ev));
+      return { defaultPrevented };
     },
   };
 }
@@ -646,8 +683,10 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     // Non-EEA visitor opens preference banner via toggle and opts out
     usToggle?.click();
     expect(usBanner?.style.display).toBe('block');
-    expect(usBanner?.textContent).toContain('ad conversion measurement');
-    expect(usBanner?.textContent).toContain('ad personalization stays off by default');
+    expect(usBanner?.textContent).toContain('optional site analytics');
+    expect(usBanner?.textContent).toContain('Google Calendar data is never tracked');
+    expect(usBanner?.textContent).not.toContain('Google Consent Mode v2');
+    expect(usBanner?.textContent).not.toContain('outside Europe');
     expect(usToggle?.style.display).toBe('none');
 
     usDecline?.click();
@@ -745,7 +784,71 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(visit.bodyChildren).toContain(toggleSlot);
     expect(toggle?.style.cssText).toContain('position:static');
     expect(toggle?.style.cssText).not.toContain('position:fixed');
+    expect(toggle?.style.cssText).toContain('min-height:44px');
     expect(toggle?.style.display).toBe('inline-flex');
+  });
+
+  it('uses plain-language copy, 44px touch targets, and keyboard focus management with Escape dismissal', () => {
+    const visit = runAnalyticsSandbox({
+      url: 'https://yearly.click/',
+      timeZone: 'Europe/Berlin',
+      mountUi: true,
+      includeFooter: true,
+    });
+
+    const banner = visit.getElementById('yearly-consent-banner')!;
+    const declineBtn = visit.getElementById('yearly-consent-decline')!;
+    const acceptBtn = visit.getElementById('yearly-consent-accept')!;
+    const toggle = visit.getElementById('yearly-consent-toggle')!;
+    const policyLink = visit.createdElements.find(
+      (el) => el.tagName === 'A' && el.textContent === 'Privacy Policy'
+    );
+
+    // Plain-language copy without SDK jargon or non-EEA rules
+    expect(banner.textContent).toContain('optional site analytics');
+    expect(banner.textContent).toContain('Google Calendar data is never tracked');
+    expect(banner.textContent).not.toContain('Google Consent Mode v2');
+    expect(banner.textContent).not.toContain('EEA, UK, and CH');
+    expect(banner.textContent).not.toContain('outside Europe');
+
+    // Compact bottom-bar styling and 44px minimum touch targets
+    expect(banner.style.cssText).toContain('bottom:0');
+    expect(banner.style.cssText).toContain('left:0');
+    expect(banner.style.cssText).toContain('right:0');
+    expect(declineBtn.style.cssText).toContain('min-height:44px');
+    expect(acceptBtn.style.cssText).toContain('min-height:44px');
+    expect(toggle.style.cssText).toContain('min-height:44px');
+    expect(policyLink).toBeDefined();
+    expect(policyLink!.style.cssText).toContain('min-height:44px');
+
+    // Initial auto-opened EEA banner does not dismiss on Escape and does not jump focus to footer on first choice
+    visit.dispatchKeydown('Escape');
+    expect(banner.style.display).toBe('block');
+    declineBtn.click();
+    expect(banner.style.display).toBe('none');
+    expect(visit.documentMock.activeElement).toBeNull();
+
+    // Activating footer toggle reopens banner and moves keyboard focus into #yearly-consent-banner
+    toggle.focus();
+    toggle.click();
+    expect(banner.style.display).toBe('block');
+    expect(banner.contains(visit.documentMock.activeElement)).toBe(true);
+    expect(visit.documentMock.activeElement).toBe(declineBtn);
+
+    // Pressing Escape closes the reopened banner without changing stored consent and restores focus to #yearly-consent-toggle
+    const escResult = visit.dispatchKeydown('Escape');
+    expect(escResult.defaultPrevented).toBe(true);
+    expect(banner.style.display).toBe('none');
+    expect(visit.localMap.get('yearly_consent_choice')).toBe('denied');
+    expect(visit.documentMock.activeElement).toBe(toggle);
+
+    // Reopening from footer and completing a choice restores focus to #yearly-consent-toggle
+    toggle.click();
+    expect(banner.contains(visit.documentMock.activeElement)).toBe(true);
+    acceptBtn.click();
+    expect(banner.style.display).toBe('none');
+    expect(visit.localMap.get('yearly_consent_choice')).toBe('granted');
+    expect(visit.documentMock.activeElement).toBe(toggle);
   });
 
   it('captures UTM parameters into sessionStorage without setting cookies', () => {

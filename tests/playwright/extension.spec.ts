@@ -5,6 +5,7 @@ import { test, expect, chromium, BrowserContext } from '@playwright/test';
 
 interface ChromeStorageArea {
   clear(callback: () => void): void;
+  get(keys: string[], callback: (items: Record<string, unknown>) => void): void;
   set(items: Record<string, unknown>, callback: () => void): void;
 }
 
@@ -2892,22 +2893,43 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       const addTagBtn = firstCard.locator('.popup-add-tag-btn');
       const tagInput = firstCard.locator('.popup-tag-input');
 
+      const waitForSarahTagsPersisted = async (expectedTags: string[]) => {
+        await expect
+          .poll(async () =>
+            popupPage.evaluate(async () => {
+              const chromeApi = (window as unknown as ChromeExtensionGlobal).chrome;
+              return new Promise<string[]>((resolve) => {
+                chromeApi.storage.local.get(['autogifter_recipient_profiles'], (res) => {
+                  const profiles =
+                    (res?.autogifter_recipient_profiles as Record<string, { tags?: string[] }>) ||
+                    {};
+                  resolve(Array.isArray(profiles.sarah?.tags) ? profiles.sarah.tags : []);
+                });
+              });
+            })
+          )
+          .toEqual(expectedTags);
+      };
+
       // Remove middle tag -> focus moves to next tag ("Jazz")
       await firstCard.locator('.popup-tag-remove[aria-label="Remove tag Coffee"]').focus();
       await popupPage.keyboard.press('Enter');
       await expect(
         firstCard.locator('.popup-tag-remove[aria-label="Remove tag Jazz"]')
       ).toBeFocused();
+      await waitForSarahTagsPersisted(['Peonies', 'Jazz']);
 
       // Remove last tag -> focus moves to previous tag ("Peonies")
       await popupPage.keyboard.press('Enter');
       await expect(
         firstCard.locator('.popup-tag-remove[aria-label="Remove tag Peonies"]')
       ).toBeFocused();
+      await waitForSarahTagsPersisted(['Peonies']);
 
       // Remove final tag -> focus moves to Add Tag button
       await popupPage.keyboard.press('Enter');
       await expect(addTagBtn).toBeFocused();
+      await waitForSarahTagsPersisted([]);
 
       // Press Escape in tagInput -> focus returns to Add Tag button
       await popupPage.keyboard.press('Enter');

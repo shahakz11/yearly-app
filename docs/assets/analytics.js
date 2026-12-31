@@ -194,11 +194,14 @@
   //   < Modal dialogs (300) < Transient toasts (400) < Skip link (1000).
   // ---------------------------------------------------------------------------
   var bannerEl = null;
+  var declineBtnEl = null;
   var toggleWrapEl = null;
   var toggleEl = null;
   var toggleDotEl = null;
   var toggleLabelEl = null;
   var toggleInFooter = false;
+  var bannerOpenedByUser = false;
+  var consentKeydownBound = false;
 
   function getPrivacyHref() {
     try {
@@ -280,14 +283,51 @@
     }
   }
 
+  function focusElementSafely(el) {
+    if (el && typeof el.focus === 'function') {
+      try {
+        el.focus();
+      } catch (_err) {
+        // Ignore focus errors in restricted environments.
+      }
+    }
+  }
+
+  function closeConsentBanner() {
+    var shouldRestoreFocus = bannerOpenedByUser;
+    bannerOpenedByUser = false;
+    updateConsentUi();
+    if (shouldRestoreFocus && toggleEl && toggleEl.style.display !== 'none') {
+      focusElementSafely(toggleEl);
+    }
+  }
+
+  function handleConsentKeydown(event) {
+    if (!event || !bannerOpenedByUser || !bannerEl || bannerEl.style.display === 'none') {
+      return;
+    }
+    var key = event.key || '';
+    if (key === 'Escape' || key === 'Esc' || event.keyCode === 27) {
+      if (typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+      closeConsentBanner();
+    }
+  }
+
   function setConsent(choice) {
     var normalized = normalizeConsentChoice(choice);
     if (!normalized) {
       return null;
     }
+    var shouldRestoreFocus = bannerOpenedByUser;
+    bannerOpenedByUser = false;
     writeStoredConsent(normalized);
     gtag('consent', 'update', buildConsentSignals(normalized));
     updateConsentUi();
+    if (shouldRestoreFocus && toggleEl && toggleEl.style.display !== 'none') {
+      focusElementSafely(toggleEl);
+    }
     return normalized;
   }
 
@@ -295,6 +335,7 @@
     if (!bannerEl) {
       mountConsentUi();
     }
+    bannerOpenedByUser = true;
     if (bannerEl) {
       bannerEl.style.display = 'block';
     }
@@ -303,6 +344,11 @@
     }
     if (toggleEl) {
       toggleEl.style.display = 'none';
+    }
+    if (declineBtnEl && typeof declineBtnEl.focus === 'function') {
+      focusElementSafely(declineBtnEl);
+    } else if (bannerEl) {
+      focusElementSafely(bannerEl);
     }
   }
 
@@ -317,6 +363,7 @@
     }
     if (document.getElementById && document.getElementById('yearly-consent-banner')) {
       bannerEl = document.getElementById('yearly-consent-banner');
+      declineBtnEl = document.getElementById('yearly-consent-decline');
       toggleWrapEl = document.getElementById('yearly-consent-footer-slot');
       toggleEl = document.getElementById('yearly-consent-toggle');
       updateConsentUi();
@@ -327,45 +374,59 @@
     banner.id = 'yearly-consent-banner';
     banner.setAttribute('role', 'region');
     banner.setAttribute('aria-label', 'Cookie and analytics preferences');
+    banner.setAttribute('tabindex', '-1');
     banner.style.cssText = [
       'position:fixed',
-      'left:16px',
-      'right:16px',
-      'bottom:16px',
-      'max-width:560px',
-      'margin:0 auto',
+      'left:0',
+      'right:0',
+      'bottom:0',
       'z-index:200',
+      'box-sizing:border-box',
       'background:#ffffff',
       'color:#0f172a',
-      'border:1px solid #e2e8f0',
-      'border-radius:16px',
-      'padding:14px 16px',
-      'box-shadow:0 12px 32px rgba(15,23,42,0.14)',
+      'border-top:1px solid #e2e8f0',
+      'padding:10px 16px calc(12px + env(safe-area-inset-bottom, 0px))',
+      'box-shadow:0 -4px 20px rgba(15,23,42,0.08)',
       'font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
       'font-size:13px',
-      'line-height:1.45',
+      'line-height:1.35',
     ].join(';');
 
     var row = document.createElement('div');
+    row.className = 'yearly-consent-inner';
     row.style.cssText =
-      'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;';
+      'display:flex;flex-direction:column;gap:12px;max-width:1152px;margin:0 auto;';
 
     var textWrap = document.createElement('p');
-    textWrap.style.cssText = 'margin:0;flex:1 1 280px;color:#334155;';
+    textWrap.className = 'yearly-consent-copy';
+    textWrap.style.cssText = 'margin:0;color:#334155;font-size:13px;line-height:1.35;';
     textWrap.appendChild(
       document.createTextNode(
-        'We use Google Consent Mode v2 on yearly.click for aggregate analytics and ad conversion measurement (ad personalization stays off by default). Opt-in is required in the EEA, UK, and CH; outside Europe you can opt out anytime, and your Google Calendar data is never tracked. ',
+        'Allow optional site analytics? Your Google Calendar data is never tracked. ',
       ),
     );
 
     var policyLink = document.createElement('a');
+    policyLink.className = 'yearly-consent-policy';
     policyLink.href = getPrivacyHref();
     policyLink.textContent = 'Privacy Policy';
-    policyLink.style.cssText = 'color:#e11d48;font-weight:600;text-decoration:underline;';
+    policyLink.style.cssText = [
+      'display:inline-flex',
+      'align-items:center',
+      'min-height:44px',
+      'padding:0 4px',
+      'margin:-13px -4px -10px 0',
+      'color:#e11d48',
+      'font-weight:600',
+      'text-decoration:underline',
+      'text-underline-offset:2px',
+    ].join(';');
     textWrap.appendChild(policyLink);
 
     var actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;align-items:center;gap:8px;flex-shrink:0;';
+    actions.className = 'yearly-consent-actions';
+    actions.style.cssText =
+      'display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;flex-shrink:0;';
 
     var declineBtn = document.createElement('button');
     declineBtn.type = 'button';
@@ -373,14 +434,23 @@
     declineBtn.textContent = 'Decline';
     declineBtn.style.cssText = [
       'appearance:none',
+      'box-sizing:border-box',
+      'display:inline-flex',
+      'align-items:center',
+      'justify-content:center',
+      'width:100%',
+      'min-height:44px',
+      'padding:10px 18px',
       'border:1px solid #cbd5e1',
       'background:#ffffff',
-      'color:#334155',
-      'font-size:12px',
-      'font-weight:600',
-      'padding:7px 12px',
+      'color:#1e293b',
+      'font-family:inherit',
+      'font-size:14px',
+      'font-weight:700',
+      'line-height:1.2',
       'border-radius:9999px',
       'cursor:pointer',
+      'transition:background-color 150ms ease,border-color 150ms ease',
     ].join(';');
     declineBtn.addEventListener('click', function () {
       setConsent('denied');
@@ -392,14 +462,23 @@
     acceptBtn.textContent = 'Accept';
     acceptBtn.style.cssText = [
       'appearance:none',
+      'box-sizing:border-box',
+      'display:inline-flex',
+      'align-items:center',
+      'justify-content:center',
+      'width:100%',
+      'min-height:44px',
+      'padding:10px 18px',
       'border:1px solid #e11d48',
       'background:#e11d48',
       'color:#ffffff',
-      'font-size:12px',
-      'font-weight:600',
-      'padding:7px 14px',
+      'font-family:inherit',
+      'font-size:14px',
+      'font-weight:700',
+      'line-height:1.2',
       'border-radius:9999px',
       'cursor:pointer',
+      'transition:background-color 150ms ease,border-color 150ms ease',
     ].join(';');
     acceptBtn.addEventListener('click', function () {
       setConsent('granted');
@@ -421,12 +500,29 @@
       ? 'margin-top:12px;display:none;align-items:center;flex-wrap:wrap;gap:8px;'
       : 'margin:16px auto;padding:0 16px;display:none;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;';
 
+    var consentStyles =
+      '#yearly-consent-banner:focus{outline:none;}' +
+      '#yearly-consent-decline:hover{background:#f8fafc !important;border-color:#94a3b8 !important;}' +
+      '#yearly-consent-accept:hover{background:#be123c !important;border-color:#be123c !important;}' +
+      '#yearly-consent-banner .yearly-consent-policy:hover{color:#be123c !important;}' +
+      '#yearly-consent-decline:focus-visible,#yearly-consent-accept:focus-visible,#yearly-consent-banner .yearly-consent-policy:focus-visible{outline:2px solid #e11d48;outline-offset:2px;}' +
+      '@media (min-width:640px){' +
+      '#yearly-consent-banner{padding:12px 24px !important;}' +
+      '#yearly-consent-banner .yearly-consent-inner{flex-direction:row !important;align-items:center !important;justify-content:space-between !important;gap:20px !important;}' +
+      '#yearly-consent-banner .yearly-consent-copy{flex:1 1 auto !important;font-size:14px !important;line-height:1.4 !important;}' +
+      '#yearly-consent-banner .yearly-consent-policy{margin:0 0 0 4px !important;}' +
+      '#yearly-consent-banner .yearly-consent-actions{display:flex !important;align-items:center !important;width:auto !important;gap:12px !important;}' +
+      '#yearly-consent-decline,#yearly-consent-accept{width:auto !important;min-width:108px !important;padding:10px 22px !important;}' +
+      '}';
+
     var toggleStyle = document.createElement('style');
-    toggleStyle.textContent = hasFooter
-      ? '#yearly-consent-toggle:hover{background:#334155 !important;color:#ffffff !important;border-color:#64748b !important;}' +
-        '#yearly-consent-toggle:focus-visible{outline:2px solid #fb7185;outline-offset:2px;box-shadow:0 0 0 2px #0f172a,0 0 0 5px #fb7185;}'
-      : '#yearly-consent-toggle:hover{background:#e2e8f0 !important;color:#0f172a !important;border-color:#94a3b8 !important;}' +
-        '#yearly-consent-toggle:focus-visible{outline:2px solid #e11d48;outline-offset:2px;box-shadow:0 0 0 2px #ffffff,0 0 0 5px #e11d48;}';
+    toggleStyle.textContent =
+      consentStyles +
+      (hasFooter
+        ? '#yearly-consent-toggle:hover{background:#334155 !important;color:#ffffff !important;border-color:#64748b !important;}' +
+          '#yearly-consent-toggle:focus-visible{outline:2px solid #fb7185;outline-offset:2px;box-shadow:0 0 0 2px #0f172a,0 0 0 5px #fb7185;}'
+        : '#yearly-consent-toggle:hover{background:#e2e8f0 !important;color:#0f172a !important;border-color:#94a3b8 !important;}' +
+          '#yearly-consent-toggle:focus-visible{outline:2px solid #e11d48;outline-offset:2px;box-shadow:0 0 0 2px #ffffff,0 0 0 5px #e11d48;}');
 
     var toggle = document.createElement('button');
     toggle.type = 'button';
@@ -435,36 +531,40 @@
       hasFooter
         ? [
             'position:static',
+            'box-sizing:border-box',
             'display:none',
             'align-items:center',
-            'gap:6px',
+            'gap:8px',
+            'min-height:44px',
             'appearance:none',
             'border:1px solid #475569',
             'background:rgba(30,41,59,0.9)',
             'color:#e2e8f0',
             'font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
-            'font-size:12px',
+            'font-size:13px',
             'font-weight:600',
             'line-height:1.25',
-            'padding:6px 12px',
+            'padding:10px 16px',
             'border-radius:9999px',
             'cursor:pointer',
             'transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease',
           ]
         : [
             'position:static',
+            'box-sizing:border-box',
             'display:none',
             'align-items:center',
-            'gap:6px',
+            'gap:8px',
+            'min-height:44px',
             'appearance:none',
             'border:1px solid #cbd5e1',
             'background:#f8fafc',
             'color:#1e293b',
             'font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif',
-            'font-size:12px',
+            'font-size:13px',
             'font-weight:600',
             'line-height:1.25',
-            'padding:6px 12px',
+            'padding:10px 16px',
             'border-radius:9999px',
             'cursor:pointer',
             'transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease',
@@ -483,6 +583,11 @@
       openConsentBanner();
     });
 
+    if (!consentKeydownBound && typeof document.addEventListener === 'function') {
+      document.addEventListener('keydown', handleConsentKeydown);
+      consentKeydownBound = true;
+    }
+
     toggleWrap.appendChild(toggleStyle);
     toggleWrap.appendChild(toggle);
     document.body.appendChild(banner);
@@ -496,6 +601,7 @@
       document.body.appendChild(toggleWrap);
     }
     bannerEl = banner;
+    declineBtnEl = declineBtn;
     toggleWrapEl = toggleWrap;
     toggleEl = toggle;
     toggleDotEl = toggleDot;

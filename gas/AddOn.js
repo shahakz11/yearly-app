@@ -29,7 +29,9 @@ var CALENDAR_LIST_CACHE_TTL_SECONDS = 3600;
 var MAX_CACHED_CALENDARS_PROP_BYTES = 6000;
 var BULK_IMPORT_MAX_ROWS = 50;
 var BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX = 'autogifter_bulk_import_preview_';
-var BULK_IMPORT_PREVIEW_TTL_SECONDS = 1800;
+var BULK_IMPORT_PREVIEW_TTL_SECONDS = 21600;
+var BULK_IMPORT_EXECUTION_BUDGET_MS = 22000;
+var BULK_IMPORT_RESULT_MAX_FAILED_ITEMS = 10;
 var MAX_CALENDAR_LIST_PAGES = 20;
 var MAX_EVENTS_PAGES_PER_CALENDAR = 20;
 var CALENDAR_API_MAX_RETRIES = 3;
@@ -7241,6 +7243,15 @@ function buildBulkImportCard(options) {
   );
   var section = CardService.newCardSection().setHeader('Bulk Import (CSV / ICS)');
 
+  if (opts.noticeMessage) {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel(escapeCardHtml(opts.noticeTitle || 'Preview Expired'))
+        .setText('<b>' + escapeCardHtml(opts.noticeMessage) + '</b>')
+        .setWrapText(true)
+    );
+  }
+
   if (opts.errorMessage) {
     section.addWidget(
       CardService.newDecoratedText()
@@ -7537,6 +7548,189 @@ function buildBulkImportPreviewCard(preview) {
 }
 
 /**
+ * Formats an occasion slug into a human-readable bulk import label.
+ *
+ * @param {string} occasion
+ * @return {string}
+ */
+function formatBulkImportOccasionLabel(occasion) {
+  if (occasion === 'anniversary') return 'Anniversary';
+  if (occasion === 'other') return 'Celebration';
+  return 'Birthday';
+}
+
+/**
+ * Formats a concise, user-friendly row-level failure reason for the Bulk Import Summary card.
+ *
+ * @param {*} err
+ * @return {string}
+ */
+function formatBulkImportRowError(err) {
+  if (!err) {
+    return 'Temporary Calendar API error';
+  }
+  var name = err && err.name ? String(err.name) : '';
+  var message = err && err.message ? String(err.message) : '';
+  var combined = (name + ' ' + message + ' ' + String(err)).trim();
+  var lower = combined.toLowerCase();
+
+  if (
+    /\b429\b/.test(lower) ||
+    lower.indexOf('ratelimitexceeded') !== -1 ||
+    lower.indexOf('userratelimitexceeded') !== -1 ||
+    lower.indexOf('rate limit') !== -1 ||
+    lower.indexOf('quota') !== -1 ||
+    lower.indexOf('too many requests') !== -1 ||
+    lower.indexOf('service invoked too many times') !== -1
+  ) {
+    return 'Rate limit exceeded — please retry';
+  }
+
+  if (
+    /\b5\d{2}\b/.test(lower) ||
+    lower.indexOf('backend error') !== -1 ||
+    lower.indexOf('service unavailable') !== -1 ||
+    lower.indexOf('internal error') !== -1 ||
+    lower.indexOf('internal server error') !== -1 ||
+    lower.indexOf('bad gateway') !== -1 ||
+    lower.indexOf('gateway timeout') !== -1 ||
+    lower.indexOf('temporarily unavailable') !== -1 ||
+    lower.indexOf('timeout') !== -1 ||
+    lower.indexOf('timed out') !== -1
+  ) {
+    return 'Temporary Calendar API error';
+  }
+
+  if (/\b404\b/.test(lower) || lower.indexOf('not found') !== -1) {
+    return 'Target calendar not found';
+  }
+
+  return 'Calendar API error — please retry';
+}
+
+/**
+ * Builds the Bulk Import Summary card displayed when one or more rows fail to insert.
+ * Shows separate Imported, Failed, and Skipped counts, lists up to 10 failed rows with
+ * concise error reasons, and provides Retry Failed (N), Edit Input, and Back to Home actions.
+ *
+ * @param {Object} result
+ * @return {CardService.Card}
+ */
+function buildBulkImportResultCard(result) {
+  var data = result || {};
+  var targetSummary = data.targetCalendarSummary || data.targetCalendarId || 'Primary Calendar';
+  var targetCalendarId = String(data.targetCalendarId || 'primary');
+  var retryToken = String(data.retryToken || '');
+  var createdCount = Number(data.createdCount) || 0;
+  var skippedCount = Number(data.skippedCount) || 0;
+  var failedRows = Array.isArray(data.failedRows) ? data.failedRows : [];
+  var failedCount = failedRows.length;
+
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Bulk Import Summary', targetSummary)
+  );
+
+  var summarySection = CardService.newCardSection();
+  var countSummary =
+    createdCount + ' imported · ' + failedCount + ' failed · ' + skippedCount + ' skipped';
+  var detailMessage =
+    (createdCount > 0
+      ? createdCount +
+        ' celebration' +
+        (createdCount === 1 ? ' was' : 's were') +
+        ' added to ' +
+        targetSummary +
+        '. '
+      : 'No celebrations were added to ' + targetSummary + '. ') +
+    failedCount +
+    ' failed due to temporary Calendar API errors and can be retried below.';
+
+  summarySection.addWidget(
+    CardService.newDecoratedText()
+      .setTopLabel('Import Result')
+      .setText('<b>' + escapeCardHtml(countSummary) + '</b>')
+      .setBottomLabel(detailMessage)
+      .setWrapText(true)
+  );
+  card.addSection(summarySection);
+
+  if (failedCount > 0) {
+    var failedSection = CardService.newCardSection().setHeader(
+      'Failed Celebrations (' + failedCount + ')'
+    );
+    var visibleFailed = failedRows.slice(0, BULK_IMPORT_RESULT_MAX_FAILED_ITEMS);
+    for (var fi = 0; fi < visibleFailed.length; fi++) {
+      var entry = visibleFailed[fi] || {};
+      var row = entry.row || entry;
+      var recipientName = row.recipientName || 'Unnamed celebration';
+      var dateLabel = row.dateLabel || '';
+      var occLabel = formatBulkImportOccasionLabel(row.occasion);
+      var rowTitle = recipientName + (dateLabel ? ' · ' + dateLabel : '') + ' (' + occLabel + ')';
+      var errorReason = entry.error || 'Calendar API error — please retry';
+      failedSection.addWidget(
+        CardService.newDecoratedText()
+          .setText(escapeCardHtml(rowTitle))
+          .setBottomLabel(String(errorReason))
+          .setWrapText(true)
+      );
+    }
+
+    var remainingFailed = failedCount - visibleFailed.length;
+    if (remainingFailed > 0) {
+      failedSection.addWidget(
+        CardService.newTextParagraph().setText(
+          '…and ' +
+            remainingFailed +
+            ' more failed celebration' +
+            (remainingFailed === 1 ? '' : 's') +
+            '. Click Retry Failed to retry all ' +
+            failedCount +
+            '.'
+        )
+      );
+    }
+    card.addSection(failedSection);
+  }
+
+  var actionSection = CardService.newCardSection();
+  var actionButtons = CardService.newButtonSet();
+  if (failedCount > 0 && retryToken) {
+    actionButtons.addButton(
+      CardService.newTextButton()
+        .setText('Retry Failed (' + failedCount + ')')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction().setFunctionName('onConfirmBulkImport').setParameters({
+            previewToken: retryToken,
+            targetCalendarId: targetCalendarId,
+          })
+        )
+    );
+  }
+  actionButtons.addButton(
+    CardService.newTextButton()
+      .setText('Edit Input')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(
+        CardService.newAction().setFunctionName('onEditBulkImportInput').setParameters({
+          previewToken: retryToken,
+          targetCalendarId: targetCalendarId,
+        })
+      )
+  );
+  actionButtons.addButton(
+    CardService.newTextButton()
+      .setText('Back to Home')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
+  );
+  actionSection.addWidget(actionButtons);
+  card.addSection(actionSection);
+
+  return card.build();
+}
+
+/**
  * Action handler for "Preview Import". Parses CSV or ICS text, checks duplicates
  * against the target writable calendar, and displays the preview card or inline error.
  *
@@ -7685,18 +7879,27 @@ function onPreviewBulkImport(e) {
 function onEditBulkImportInput(e) {
   var params = (e && e.parameters) || {};
   var cached = loadBulkImportPreviewPayload(params.previewToken);
-  var importCard = buildBulkImportCard({
-    selectedCalendarId: (cached && cached.targetCalendarId) || params.targetCalendarId || 'primary',
+  var selectedCalendarId =
+    (cached && cached.targetCalendarId) || params.targetCalendarId || 'primary';
+  var cardOptions = {
+    selectedCalendarId: selectedCalendarId,
     rawText: (cached && cached.rawText) || '',
-  });
+  };
+  if (!cached) {
+    cardOptions.noticeTitle = 'Preview Expired';
+    cardOptions.noticeMessage =
+      'Your import preview expired. Paste your CSV or ICS text and click Preview Import to restart.';
+  }
+  var importCard = buildBulkImportCard(cardOptions);
   return CardService.newActionResponseBuilder()
     .setNavigation(CardService.newNavigation().updateCard(importCard))
     .build();
 }
 
 /**
- * Action handler for "Import Selected". Creates recurring celebration events via
- * buildQuickAddEventResource and Calendar.Events.insert in a bounded batch (<= 50 rows).
+ * Action handler for "Import Selected" and "Retry Failed". Creates recurring celebration
+ * events via buildQuickAddEventResource and Calendar.Events.insert wrapped in
+ * callCalendarApiWithRetry with a 22-second safety budget (<= 50 rows).
  *
  * @param {Object} e
  * @return {CardService.ActionResponse}
@@ -7707,10 +7910,18 @@ function onConfirmBulkImport(e) {
     var previewToken = params.previewToken ? String(params.previewToken) : '';
     var cached = loadBulkImportPreviewPayload(previewToken);
     if (!cached || !Array.isArray(cached.batchRows)) {
+      var expiredCalendarId = params.targetCalendarId ? String(params.targetCalendarId) : 'primary';
+      var expiredCard = buildBulkImportCard({
+        selectedCalendarId: expiredCalendarId,
+        noticeTitle: 'Preview Expired',
+        noticeMessage:
+          'Your import preview expired. Paste your CSV or ICS text and click Preview Import to restart.',
+      });
       return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(expiredCard))
         .setNotification(
           CardService.newNotification().setText(
-            'Import preview expired. Please click Preview Import again.'
+            'Import preview expired. Paste your list and click Preview Import again.'
           )
         )
         .build();
@@ -7783,9 +7994,20 @@ function onConfirmBulkImport(e) {
     var refDate = getLocalWallClockDate(new Date(), resolveUserTimeZone());
 
     var createdCount = 0;
-    var failedCount = 0;
+    var failedRows = [];
+    var loopStartMs = Date.now();
 
     for (var ci = 0; ci < rowsToCreate.length; ci++) {
+      if (Date.now() - loopStartMs >= BULK_IMPORT_EXECUTION_BUDGET_MS) {
+        for (var remIdx = ci; remIdx < rowsToCreate.length; remIdx++) {
+          failedRows.push({
+            row: rowsToCreate[remIdx],
+            error: 'Execution time budget reached — please retry',
+          });
+        }
+        break;
+      }
+
       var item = rowsToCreate[ci];
       var built = buildQuickAddEventResource(
         {
@@ -7802,17 +8024,25 @@ function onConfirmBulkImport(e) {
         refDate
       );
       if (!built.ok || !built.resource) {
-        failedCount += 1;
+        failedRows.push({
+          row: item,
+          error: built.error || 'Could not build calendar event',
+        });
         continue;
       }
       try {
-        Calendar.Events.insert(built.resource, targetCal.id);
+        callCalendarApiWithRetry('Calendar.Events.insert(bulkImport)', function () {
+          return Calendar.Events.insert(built.resource, targetCal.id);
+        });
         createdCount += 1;
       } catch (insertErr) {
         if (isAuthorizationError(insertErr)) {
           throw insertErr;
         }
-        failedCount += 1;
+        failedRows.push({
+          row: item,
+          error: formatBulkImportRowError(insertErr),
+        });
         logAddOnWarn(
           'AddOn:onConfirmBulkImport',
           '[Auto-Gifter] Note inserting bulk imported event: ' + insertErr,
@@ -7820,6 +8050,62 @@ function onConfirmBulkImport(e) {
           insertErr
         );
       }
+    }
+
+    var skippedCount =
+      (Number(cached.duplicateCount) || 0) + (Number(cached.invalidCount) || 0) + unselectedCount;
+
+    if (failedRows.length > 0) {
+      var retryBatchRows = failedRows.map(function (entry) {
+        return entry.row;
+      });
+      var retryToken = storeBulkImportPreviewPayload({
+        targetCalendarId: targetCal.id,
+        targetCalendarSummary: targetCal.summary,
+        format: cached.format || 'csv',
+        rawText: cached.rawText || '',
+        batchRows: retryBatchRows,
+        duplicateCount: 0,
+        invalidCount: 0,
+      });
+
+      if (previewToken && previewToken !== retryToken) {
+        try {
+          if (
+            typeof CacheService !== 'undefined' &&
+            CacheService &&
+            typeof CacheService.getUserCache === 'function'
+          ) {
+            CacheService.getUserCache().remove(BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX + previewToken);
+          }
+        } catch (_) {}
+      }
+
+      var resultCard = buildBulkImportResultCard({
+        targetCalendarId: targetCal.id,
+        targetCalendarSummary: targetCal.summary,
+        createdCount: createdCount,
+        skippedCount: skippedCount,
+        failedRows: failedRows,
+        retryToken: retryToken,
+      });
+
+      var partialMsg =
+        'Imported ' +
+        createdCount +
+        ' celebration' +
+        (createdCount === 1 ? '' : 's') +
+        '. ' +
+        failedRows.length +
+        ' failed — click Retry Failed to try again.';
+
+      var partialResp = CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(resultCard))
+        .setNotification(CardService.newNotification().setText(partialMsg));
+      if (createdCount > 0 && typeof partialResp.setStateChanged === 'function') {
+        partialResp.setStateChanged(true);
+      }
+      return partialResp.build();
     }
 
     try {
@@ -7832,11 +8118,6 @@ function onConfirmBulkImport(e) {
       }
     } catch (_) {}
 
-    var totalSkipped =
-      (Number(cached.duplicateCount) || 0) +
-      (Number(cached.invalidCount) || 0) +
-      unselectedCount +
-      failedCount;
     var summaryMsg =
       'Imported ' +
       createdCount +
@@ -7844,7 +8125,7 @@ function onConfirmBulkImport(e) {
       (createdCount === 1 ? '' : 's') +
       ' into ' +
       targetCal.summary +
-      (totalSkipped > 0 ? ' (' + totalSkipped + ' skipped).' : '.');
+      (skippedCount > 0 ? ' (' + skippedCount + ' skipped).' : '.');
 
     var refreshedHome = onCalendarHomepage(e);
     var nav = CardService.newNavigation();
@@ -9660,7 +9941,13 @@ function buildCalendarCardActionResponse(options) {
 
     if (nextCard) {
       var nav = CardService.newNavigation();
-      if (opts.navigationMode === 'pushCard' && typeof nav.pushCard === 'function') {
+      if (
+        opts.navigationMode === 'popAndUpdateCard' &&
+        typeof nav.popCard === 'function' &&
+        typeof nav.updateCard === 'function'
+      ) {
+        nav.popCard().updateCard(nextCard);
+      } else if (opts.navigationMode === 'pushCard' && typeof nav.pushCard === 'function') {
         nav.pushCard(nextCard);
       } else if (typeof nav.updateCard === 'function') {
         nav.updateCard(nextCard);
@@ -10162,7 +10449,8 @@ function onDismissCelebration(e) {
 }
 
 var GAS_DELETE_UNDO_SNAPSHOT_KEY = 'AUTOGIFTER_DELETE_UNDO_SNAPSHOT';
-var GAS_DELETE_UNDO_TTL_MS = 10 * 60 * 1000;
+var GAS_DELETE_UNDO_TTL_SECONDS = 600;
+var GAS_DELETE_UNDO_TTL_MS = GAS_DELETE_UNDO_TTL_SECONDS * 1000;
 
 function resolveGasMasterEventId(event, fallbackEventId) {
   if (event && event.recurringEventId && String(event.recurringEventId).trim()) {
@@ -10181,50 +10469,486 @@ function isGasRecurringEvent(event) {
   return false;
 }
 
-function saveGasDeleteUndoSnapshot(snapshot) {
-  try {
-    var props = PropertiesService.getUserProperties();
-    if (props && typeof props.setProperty === 'function') {
-      var record = Object.assign({}, snapshot, {
-        createdAt: Date.now(),
-        expiresAt: Date.now() + GAS_DELETE_UNDO_TTL_MS,
+/**
+ * Fetches the authoritative master event via Calendar.Events.get(calendarId, targetMasterId)
+ * so inline edits and delete undo snapshots read master start/end, recurrence, and metadata.
+ *
+ * @param {string} calendarId
+ * @param {string} targetMasterId
+ * @param {Object|null} fallbackEvent
+ * @return {Object|null}
+ */
+function fetchGasMasterEvent(calendarId, targetMasterId, fallbackEvent) {
+  if (
+    targetMasterId &&
+    typeof Calendar !== 'undefined' &&
+    Calendar &&
+    Calendar.Events &&
+    typeof Calendar.Events.get === 'function'
+  ) {
+    try {
+      var fetched = callCalendarApiWithRetry('Events.get', function () {
+        return Calendar.Events.get(calendarId, targetMasterId);
       });
-      props.setProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY, JSON.stringify(record));
-      return record;
+      if (fetched && typeof fetched === 'object') {
+        return fetched;
+      }
+    } catch (err) {
+      if (isAuthorizationError(err)) {
+        throw err;
+      }
+      logAddOnWarn(
+        'AddOn:fetchGasMasterEvent',
+        'Could not fetch master event; falling back to loaded event: ' +
+          ((err && err.name) || 'Error')
+      );
     }
-  } catch (err) {
-    logAddOnWarn('AddOn:saveGasDeleteUndoSnapshot', 'Failed to store delete undo snapshot: ' + err);
   }
+  return fallbackEvent || null;
+}
+
+function parseGasUndoSnapshotRecord(raw) {
+  if (!raw) return null;
+  var parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (typeof parsed.expiresAt === 'number' && parsed.expiresAt < Date.now()) {
+    clearGasDeleteUndoSnapshot();
+    return null;
+  }
+  return parsed;
+}
+
+function saveGasDeleteUndoSnapshot(snapshot) {
+  var now = Date.now();
+  var record = Object.assign({}, snapshot, {
+    createdAt: now,
+    expiresAt: now + GAS_DELETE_UNDO_TTL_MS,
+  });
+  var serialized = '';
+  try {
+    serialized = JSON.stringify(record);
+  } catch (serializeErr) {
+    logAddOnWarn(
+      'AddOn:saveGasDeleteUndoSnapshot',
+      'Failed to serialize delete undo snapshot: ' +
+        ((serializeErr && serializeErr.name) || 'Error')
+    );
+    return null;
+  }
+
+  if (
+    typeof CacheService !== 'undefined' &&
+    CacheService &&
+    typeof CacheService.getUserCache === 'function'
+  ) {
+    try {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.put === 'function') {
+        userCache.put(GAS_DELETE_UNDO_SNAPSHOT_KEY, serialized, GAS_DELETE_UNDO_TTL_SECONDS);
+        return record;
+      }
+    } catch (cacheErr) {
+      logAddOnWarn(
+        'AddOn:saveGasDeleteUndoSnapshot',
+        'UserCache unavailable for delete undo snapshot; falling back to UserProperties: ' +
+          ((cacheErr && cacheErr.name) || 'Error')
+      );
+    }
+  }
+
+  if (
+    typeof PropertiesService !== 'undefined' &&
+    PropertiesService &&
+    typeof PropertiesService.getUserProperties === 'function'
+  ) {
+    try {
+      var props = PropertiesService.getUserProperties();
+      if (props && typeof props.setProperty === 'function') {
+        props.setProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY, serialized);
+        return record;
+      }
+    } catch (propErr) {
+      logAddOnWarn(
+        'AddOn:saveGasDeleteUndoSnapshot',
+        'Failed to store delete undo snapshot in UserProperties: ' +
+          ((propErr && propErr.name) || 'Error')
+      );
+    }
+  }
+
   return null;
 }
 
 function getGasDeleteUndoSnapshot() {
-  try {
-    var props = PropertiesService.getUserProperties();
-    if (props && typeof props.getProperty === 'function') {
-      var raw = props.getProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY);
-      if (!raw) return null;
-      var parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      if (typeof parsed.expiresAt === 'number' && parsed.expiresAt < Date.now()) {
-        clearGasDeleteUndoSnapshot();
-        return null;
+  if (
+    typeof CacheService !== 'undefined' &&
+    CacheService &&
+    typeof CacheService.getUserCache === 'function'
+  ) {
+    try {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.get === 'function') {
+        var cachedRaw = userCache.get(GAS_DELETE_UNDO_SNAPSHOT_KEY);
+        if (cachedRaw) {
+          return parseGasUndoSnapshotRecord(cachedRaw);
+        }
       }
-      return parsed;
+    } catch (cacheErr) {
+      logAddOnWarn(
+        'AddOn:getGasDeleteUndoSnapshot',
+        'Failed to read delete undo snapshot from UserCache: ' +
+          ((cacheErr && cacheErr.name) || 'Error')
+      );
     }
-  } catch (err) {
-    logAddOnWarn('AddOn:getGasDeleteUndoSnapshot', 'Failed to read delete undo snapshot: ' + err);
   }
+
+  if (
+    typeof PropertiesService !== 'undefined' &&
+    PropertiesService &&
+    typeof PropertiesService.getUserProperties === 'function'
+  ) {
+    try {
+      var props = PropertiesService.getUserProperties();
+      if (props && typeof props.getProperty === 'function') {
+        var propRaw = props.getProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY);
+        if (propRaw) {
+          return parseGasUndoSnapshotRecord(propRaw);
+        }
+      }
+    } catch (propErr) {
+      logAddOnWarn(
+        'AddOn:getGasDeleteUndoSnapshot',
+        'Failed to read delete undo snapshot from UserProperties: ' +
+          ((propErr && propErr.name) || 'Error')
+      );
+    }
+  }
+
   return null;
 }
 
 function clearGasDeleteUndoSnapshot() {
   try {
-    var props = PropertiesService.getUserProperties();
-    if (props && typeof props.deleteProperty === 'function') {
-      props.deleteProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY);
+    if (
+      typeof CacheService !== 'undefined' &&
+      CacheService &&
+      typeof CacheService.getUserCache === 'function'
+    ) {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.remove === 'function') {
+        userCache.remove(GAS_DELETE_UNDO_SNAPSHOT_KEY);
+      }
     }
   } catch (_) {}
+  try {
+    if (
+      typeof PropertiesService !== 'undefined' &&
+      PropertiesService &&
+      typeof PropertiesService.getUserProperties === 'function'
+    ) {
+      var props = PropertiesService.getUserProperties();
+      if (props && typeof props.deleteProperty === 'function') {
+        props.deleteProperty(GAS_DELETE_UNDO_SNAPSHOT_KEY);
+      }
+    }
+  } catch (_) {}
+}
+
+/**
+ * CardService action callback that pops the top sub-card (e.g. Edit or Delete Cancel)
+ * cleanly back to the underlying celebration card without leaving duplicates on the stack.
+ *
+ * @return {CardService.ActionResponse}
+ */
+function onPopCard() {
+  var nav = CardService.newNavigation();
+  if (typeof nav.popCard === 'function') {
+    nav.popCard();
+  }
+  return CardService.newActionResponseBuilder().setNavigation(nav).build();
+}
+
+function isLeapYearForEdit(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function padTwoDigits(num) {
+  return num < 10 ? '0' + num : String(num);
+}
+
+function padThreeDigits(num) {
+  if (num < 10) return '00' + num;
+  if (num < 100) return '0' + num;
+  return String(num);
+}
+
+/**
+ * Builds a minimal field-diff Calendar API v3 patch payload for inline celebration edits.
+ * Preserves master start years, timed dateTime/duration/timeZone, all-day multi-day spans,
+ * milestone titles, custom RRULEs, and unchanged descriptions.
+ *
+ * @param {Object|null} masterEvent Authoritative master event
+ * @param {Object} input Edited form fields and initial baselines
+ * @param {Object} [options] Optional helpers (`core`, `affiliateId`, `referenceDate`)
+ * @return {Object} Calendar.Events.patch payload containing only modified fields
+ */
+function buildEditCelebrationPatchBody(masterEvent, input, options) {
+  var opts = options || {};
+  var data = input || {};
+  var patchBody = {};
+  var master = masterEvent && typeof masterEvent === 'object' ? masterEvent : {};
+  var recipientName = String(data.recipientName || '').trim();
+  var occasionRaw = String(data.occasion || 'birthday')
+    .trim()
+    .toLowerCase();
+
+  var hasInitialSummary =
+    data.initialRecipientName !== undefined || data.initialOccasion !== undefined;
+  var summaryChanged = !hasInitialSummary
+    ? true
+    : recipientName !== String(data.initialRecipientName || '').trim() ||
+      occasionRaw !==
+        String(data.initialOccasion || 'birthday')
+          .trim()
+          .toLowerCase();
+
+  if (summaryChanged) {
+    var trimmedName =
+      recipientName.length > 120 ? recipientName.slice(0, 120).trim() : recipientName;
+    var suffix =
+      occasionRaw === 'anniversary'
+        ? 'Anniversary'
+        : occasionRaw === 'other'
+          ? 'Celebration'
+          : 'Birthday';
+    var emoji = occasionRaw === 'anniversary' ? '💐' : occasionRaw === 'other' ? '🎉' : '🎂';
+    var possessive = /s$/i.test(trimmedName) ? trimmedName + "'" : trimmedName + "'s";
+    patchBody.summary = possessive + ' ' + suffix + ' ' + emoji;
+  }
+
+  var month = Number(data.month);
+  var day = Number(data.day);
+  var masterStart = master.start && typeof master.start === 'object' ? master.start : null;
+  var masterEnd = master.end && typeof master.end === 'object' ? master.end : null;
+  var rawMasterStart = (masterStart && (masterStart.dateTime || masterStart.date)) || '';
+  var masterStartYmdMatch = String(rawMasterStart).match(/^(\d{4})-(\d{2})-(\d{2})/);
+
+  var hasInitialDate =
+    data.initialMonth !== undefined &&
+    data.initialMonth !== '' &&
+    data.initialDay !== undefined &&
+    data.initialDay !== '';
+  var baseMonth = hasInitialDate
+    ? parseInt(String(data.initialMonth), 10)
+    : masterStartYmdMatch
+      ? parseInt(masterStartYmdMatch[2], 10)
+      : NaN;
+  var baseDay = hasInitialDate
+    ? parseInt(String(data.initialDay), 10)
+    : masterStartYmdMatch
+      ? parseInt(masterStartYmdMatch[3], 10)
+      : NaN;
+  var dateChanged = isNaN(baseMonth) || isNaN(baseDay) || month !== baseMonth || day !== baseDay;
+
+  if (dateChanged && !isNaN(month) && !isNaN(day)) {
+    var refDate =
+      opts.referenceDate instanceof Date
+        ? opts.referenceDate
+        : getLocalWallClockDate(new Date(), resolveUserTimeZone());
+    var targetYear = masterStartYmdMatch
+      ? parseInt(masterStartYmdMatch[1], 10)
+      : refDate.getFullYear();
+    if (month === 2 && day === 29 && !isLeapYearForEdit(targetYear)) {
+      while (!isLeapYearForEdit(targetYear)) {
+        targetYear += 1;
+      }
+    }
+
+    if (masterStart && typeof masterStart.dateTime === 'string' && masterStart.dateTime) {
+      var dtRegex =
+        /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/;
+      var startDtMatch = masterStart.dateTime.match(dtRegex);
+      if (startDtMatch) {
+        var startHour = parseInt(startDtMatch[4], 10);
+        var startMin = parseInt(startDtMatch[5], 10);
+        var startSec = parseInt(startDtMatch[6], 10);
+        var startFrac = startDtMatch[7] || '';
+        var startMs = startFrac ? parseInt(startFrac.slice(0, 3).padEnd(3, '0'), 10) : 0;
+        var startOffset = startDtMatch[8] || '';
+
+        var newStartDateStr = formatDateYMD(targetYear, month - 1, day);
+        var startTimePart =
+          startDtMatch[4] +
+          ':' +
+          startDtMatch[5] +
+          ':' +
+          startDtMatch[6] +
+          (startFrac ? '.' + startFrac : '');
+        var newStartObj = {
+          dateTime: newStartDateStr + 'T' + startTimePart + startOffset,
+        };
+        if (masterStart.timeZone) {
+          newStartObj.timeZone = masterStart.timeZone;
+        }
+
+        var durationMs = 60 * 60 * 1000;
+        var endOffset = startOffset;
+        var endHasFrac = Boolean(startFrac);
+        var endDtStr =
+          masterEnd && typeof masterEnd.dateTime === 'string' ? masterEnd.dateTime : '';
+        var endDtMatch = endDtStr ? endDtStr.match(dtRegex) : null;
+        if (endDtMatch) {
+          if (endDtMatch[8]) {
+            endOffset = endDtMatch[8];
+          }
+          endHasFrac = Boolean(endDtMatch[7]);
+          if (startOffset && endDtMatch[8]) {
+            var parsedDiff = Date.parse(endDtStr) - Date.parse(masterStart.dateTime);
+            if (!isNaN(parsedDiff) && parsedDiff > 0) {
+              durationMs = parsedDiff;
+            }
+          } else {
+            var origStartWallMs = Date.UTC(
+              parseInt(startDtMatch[1], 10),
+              parseInt(startDtMatch[2], 10) - 1,
+              parseInt(startDtMatch[3], 10),
+              startHour,
+              startMin,
+              startSec,
+              startMs
+            );
+            var endFracVal = endDtMatch[7]
+              ? parseInt(endDtMatch[7].slice(0, 3).padEnd(3, '0'), 10)
+              : 0;
+            var origEndWallMs = Date.UTC(
+              parseInt(endDtMatch[1], 10),
+              parseInt(endDtMatch[2], 10) - 1,
+              parseInt(endDtMatch[3], 10),
+              parseInt(endDtMatch[4], 10),
+              parseInt(endDtMatch[5], 10),
+              parseInt(endDtMatch[6], 10),
+              endFracVal
+            );
+            if (origEndWallMs > origStartWallMs) {
+              durationMs = origEndWallMs - origStartWallMs;
+            }
+          }
+        }
+
+        var newStartWallMs = Date.UTC(
+          targetYear,
+          month - 1,
+          day,
+          startHour,
+          startMin,
+          startSec,
+          startMs
+        );
+        var newEndUtc = new Date(newStartWallMs + durationMs);
+        var newEndDateStr = formatDateYMD(
+          newEndUtc.getUTCFullYear(),
+          newEndUtc.getUTCMonth(),
+          newEndUtc.getUTCDate()
+        );
+        var newEndMsVal = newEndUtc.getUTCMilliseconds();
+        var newEndTimePart =
+          padTwoDigits(newEndUtc.getUTCHours()) +
+          ':' +
+          padTwoDigits(newEndUtc.getUTCMinutes()) +
+          ':' +
+          padTwoDigits(newEndUtc.getUTCSeconds()) +
+          (endHasFrac || newEndMsVal !== 0 ? '.' + padThreeDigits(newEndMsVal) : '');
+        var newEndObj = {
+          dateTime: newEndDateStr + 'T' + newEndTimePart + endOffset,
+        };
+        var resolvedEndTz = (masterEnd && masterEnd.timeZone) || masterStart.timeZone;
+        if (resolvedEndTz) {
+          newEndObj.timeZone = resolvedEndTz;
+        }
+
+        patchBody.start = newStartObj;
+        patchBody.end = newEndObj;
+      }
+    }
+
+    if (!patchBody.start) {
+      var spanDays = 1;
+      var masterEndYmdMatch =
+        masterEnd && typeof masterEnd.date === 'string'
+          ? masterEnd.date.match(/^(\d{4})-(\d{2})-(\d{2})/)
+          : null;
+      if (masterStartYmdMatch && masterEndYmdMatch) {
+        var origStartDayUtc = Date.UTC(
+          parseInt(masterStartYmdMatch[1], 10),
+          parseInt(masterStartYmdMatch[2], 10) - 1,
+          parseInt(masterStartYmdMatch[3], 10)
+        );
+        var origEndDayUtc = Date.UTC(
+          parseInt(masterEndYmdMatch[1], 10),
+          parseInt(masterEndYmdMatch[2], 10) - 1,
+          parseInt(masterEndYmdMatch[3], 10)
+        );
+        var computedSpan = Math.round((origEndDayUtc - origStartDayUtc) / (24 * 60 * 60 * 1000));
+        if (isFinite(computedSpan) && computedSpan >= 1) {
+          spanDays = computedSpan;
+        }
+      }
+      var allDayStart = formatDateYMD(targetYear, month - 1, day);
+      var allDayEndUtc = new Date(Date.UTC(targetYear, month - 1, day + spanDays));
+      var allDayEnd = formatDateYMD(
+        allDayEndUtc.getUTCFullYear(),
+        allDayEndUtc.getUTCMonth(),
+        allDayEndUtc.getUTCDate()
+      );
+      patchBody.start = { date: allDayStart };
+      patchBody.end = { date: allDayEnd };
+    }
+  }
+
+  var repeatYearly = Boolean(data.repeatYearly);
+  var initialRepeatYearly =
+    data.initialRepeatYearly !== undefined && data.initialRepeatYearly !== ''
+      ? data.initialRepeatYearly === true || data.initialRepeatYearly === 'true'
+      : isGasRecurringEvent(master);
+  if (repeatYearly !== initialRepeatYearly) {
+    patchBody.recurrence = repeatYearly ? ['RRULE:FREQ=YEARLY'] : [];
+  }
+
+  var editedNotes = String(data.editedNotes || '').trim();
+  var originalNotes = String(data.originalNotes || '').trim();
+  var notesModified = editedNotes !== originalNotes;
+  if (notesModified) {
+    var existingDesc =
+      (master && typeof master.description === 'string' && master.description) ||
+      opts.fallbackDescription ||
+      '';
+    var wasEnriched = isAlreadyEnriched(existingDesc);
+    var core = opts.core || null;
+    if (wasEnriched && core && typeof core.buildEnrichedEventDescription === 'function') {
+      patchBody.description = core.buildEnrichedEventDescription({
+        recipientName: recipientName,
+        celebrationType:
+          occasionRaw === 'anniversary'
+            ? 'anniversary'
+            : occasionRaw === 'other'
+              ? 'celebration'
+              : 'birthday',
+        occasionCategory:
+          occasionRaw === 'anniversary'
+            ? 'anniversary'
+            : occasionRaw === 'other'
+              ? 'everyday'
+              : 'birthday',
+        existingNotes: editedNotes,
+        affiliateId: opts.affiliateId || '',
+        surface: 'cal_desc',
+      });
+    } else {
+      patchBody.description = editedNotes;
+    }
+  }
+
+  return patchBody;
 }
 
 /**
@@ -10351,6 +11075,11 @@ function onOpenEditCelebration(e) {
   var saveParams = {
     calendarId: String(resolvedCalId),
     eventId: String((event && event.id) || eventId),
+    initialRecipientName: String(recipientName || '').trim(),
+    initialOccasion: String(selectedOccasion || 'birthday'),
+    initialMonth: String(defaultMonth),
+    initialDay: String(defaultDay),
+    initialRepeatYearly: isRecurring ? 'true' : 'false',
     originalNotes: existingNotes,
     userLocale: String(userLocale || ''),
   };
@@ -10368,15 +11097,7 @@ function onOpenEditCelebration(e) {
       CardService.newTextButton()
         .setText('Cancel')
         .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
-        .setOnClickAction(
-          CardService.newAction()
-            .setFunctionName('onRetryCalendarEventOpen')
-            .setParameters({
-              calendarId: String(resolvedCalId),
-              eventId: String((event && event.id) || eventId),
-              userLocale: String(userLocale || ''),
-            })
-        )
+        .setOnClickAction(CardService.newAction().setFunctionName('onPopCard'))
     );
   section.addWidget(btnSet);
   editCard.addSection(section);
@@ -10425,7 +11146,6 @@ function onSaveEditCelebration(e) {
     var repeatYearly = repeatRaw === 'true' || repeatRaw === '1';
     var editedNotes = readSingleFormInputValue(e, 'editNotes').trim();
     var originalNotes = String(params.originalNotes || '').trim();
-    var notesModified = editedNotes !== originalNotes;
 
     if (!recipientName) {
       return CardService.newActionResponseBuilder()
@@ -10458,88 +11178,74 @@ function onSaveEditCelebration(e) {
     hydratePartnerCredentialsFromScriptProperties(core, scriptProps);
     var affiliateId = getConfiguredFloristAffiliateId(core, userProps, scriptProps);
     var localNow = getLocalWallClockDate(new Date(), resolveUserTimeZone());
-    var built = buildQuickAddEventResource(
+    var targetMasterId = resolveGasMasterEventId(event, params.masterEventId || eventId);
+    var masterEvent = fetchGasMasterEvent(resolvedCalId, targetMasterId, event);
+
+    var patchBody = buildEditCelebrationPatchBody(
+      masterEvent,
       {
         recipientName: recipientName,
         occasion: occasion,
         month: dateCheck.month,
         day: dateCheck.day,
         repeatYearly: repeatYearly,
-        notes: editedNotes,
+        editedNotes: editedNotes,
+        originalNotes: originalNotes,
+        initialRecipientName: params.initialRecipientName,
+        initialOccasion: params.initialOccasion,
+        initialMonth: params.initialMonth,
+        initialDay: params.initialDay,
+        initialRepeatYearly: params.initialRepeatYearly,
       },
-      core,
-      [],
-      null,
-      affiliateId,
-      localNow
-    );
-    if (!built.ok) {
-      return CardService.newActionResponseBuilder()
-        .setNotification(CardService.newNotification().setText(built.error))
-        .build();
-    }
-
-    var patchBody = {
-      summary: built.resource.summary,
-      start: built.resource.start,
-      end: built.resource.end,
-      recurrence: repeatYearly ? ['RRULE:FREQ=YEARLY'] : [],
-    };
-
-    if (notesModified) {
-      var wasEnriched = isAlreadyEnriched((event && event.description) || '');
-      if (wasEnriched && core && typeof core.buildEnrichedEventDescription === 'function') {
-        var occasionRaw = String(occasion || 'birthday').toLowerCase();
-        patchBody.description = core.buildEnrichedEventDescription({
-          recipientName: recipientName,
-          celebrationType:
-            occasionRaw === 'anniversary'
-              ? 'anniversary'
-              : occasionRaw === 'other'
-                ? 'celebration'
-                : 'birthday',
-          occasionCategory:
-            occasionRaw === 'anniversary'
-              ? 'anniversary'
-              : occasionRaw === 'other'
-                ? 'everyday'
-                : 'birthday',
-          existingNotes: editedNotes,
-          affiliateId: affiliateId,
-          surface: 'cal_desc',
-        });
-      } else {
-        patchBody.description = editedNotes;
+      {
+        core: core,
+        affiliateId: affiliateId,
+        referenceDate: localNow,
+        fallbackDescription: (event && event.description) || '',
       }
-    }
+    );
 
-    var targetMasterId = resolveGasMasterEventId(event, eventId);
-    var patched = callCalendarApiWithRetry('Events.patch', function () {
-      return Calendar.Events.patch(patchBody, resolvedCalId, targetMasterId);
-    });
-    var updatedEvent = Object.assign({}, event || {}, patched || {}, {
+    var hasPatchFields = Object.keys(patchBody).length > 0;
+    var patched = hasPatchFields
+      ? callCalendarApiWithRetry('Events.patch', function () {
+          return Calendar.Events.patch(patchBody, resolvedCalId, targetMasterId);
+        })
+      : null;
+
+    var baseEvent = masterEvent || event || {};
+    var updatedEvent = Object.assign({}, baseEvent, patched || {}, {
       id: (patched && patched.id) || targetMasterId,
-      summary: (patched && patched.summary) || patchBody.summary,
-      start: (patched && patched.start) || patchBody.start,
-      end: (patched && patched.end) || patchBody.end,
-      recurrence: (patched && patched.recurrence) || patchBody.recurrence,
+      summary: (patched && patched.summary) || patchBody.summary || baseEvent.summary,
+      start: (patched && patched.start) || patchBody.start || baseEvent.start,
+      end: (patched && patched.end) || patchBody.end || baseEvent.end,
       _calendarId: resolvedCalId,
       _calendar: resolvedCal,
     });
+    if (patched && patched.recurrence !== undefined) {
+      updatedEvent.recurrence = patched.recurrence;
+    } else if (patchBody.recurrence !== undefined) {
+      updatedEvent.recurrence = patchBody.recurrence;
+    } else if (baseEvent.recurrence !== undefined) {
+      updatedEvent.recurrence = baseEvent.recurrence;
+    }
     if (patchBody.description !== undefined) {
-      updatedEvent.description = (patched && patched.description) || patchBody.description;
+      updatedEvent.description =
+        patched && patched.description !== undefined ? patched.description : patchBody.description;
     }
 
     return buildCalendarCardActionResponse({
       e: e,
       params: params,
-      notificationText: '✓ Updated "' + updatedEvent.summary + '".',
-      stateChanged: true,
+      notificationText: hasPatchFields
+        ? '✓ Updated "' + updatedEvent.summary + '".'
+        : 'No changes to save.',
+      stateChanged: hasPatchFields,
       event: updatedEvent,
       core: core,
       calendarId: resolvedCalId,
       eventId: updatedEvent.id,
       userLocale: userLocale,
+      navigationMode: 'popAndUpdateCard',
     });
   } catch (err) {
     if (isAuthorizationError(err)) {
@@ -10569,6 +11275,7 @@ function onDeleteCelebration(e) {
     var calendarId = params.calendarId || 'primary';
     var eventId = params.eventId || '';
     var confirmed = params.confirmed === 'true';
+    var allowWithoutUndo = params.allowWithoutUndo === 'true';
     var userLocale =
       params.userLocale || (e && e.commonEventObject && e.commonEventObject.userLocale) || '';
 
@@ -10632,15 +11339,7 @@ function onDeleteCelebration(e) {
             CardService.newTextButton()
               .setText('Cancel')
               .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
-              .setOnClickAction(
-                CardService.newAction()
-                  .setFunctionName('onRetryCalendarEventOpen')
-                  .setParameters({
-                    calendarId: String(resolvedCalId),
-                    eventId: String((event && event.id) || eventId),
-                    userLocale: String(userLocale || ''),
-                  })
-              )
+              .setOnClickAction(CardService.newAction().setFunctionName('onPopCard'))
           )
       );
       confirmCard.addSection(confirmSection);
@@ -10661,30 +11360,98 @@ function onDeleteCelebration(e) {
         .build();
     }
 
+    var masterEvent = fetchGasMasterEvent(resolvedCalId, targetMasterId, event);
+    var snapshotSource = masterEvent || event || {};
+    var masterTitle = snapshotSource.summary || eventTitle;
+    var masterIsRecurring = isRecurring || isGasRecurringEvent(snapshotSource);
+
     var restoreResource = {
-      summary: eventTitle,
-      start: (event && event.start) || undefined,
-      end: (event && event.end) || undefined,
+      summary: masterTitle,
+      start: snapshotSource.start ? Object.assign({}, snapshotSource.start) : undefined,
+      end: snapshotSource.end ? Object.assign({}, snapshotSource.end) : undefined,
     };
-    if (event && typeof event.description === 'string' && event.description) {
-      restoreResource.description = event.description;
+    if (typeof snapshotSource.description === 'string' && snapshotSource.description) {
+      restoreResource.description = snapshotSource.description;
     }
-    if (event && Array.isArray(event.recurrence) && event.recurrence.length > 0) {
-      restoreResource.recurrence = event.recurrence.slice();
-    } else if (isRecurring) {
+    if (Array.isArray(snapshotSource.recurrence) && snapshotSource.recurrence.length > 0) {
+      restoreResource.recurrence = snapshotSource.recurrence.slice();
+    } else if (masterIsRecurring) {
       restoreResource.recurrence = ['RRULE:FREQ=YEARLY'];
     }
-    if (event && event.reminders) {
-      restoreResource.reminders = event.reminders;
+    if (snapshotSource.reminders) {
+      restoreResource.reminders = snapshotSource.reminders;
+    }
+    if (typeof snapshotSource.location === 'string' && snapshotSource.location) {
+      restoreResource.location = snapshotSource.location;
+    }
+    if (typeof snapshotSource.timeZone === 'string' && snapshotSource.timeZone) {
+      restoreResource.timeZone = snapshotSource.timeZone;
     }
 
-    saveGasDeleteUndoSnapshot({
-      calendarId: resolvedCalId,
-      eventId: targetMasterId,
-      title: eventTitle,
-      isRecurring: isRecurring,
-      resource: restoreResource,
-    });
+    var savedSnapshot = null;
+    if (!allowWithoutUndo) {
+      savedSnapshot = saveGasDeleteUndoSnapshot({
+        calendarId: resolvedCalId,
+        eventId: targetMasterId,
+        title: masterTitle,
+        isRecurring: masterIsRecurring,
+        resource: restoreResource,
+      });
+
+      if (!savedSnapshot) {
+        var warningCard = CardService.newCardBuilder().setHeader(
+          buildCardHeader('Undo Unavailable', masterTitle)
+        );
+        var warningSection = CardService.newCardSection().setHeader('Permanent Deletion Warning');
+        warningSection.addWidget(
+          CardService.newDecoratedText()
+            .setText(
+              '<b>Unable to save an undo backup for "' + escapeCardHtml(masterTitle) + '"</b>'
+            )
+            .setBottomLabel(
+              'Temporary undo storage is unavailable right now. If you continue, this event will be permanently deleted and cannot be restored with Undo.'
+            )
+            .setWrapText(true)
+        );
+        warningSection.addWidget(
+          CardService.newButtonSet()
+            .addButton(
+              CardService.newTextButton()
+                .setText('Delete Permanently Without Undo')
+                .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+                .setOnClickAction(
+                  CardService.newAction()
+                    .setFunctionName('onDeleteCelebration')
+                    .setParameters({
+                      calendarId: String(resolvedCalId),
+                      eventId: String((event && event.id) || eventId),
+                      title: String(masterTitle),
+                      confirmed: 'true',
+                      allowWithoutUndo: 'true',
+                      userLocale: String(userLocale || ''),
+                    })
+                )
+            )
+            .addButton(
+              CardService.newTextButton()
+                .setText('Cancel')
+                .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+                .setOnClickAction(CardService.newAction().setFunctionName('onPopCard'))
+            )
+        );
+        warningCard.addSection(warningSection);
+        return CardService.newActionResponseBuilder()
+          .setNotification(
+            CardService.newNotification().setText(
+              'Undo backup unavailable. Confirm permanent deletion or cancel.'
+            )
+          )
+          .setNavigation(CardService.newNavigation().updateCard(warningCard.build()))
+          .build();
+      }
+    }
+
+    var undoAvailable = Boolean(savedSnapshot) && !allowWithoutUndo;
 
     callCalendarApiWithRetry('Events.remove', function () {
       return Calendar.Events.remove(resolvedCalId, targetMasterId);
@@ -10692,48 +11459,65 @@ function onDeleteCelebration(e) {
     removeEnrichmentSnapshot(resolvedCalId, (event && event.id) || targetMasterId);
 
     var deletedCard = CardService.newCardBuilder().setHeader(
-      buildCardHeader('Event Deleted', eventTitle)
+      buildCardHeader('Event Deleted', masterTitle)
     );
     var deletedSection = CardService.newCardSection().setHeader('Celebration Removed');
     deletedSection.addWidget(
       CardService.newDecoratedText()
-        .setText('<b>Deleted "' + escapeCardHtml(eventTitle) + '"</b>')
+        .setText('<b>Deleted "' + escapeCardHtml(masterTitle) + '"</b>')
         .setBottomLabel(
-          isRecurring
-            ? 'The recurring yearly series was removed from Google Calendar.'
-            : 'The event was removed from Google Calendar.'
+          undoAvailable
+            ? masterIsRecurring
+              ? 'The recurring yearly series was removed from Google Calendar.'
+              : 'The event was removed from Google Calendar.'
+            : masterIsRecurring
+              ? 'The recurring yearly series was permanently removed from Google Calendar without an undo backup.'
+              : 'The event was permanently removed from Google Calendar without an undo backup.'
         )
         .setWrapText(true)
     );
-    deletedSection.addWidget(
-      CardService.newButtonSet()
-        .addButton(
-          CardService.newTextButton()
-            .setText('Undo Delete')
-            .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
-            .setOnClickAction(
-              CardService.newAction()
-                .setFunctionName('onUndoDeleteCelebration')
-                .setParameters({ userLocale: String(userLocale || '') })
-            )
+    var deletedBtnSet = CardService.newButtonSet();
+    if (undoAvailable) {
+      deletedBtnSet.addButton(
+        CardService.newTextButton()
+          .setText('Undo Delete')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onUndoDeleteCelebration')
+              .setParameters({ userLocale: String(userLocale || '') })
+          )
+      );
+    }
+    deletedBtnSet.addButton(
+      CardService.newTextButton()
+        .setText('Back to Home')
+        .setTextButtonStyle(
+          undoAvailable ? CardService.TextButtonStyle.OUTLINED : CardService.TextButtonStyle.FILLED
         )
-        .addButton(
-          CardService.newTextButton()
-            .setText('Back to Home')
-            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
-            .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
-        )
+        .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
     );
+    deletedSection.addWidget(deletedBtnSet);
     deletedCard.addSection(deletedSection);
+
+    var deletedNav = CardService.newNavigation();
+    if (typeof deletedNav.popToRoot === 'function') {
+      deletedNav.popToRoot();
+    }
+    if (typeof deletedNav.updateCard === 'function') {
+      deletedNav.updateCard(deletedCard.build());
+    }
 
     return CardService.newActionResponseBuilder()
       .setStateChanged(true)
       .setNotification(
         CardService.newNotification().setText(
-          'Deleted "' + eventTitle + '". Click Undo to restore.'
+          undoAvailable
+            ? 'Deleted "' + masterTitle + '". Click Undo to restore.'
+            : 'Permanently deleted "' + masterTitle + '".'
         )
       )
-      .setNavigation(CardService.newNavigation().updateCard(deletedCard.build()))
+      .setNavigation(deletedNav)
       .build();
   } catch (err) {
     if (isAuthorizationError(err)) {
@@ -14820,6 +15604,12 @@ if (typeof module !== 'undefined' && module.exports) {
     onRestoreCelebration: onRestoreCelebration,
     resolveGasMasterEventId: resolveGasMasterEventId,
     isGasRecurringEvent: isGasRecurringEvent,
+    fetchGasMasterEvent: fetchGasMasterEvent,
+    saveGasDeleteUndoSnapshot: saveGasDeleteUndoSnapshot,
+    getGasDeleteUndoSnapshot: getGasDeleteUndoSnapshot,
+    clearGasDeleteUndoSnapshot: clearGasDeleteUndoSnapshot,
+    buildEditCelebrationPatchBody: buildEditCelebrationPatchBody,
+    onPopCard: onPopCard,
     onOpenEditCelebration: onOpenEditCelebration,
     onSaveEditCelebration: onSaveEditCelebration,
     onDeleteCelebration: onDeleteCelebration,
@@ -14886,6 +15676,8 @@ if (typeof module !== 'undefined' && module.exports) {
     validateWritableImportTargetCalendar: validateWritableImportTargetCalendar,
     buildBulkImportCard: buildBulkImportCard,
     buildBulkImportPreviewCard: buildBulkImportPreviewCard,
+    buildBulkImportResultCard: buildBulkImportResultCard,
+    formatBulkImportRowError: formatBulkImportRowError,
     onOpenBulkImport: onOpenBulkImport,
     onPreviewBulkImport: onPreviewBulkImport,
     onEditBulkImportInput: onEditBulkImportInput,
@@ -14894,6 +15686,9 @@ if (typeof module !== 'undefined' && module.exports) {
     CACHED_CALENDAR_LIST_CACHE_KEY: CACHED_CALENDAR_LIST_CACHE_KEY,
     CACHED_CALENDAR_LIST_PROP_KEY: CACHED_CALENDAR_LIST_PROP_KEY,
     BULK_IMPORT_MAX_ROWS: BULK_IMPORT_MAX_ROWS,
+    BULK_IMPORT_PREVIEW_TTL_SECONDS: BULK_IMPORT_PREVIEW_TTL_SECONDS,
+    BULK_IMPORT_EXECUTION_BUDGET_MS: BULK_IMPORT_EXECUTION_BUDGET_MS,
+    BULK_IMPORT_RESULT_MAX_FAILED_ITEMS: BULK_IMPORT_RESULT_MAX_FAILED_ITEMS,
     listEventsInRange: listEventsInRange,
     scanCelebrationsInWindow: scanCelebrationsInWindow,
     isRetryableCalendarApiError: isRetryableCalendarApiError,

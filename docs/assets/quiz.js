@@ -94,10 +94,10 @@
       title: 'The Milestone Master',
       tagline: 'You already have strong habits — automated reminders can keep them effortless.',
       description:
-        'You stay ahead of important dates and rarely feel rushed. Even with great habits, busy travel weeks or work deadlines can still crowd out manual tracking. Yearly can quietly run a weekly 30-day sync in Google Calendar and send reminders 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) so you never have to double-check manually.',
+        'You stay ahead of important dates and rarely feel rushed. Even with great habits, busy travel weeks or work deadlines can still crowd out manual tracking. Yearly can quietly run a daily 24-hour Chrome sync or a 365-day Workspace scan window with opt-in weekly sync in Google Calendar and send reminders 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) so you never have to double-check manually.',
       ctaHeadline: 'Keep your milestone streak effortless.',
       ctaSubcopy:
-        'Even organized planners run into busy weeks. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and alerts you 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) right inside Google Calendar.',
+        'Even organized planners run into busy weeks. Yearly — Google Calendar Assistant runs a daily 24-hour Chrome sync plus a 365-day Workspace scan window with opt-in weekly sync and alerts you 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) right inside Google Calendar.',
       panicMetric: '1–2 Weeks Ahead',
       giftMetric: 'Proactive & Thoughtful',
       autonomyMetric: 'Well-Structured',
@@ -113,7 +113,7 @@
         'You care about showing up for the people in your life, but busy schedules make manual tracking easy to overlook until the day arrives. Shifting from day-of reminders to a calm 7-day lead time gives you breathing room to pick a thoughtful note or gift without rushing.',
       ctaHeadline: 'Trade day-of rushes for calm 7-day reminders.',
       ctaSubcopy:
-        'Give yourself breathing room before every celebration. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).',
+        'Give yourself breathing room before every celebration. Yearly — Google Calendar Assistant runs a daily 24-hour Chrome sync plus a 365-day Workspace scan window with opt-in weekly sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).',
       panicMetric: 'Day-Of / Short Notice',
       giftMetric: 'Occasional Rush',
       autonomyMetric: 'Partially Tracked',
@@ -130,7 +130,7 @@
         'With work, family, and daily notifications competing for attention, it is completely normal for recurring dates to slip past until the evening before. Moving birthdays and anniversaries out of memory and into automated Google Calendar reminders turns short-notice errands into simple, planned moments.',
       ctaHeadline: 'Let your calendar remember every date for you.',
       ctaSubcopy:
-        'Meet Yearly — Google Calendar Assistant. Automatically detects birthdays & anniversaries via a weekly 30-day calendar sync and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).',
+        'Meet Yearly — Google Calendar Assistant. Automatically detects birthdays & anniversaries via a daily 24-hour Chrome sync and a 365-day Workspace scan window with opt-in weekly sync, and lets you configure alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d).',
       panicMetric: 'Same-Day / Late Notice',
       giftMetric: 'Last-Minute Pickups',
       autonomyMetric: 'Manual Memory',
@@ -146,7 +146,7 @@
         'Human memory was never meant to track dozens of annual dates alongside a full schedule. Starting fresh with automated reminders inside Google Calendar lets you build a reliable, stress-free routine in minutes — with early alerts that give you plenty of time to reach out or plan a gift.',
       ctaHeadline: 'Build a calm milestone routine in minutes.',
       ctaSubcopy:
-        'Take the pressure off your memory. Yearly — Google Calendar Assistant runs a weekly 30-day calendar sync and sends alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) inside Google Calendar.',
+        'Take the pressure off your memory. Yearly — Google Calendar Assistant runs a daily 24-hour Chrome sync plus a 365-day Workspace scan window with opt-in weekly sync and sends alerts 14d, 7d, 3d, and 1d early (defaulting to 7d and 3d) inside Google Calendar.',
       panicMetric: 'Needs Early Alerts',
       giftMetric: 'Ready for a System',
       autonomyMetric: 'Starting Fresh',
@@ -377,8 +377,19 @@
       }
 
       if (shouldScroll && targetScreen) {
+        const stickyHeader =
+          typeof document.querySelector === 'function' ? document.querySelector('header') : null;
+        const headerHeight =
+          stickyHeader && typeof stickyHeader.getBoundingClientRect === 'function'
+            ? Math.ceil(stickyHeader.getBoundingClientRect().height)
+            : 64;
+        const targetTop =
+          typeof targetScreen.getBoundingClientRect === 'function'
+            ? targetScreen.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0)
+            : targetScreen.offsetTop || 0;
+        const scrollGap = 16;
         window.scrollTo({
-          top: Math.max(0, targetScreen.offsetTop - 120),
+          top: Math.max(0, Math.round(targetTop - headerHeight - scrollGap)),
           behavior: getScrollBehavior(),
         });
       }
