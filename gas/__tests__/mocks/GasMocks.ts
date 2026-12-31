@@ -1389,6 +1389,10 @@ export class MockUtilities {
     return '12345678-1234-1234-1234-123456789abc';
   }
 
+  static sleep(_milliseconds: number) {
+    // No-op in Jest tests; spied on to verify backoff delays
+  }
+
   static newBlob(data: string) {
     const bytes = Array.from(Buffer.from(String(data), 'utf8'));
     return {
