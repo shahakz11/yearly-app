@@ -36,9 +36,62 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Check governance App credentials
+        id: app-credentials
+        env:
+          HAS_APP_ID: ${{ vars.GOVERNANCE_APP_ID != '' }}
+          HAS_APP_PRIVATE_KEY: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          missing=()
+          if [[ "${HAS_APP_ID}" != "true" ]]; then
+            missing+=("vars.GOVERNANCE_APP_ID")
+          fi
+          if [[ "${HAS_APP_PRIVATE_KEY}" != "true" ]]; then
+            missing+=("secrets.GOVERNANCE_APP_PRIVATE_KEY")
+          fi
+
+          if (( ${#missing[@]} == 0 )); then
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+            missing_list="$(printf ', %s' "${missing[@]}")"
+            missing_list="${missing_list#, }"
+            echo "::warning::Governance GitHub App credentials missing (${missing_list}); falling back to GITHUB_TOKEN. Downstream on: push workflows (such as Deploy and Git Hygiene) will not run on bot merges until configured via 'npm run bootstrap:governance'."
+            cat <<'EOF' >> "${GITHUB_STEP_SUMMARY}"
+          ## Governance GitHub App Credentials Not Configured
+
+          Falling back to the default `GITHUB_TOKEN` because required Governance GitHub App credentials are missing:
+
+          - Repository variable: `GOVERNANCE_APP_ID`
+          - Repository secret: `GOVERNANCE_APP_PRIVATE_KEY`
+
+          **Impact:** Pull requests merged by this workflow using `GITHUB_TOKEN` will **not** trigger downstream `on: push` workflows (such as `Deploy` and `Git Hygiene`) on `main`.
+
+          ### Setup Instructions
+          1. Create and install a GitHub App on this repository with **Repository permissions**:
+             - **Contents**: Read and write
+             - **Pull requests**: Read and write
+             - **Workflows**: Read and write *(optional — only needed to auto-merge PRs that modify `.github/workflows/*`)*
+          2. Run `npm run bootstrap:governance -- --app-id <APP_ID> --private-key-file <PATH_TO_PEM>` (or configure `GOVERNANCE_APP_ID` under **Settings → Secrets and variables → Actions → Variables** and `GOVERNANCE_APP_PRIVATE_KEY` under **Secrets**).
+          3. Re-run this workflow (e.g., via `workflow_dispatch` with `dry_run=true`) to verify App token minting.
+          EOF
+          fi
+
+      - name: Mint scoped GitHub App token
+        id: app-token
+        if: steps.app-credentials.outputs.configured == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.GOVERNANCE_APP_ID }}
+          private-key: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Enable auto-merge on qualifying pull requests
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
             const { owner, repo } = context.repo;
             const dryRun =
