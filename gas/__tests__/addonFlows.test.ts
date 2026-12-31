@@ -1716,4 +1716,157 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       }
     });
   });
+
+  describe('Enriched Gift Tracker Card (Search, Filter, Status, Notes, Tracking & Reorder)', () => {
+    it('links to dedicated searchable Gift Tracker from homepage and event detail, searches beyond 5 rows, updates status/tracking/notes, and preserves FloristOne affiliate reorder links', () => {
+      // Seed 7 sent gifts (beyond the 5-row preview) including a legacy status: 'sent' record
+      const seeded = [];
+      for (let i = 1; i <= 7; i++) {
+        seeded.push({
+          timestamp: `2026-03-0${i}T10:00:00.000Z`,
+          eventId: `evt_gt_${i}`,
+          calendarId: 'primary',
+          recipientName: i === 1 ? 'Maya Patel' : `Recipient ${i}`,
+          celebrationType: i % 2 === 0 ? 'anniversary' : 'birthday',
+          eventDate: `2026-03-1${i}`,
+          year: 2026,
+          giftName: i === 1 ? 'Sunny Citrus Bouquet' : `Floral Gift ${i}`,
+          brand: 'FloristOne',
+          giftCode: i === 1 ? 'T152-1A' : '',
+          status: i === 7 ? 'sent' : i === 1 ? 'delivered' : 'ordered',
+          thankYouNote: i === 1 ? 'Loved the bright lilies! <b>wow</b>' : '',
+          trackingUrl: i === 1 ? 'https://carrier.example.com/track/maya' : '',
+        });
+      }
+      MockPropertiesService.getUserProperties().setProperty(
+        'AUTOGIFTER_GIFT_HISTORY',
+        JSON.stringify(seeded)
+      );
+
+      // 1. Homepage Sent Gifts section shows total count (7) and Open Gift Tracker button
+      const homeCard = AddOn.onCalendarHomepage({});
+      const homeSentSection = homeCard.sections.find((s: any) =>
+        String(s.header || '').includes('Sent Gifts (7)')
+      );
+      expect(homeSentSection).toBeDefined();
+      const openTrackerBtn = homeSentSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onOpenGiftTracker');
+      expect(openTrackerBtn).toBeDefined();
+
+      // 2. Event detail Recent Sent Gifts section also links to Open Gift Tracker
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gt_detail',
+        summary: "Elena's Birthday",
+        start: { date: '2026-10-15' },
+        end: { date: '2026-10-16' },
+      });
+      const eventCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_gt_detail' },
+      });
+      const recentSection = eventCard.sections.find((s: any) =>
+        String(s.header || '').includes('Recent Sent Gifts (7)')
+      );
+      expect(recentSection).toBeDefined();
+      const detailTrackerBtn = recentSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onOpenGiftTracker');
+      expect(detailTrackerBtn).toBeDefined();
+
+      // 3. Open Gift Tracker displays all 7 entries (beyond 5-row preview) & escapes HTML in notes
+      const openResp = AddOn.onOpenGiftTracker({});
+      const trackerCard = openResp.navigation.pushCard || openResp.navigation.updateCard;
+      expect(trackerCard.header.subtitle).toBe('Gift Tracker (7)');
+      const listSection = trackerCard.sections.find((s: any) =>
+        String(s.header || '').includes('Tracked Gifts (7 of 7)')
+      );
+      expect(listSection).toBeDefined();
+      const itemWidgets = listSection.widgets.filter((w: any) => w.type === 'DecoratedText');
+      expect(itemWidgets).toHaveLength(7);
+
+      // Legacy status: 'sent' (Recipient 7) displays cleanly as Ordered
+      const legacyWidget = itemWidgets.find((w: any) => String(w.text).includes('Recipient 7'));
+      expect(legacyWidget?.bottomLabel).toContain('Status: Ordered');
+
+      // HTML in thank-you note is escaped
+      const mayaWidget = itemWidgets.find((w: any) => String(w.text).includes('Maya Patel'));
+      expect(mayaWidget?.text).toContain('&lt;b&gt;wow&lt;/b&gt;');
+
+      // Send Again button uses HTTPS FloristOne cart URL with affiliateid
+      const allButtons = listSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons);
+      const sendAgainBtns = allButtons.filter((b: any) => b.text === 'Send Again');
+      expect(sendAgainBtns).toHaveLength(7);
+      const mayaSendAgain = sendAgainBtns.find((b: any) =>
+        String(b.openLink?.url || '').includes('dcode=T152-1A')
+      );
+      expect(mayaSendAgain).toBeDefined();
+      expect(mayaSendAgain.openLink.url).toContain('https://www.floristone.com/cart.cfm');
+      expect(mayaSendAgain.openLink.url).toContain('affiliateid=2026097209');
+
+      // 4. Filter by thank-you note query and status
+      const filterResp = AddOn.onFilterGiftTracker({
+        formInputs: {
+          giftTrackerQuery: ['bright lilies'],
+          giftTrackerStatus: ['delivered'],
+        },
+      });
+      const filteredCard = filterResp.navigation.updateCard;
+      const filteredSection = filteredCard.sections.find((s: any) =>
+        String(s.header || '').includes('Tracked Gifts (1 of 7)')
+      );
+      expect(filteredSection).toBeDefined();
+
+      // 5. Cycle status and persist
+      const cycleResp = AddOn.onCycleGiftTrackerStatus({
+        parameters: {
+          eventId: 'evt_gt_7',
+          recipientName: 'Recipient 7',
+          eventDate: '2026-03-17',
+          timestamp: '2026-03-07T10:00:00.000Z',
+          nextStatus: 'shipped',
+        },
+      });
+      expect(cycleResp.notification.text).toContain('Shipped');
+
+      // 6. Edit details: reject non-HTTPS tracking URL, accept valid HTTPS + thank-you note
+      const badSaveResp = AddOn.onSaveGiftTrackerDetails({
+        parameters: {
+          eventId: 'evt_gt_7',
+          recipientName: 'Recipient 7',
+          eventDate: '2026-03-17',
+          timestamp: '2026-03-07T10:00:00.000Z',
+        },
+        formInputs: {
+          giftEditStatus: ['delivered'],
+          giftEditTrackingUrl: ['http://not-https.example.com/123'],
+          giftEditThankYouNote: ['Thanks so much!'],
+        },
+      });
+      expect(badSaveResp.notification.text).toContain('https://');
+
+      const goodSaveResp = AddOn.onSaveGiftTrackerDetails({
+        parameters: {
+          eventId: 'evt_gt_7',
+          recipientName: 'Recipient 7',
+          eventDate: '2026-03-17',
+          timestamp: '2026-03-07T10:00:00.000Z',
+        },
+        formInputs: {
+          giftEditStatus: ['thanked'],
+          giftEditTrackingUrl: ['https://ups.example.com/track/777'],
+          giftEditThankYouNote: ['Absolutely loved the roses!'],
+        },
+      });
+      expect(goodSaveResp.notification.text).toContain('saved');
+      const afterSaveCard = goodSaveResp.navigation.updateCard;
+      const afterSerialized = JSON.stringify(afterSaveCard);
+      expect(afterSerialized).toContain('Absolutely loved the roses!');
+      expect(afterSerialized).toContain('https://ups.example.com/track/777');
+      expect(afterSerialized).toContain('Status: Thanked');
+    });
+  });
 });

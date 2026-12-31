@@ -1818,6 +1818,74 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(history).toHaveLength(0);
     });
 
+    it('maps legacy status "sent" to "ordered" on read, updates tracking/notes in place, rejects non-HTTPS URLs, and keeps chrome.storage.sync under quota', async () => {
+      // Seed legacy record with status: 'sent' directly in chrome.storage.local
+      localStore[storage.GIFT_HISTORY_KEY] = [
+        {
+          id: 'legacy-evt-1',
+          eventId: 'legacy-evt-1',
+          recipientName: 'Elena Gomez',
+          celebrationType: 'birthday',
+          eventDate: '2026-03-22',
+          year: 2026,
+          giftName: 'Spring Meadow Vase',
+          brand: 'FloristOne',
+          timestamp: '2026-03-22T12:00:00.000Z',
+          status: 'sent',
+        },
+      ];
+
+      const readHistory = await storage.getCelebrationHistory();
+      expect(readHistory).toHaveLength(1);
+      expect(readHistory[0].status).toBe('ordered');
+
+      // Reject non-HTTPS tracking URLs
+      const badRes = await storage.updateGiftHistoryRecord('legacy-evt-1', {
+        trackingUrl: 'http://insecure.example.com/track/1',
+      });
+      expect(badRes.ok).toBe(false);
+      expect(badRes.error).toContain('https://');
+
+      const jsRes = await storage.updateGiftHistoryRecord('legacy-evt-1', {
+        trackingUrl: 'javascript:alert(1)',
+      });
+      expect(jsRes.ok).toBe(false);
+
+      // Update status, trackingUrl, and thankYouNote in place with length caps (140/200)
+      const okRes = await storage.updateGiftHistoryRecord('legacy-evt-1', {
+        status: 'delivered',
+        trackingUrl: 'https://carrier.example.com/track/' + 'a'.repeat(220),
+        thankYouNote: 'Loved it! ' + 'b'.repeat(200),
+        giftCode: 'T152-1A',
+      });
+      expect(okRes.ok).toBe(true);
+      expect(okRes.record.status).toBe('delivered');
+      expect(okRes.record.trackingUrl).toHaveLength(200);
+      expect(okRes.record.thankYouNote).toHaveLength(140);
+      expect(okRes.record.giftCode).toBe('T152-1A');
+
+      // Verify chrome.storage.sync quota safety with 30 rich records (local keeps all 30, sync <= 25 and < 8192 bytes)
+      for (let i = 0; i < 30; i++) {
+        await storage.logGiftSent({
+          eventId: `evt-bulk-${i}`,
+          recipientName: `Friend ${i}`,
+          eventDate: `2026-05-${String((i % 28) + 1).padStart(2, '0')}`,
+          giftName: `Bouquet ${i}`,
+          status: 'shipped',
+          trackingUrl: 'https://carrier.example.com/track/' + 'x'.repeat(160),
+          thankYouNote: 'Thank you note ' + 'y'.repeat(120),
+          giftCode: 'T152-1A',
+        });
+      }
+
+      const localAll = await storage.getCelebrationHistory();
+      expect(localAll.length).toBeGreaterThanOrEqual(30);
+      const syncedItems = syncStore[storage.GIFT_HISTORY_KEY];
+      expect(Array.isArray(syncedItems)).toBe(true);
+      expect(syncedItems.length).toBeLessThanOrEqual(25);
+      expect(Buffer.byteLength(JSON.stringify(syncedItems), 'utf8')).toBeLessThan(8192);
+    });
+
     it('suppressEventReminders clears overrides and restoreEventReminders re-applies configured overrides', async () => {
       mockChrome.identity.getAuthToken.mockImplementation(
         (_opts: any, cb: (token: string | null) => void) => cb('oauth-token')

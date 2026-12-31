@@ -506,7 +506,21 @@
           <span id="sentHistoryTitle" class="sent-history-title">Sent Gifts History (0)</span>
           <span id="sentHistoryChevron" class="sent-history-chevron" aria-hidden="true">▾</span>
         </button>
-        <div id="sentHistoryList" class="sent-history-list hidden"></div>
+        <div id="sentHistoryList" class="sent-history-list hidden">
+          <div id="sentHistoryControls" class="gift-tracker-controls">
+            <div class="gift-tracker-search-wrap">
+              <span class="gift-tracker-search-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="M21 21l-4.35-4.35"></path>
+                </svg>
+              </span>
+              <input type="search" id="sentHistorySearch" class="gift-tracker-search-input" placeholder="Search by recipient, gift, or note..." aria-label="Search sent gifts by recipient, gift, or note" autocomplete="off" />
+            </div>
+            <div id="sentHistoryFilterChips" class="gift-tracker-filter-chips" role="group" aria-label="Filter sent gifts by status"></div>
+          </div>
+          <div id="sentHistoryCards" class="gift-tracker-cards"></div>
+        </div>
       </section>
     </main>
 

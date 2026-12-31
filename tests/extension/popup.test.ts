@@ -3114,6 +3114,151 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         undoSpy.mockRestore();
       }
     });
+
+    it('supports Gift Tracker search, status filter chips with counts, status pill cycling, HTTPS tracking & note editors, legacy status mapping, and FloristOne Send Again', async () => {
+      const { toggle, list } = mountSentHistoryDom();
+
+      // Seed 3 records including one legacy status: 'sent'
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set(
+          {
+            [storage.GIFT_HISTORY_KEY]: [
+              {
+                id: 'gift-maya',
+                eventId: 'gift-maya',
+                recipientName: 'Maya Patel',
+                celebrationType: 'birthday',
+                eventDate: '2026-03-14',
+                year: 2026,
+                giftName: 'Sunny Citrus Bouquet',
+                brand: 'FloristOne',
+                giftCode: 'T152-1A',
+                status: 'delivered',
+                trackingUrl: 'https://carrier.example.com/track/maya',
+                thankYouNote: 'Loved the bright lilies, thank you!',
+                timestamp: '2026-03-14T10:00:00.000Z',
+              },
+              {
+                id: 'gift-daniel',
+                eventId: 'gift-daniel',
+                recipientName: 'Daniel Kim',
+                celebrationType: 'anniversary',
+                eventDate: '2026-03-18',
+                year: 2026,
+                giftName: 'Classic Red Roses',
+                brand: 'FloristOne',
+                status: 'shipped',
+                timestamp: '2026-03-18T10:00:00.000Z',
+              },
+              {
+                id: 'gift-elena',
+                eventId: 'gift-elena',
+                recipientName: 'Elena Gomez',
+                celebrationType: 'birthday',
+                eventDate: '2026-03-22',
+                year: 2026,
+                giftName: 'Spring Meadow Vase',
+                brand: 'FloristOne',
+                status: 'sent', // Legacy status should map to Ordered
+                timestamp: '2026-03-22T10:00:00.000Z',
+              },
+            ],
+          },
+          () => resolve()
+        );
+      });
+
+      await popup.init();
+      toggle.dispatchEvent(new MockEvent('click'));
+
+      // Verify accurate status filter chip counts (including legacy 'sent' counted as Ordered)
+      const chips = list.querySelectorAll('.gift-tracker-filter-chip');
+      const chipTexts = chips.map((c: any) => c.textContent);
+      expect(chipTexts).toEqual([
+        'All (3)',
+        'Ordered (1)',
+        'Shipped (1)',
+        'Delivered (1)',
+        'Thanked (0)',
+      ]);
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(3);
+
+      // Verify Send Again button opens HTTPS FloristOne cart URL with affiliate parameters
+      const mayaCard = list.querySelector('[data-gift-key="gift-maya"]')!;
+      const sendAgainLink = mayaCard.querySelector('.gift-tracker-send-again-btn') as any;
+      expect(sendAgainLink.href).toContain('https://www.floristone.com/cart.cfm');
+      expect(sendAgainLink.href).toContain('dcode=T152-1A');
+      expect(sendAgainLink.href).toContain('affiliateid=2026097209');
+
+      // Filter by status chip 'shipped'
+      const shippedChip = chips.find(
+        (c: any) => c.getAttribute('data-status-filter') === 'shipped'
+      )!;
+      shippedChip.dispatchEvent(new MockEvent('click'));
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
+      expect(list.querySelector('.gift-tracker-recipient')?.textContent).toBe('Daniel Kim');
+
+      // Reset to All and search by thank-you note text
+      const allChip = list.querySelector('[data-status-filter="all"]')!;
+      allChip.dispatchEvent(new MockEvent('click'));
+      const searchInput = list.querySelector('#sentHistorySearch') as any;
+      searchInput.value = 'bright lilies';
+      searchInput.dispatchEvent(new MockEvent('input'));
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
+      expect(list.querySelector('.gift-tracker-recipient')?.textContent).toBe('Maya Patel');
+
+      // Clear search
+      searchInput.value = '';
+      searchInput.dispatchEvent(new MockEvent('input'));
+      expect(list.querySelectorAll('.sent-history-item')).toHaveLength(3);
+
+      // Click Elena's status pill (Ordered -> Shipped) and verify persistence
+      const elenaCard = list.querySelector('[data-gift-key="gift-elena"]')!;
+      const elenaPill = elenaCard.querySelector('.gift-tracker-status-pill')!;
+      expect(elenaPill.textContent).toContain('Ordered');
+      elenaPill.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+
+      const updatedHistory = await storage.getCelebrationHistory();
+      const updatedElena = updatedHistory.find((r: any) => r.id === 'gift-elena');
+      expect(updatedElena.status).toBe('shipped');
+
+      // Add tracking URL: reject http://, then save valid https://
+      const elenaAfter = list.querySelector('[data-gift-key="gift-elena"]')!;
+      elenaAfter
+        .querySelector('.gift-tracker-add-tracking-btn')!
+        .dispatchEvent(new MockEvent('click'));
+      const trackInput = list.querySelector('.gift-tracker-tracking-input') as any;
+      trackInput.value = 'http://insecure.example.com/123';
+      list.querySelector('.gift-tracker-save-tracking-btn')!.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(list.querySelector('.gift-tracker-feedback--error')?.textContent).toContain(
+        'https://'
+      );
+
+      const trackInput2 = list.querySelector('.gift-tracker-tracking-input') as any;
+      trackInput2.value = 'https://fedex.example.com/track/456';
+      list.querySelector('.gift-tracker-save-tracking-btn')!.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+      const elenaWithTrack = list.querySelector('[data-gift-key="gift-elena"]')!;
+      expect((elenaWithTrack.querySelector('.gift-tracker-track-link') as any)?.href).toBe(
+        'https://fedex.example.com/track/456'
+      );
+
+      // Add thank-you note inline and verify persistence
+      elenaWithTrack
+        .querySelector('.gift-tracker-add-note-btn')!
+        .dispatchEvent(new MockEvent('click'));
+      const noteInput = list.querySelector('.gift-tracker-note-input') as any;
+      noteInput.value = 'She loved the vase!';
+      list.querySelector('.gift-tracker-save-note-btn')!.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 25));
+
+      const finalHistory = await storage.getCelebrationHistory();
+      const finalElena = finalHistory.find((r: any) => r.id === 'gift-elena');
+      expect(finalElena.thankYouNote).toBe('She loved the vase!');
+      expect(finalElena.trackingUrl).toBe('https://fedex.example.com/track/456');
+    });
   });
 
   it('persists alertHour, reminderChannel, Same Day (0), and immediately clears toolbar badge when showBadge is toggled off', async () => {

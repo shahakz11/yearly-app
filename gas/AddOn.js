@@ -882,13 +882,82 @@ function parseIgnoredEventsFromMap(propsMap) {
  * @param {number} [limit]
  * @return {Array<Object>}
  */
+function normalizeGasGiftStatus(status) {
+  var obs = getObservability();
+  if (obs && typeof obs.normalizeGiftStatus === 'function') {
+    return obs.normalizeGiftStatus(status);
+  }
+  var raw = String(status || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'undone') return 'undone';
+  if (raw === 'sent' || !raw) return 'ordered';
+  if (raw === 'ordered' || raw === 'shipped' || raw === 'delivered' || raw === 'thanked') {
+    return raw;
+  }
+  return 'ordered';
+}
+
+function sanitizeGasHttpsUrl(url, maxLen) {
+  var obs = getObservability();
+  if (obs && typeof obs.sanitizeHttpsGiftUrl === 'function') {
+    return obs.sanitizeHttpsGiftUrl(url, maxLen || 200);
+  }
+  if (url === null || url === undefined) return '';
+  var trimmed = String(url).trim();
+  if (!trimmed) return '';
+  var limit = typeof maxLen === 'number' && maxLen > 0 ? maxLen : 200;
+  if (trimmed.length > limit) trimmed = trimmed.slice(0, limit);
+  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s]*)?$/i.test(trimmed)) {
+    return '';
+  }
+  return trimmed;
+}
+
+function normalizeGasGiftHistoryEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  var copy = {};
+  for (var k in entry) {
+    if (Object.prototype.hasOwnProperty.call(entry, k)) {
+      copy[k] = entry[k];
+    }
+  }
+  copy.status = normalizeGasGiftStatus(entry.status);
+  var cleanTracking = sanitizeGasHttpsUrl(entry.trackingUrl, 200);
+  if (cleanTracking) {
+    copy.trackingUrl = cleanTracking;
+  } else {
+    delete copy.trackingUrl;
+  }
+  var cleanReorder = sanitizeGasHttpsUrl(entry.reorderUrl, 200);
+  if (cleanReorder) {
+    copy.reorderUrl = cleanReorder;
+  } else {
+    delete copy.reorderUrl;
+  }
+  if (entry.thankYouNote) {
+    var cleanNote = String(entry.thankYouNote)
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 140);
+    if (cleanNote) {
+      copy.thankYouNote = cleanNote;
+    } else {
+      delete copy.thankYouNote;
+    }
+  } else {
+    delete copy.thankYouNote;
+  }
+  return copy;
+}
+
 function parseGiftHistoryFromMap(propsMap, limit) {
   try {
     var raw = propsMap ? propsMap['AUTOGIFTER_GIFT_HISTORY'] : null;
     if (raw) {
       var parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        var reversed = parsed.slice().reverse();
+        var reversed = parsed.slice().reverse().map(normalizeGasGiftHistoryEntry).filter(Boolean);
         if (typeof limit === 'number' && limit > 0) {
           return reversed.slice(0, limit);
         }
@@ -3555,27 +3624,29 @@ function onCalendarHomepage(_e) {
     );
 
     try {
-      var homeSentGifts;
+      var allHomeSentGifts;
       if (homeUserProps) {
-        homeSentGifts = parseGiftHistoryFromMap(homeUserProps, 5);
+        allHomeSentGifts = parseGiftHistoryFromMap(homeUserProps);
       } else {
         var homeObs = getObservability();
-        homeSentGifts =
+        allHomeSentGifts =
           homeObs && typeof homeObs.getCelebrationHistory === 'function'
-            ? homeObs.getCelebrationHistory(5)
+            ? homeObs.getCelebrationHistory()
             : homeObs && typeof homeObs.getGiftHistory === 'function'
-              ? homeObs.getGiftHistory(5)
+              ? homeObs.getGiftHistory()
               : [];
       }
-      if (Array.isArray(homeSentGifts) && homeSentGifts.length > 0) {
+      var homeSentGifts = Array.isArray(allHomeSentGifts) ? allHomeSentGifts.slice(0, 5) : [];
+      if (homeSentGifts.length > 0) {
         var homeSentSection = CardService.newCardSection().setHeader(
-          '✅ Sent Gifts (' + homeSentGifts.length + ')'
+          '✅ Sent Gifts (' + allHomeSentGifts.length + ')'
         );
         homeSentGifts.forEach(function (entry) {
           if (!entry) return;
           var recipientLabel = entry.recipientName || 'Friend';
           var giftDetail = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
           var subParts = [];
+          subParts.push(formatGasGiftStatusLabel(entry.status));
           if (entry.eventDate) subParts.push(entry.eventDate);
           if (entry.timestamp) subParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
           homeSentSection.addWidget(
@@ -3613,6 +3684,18 @@ function onCalendarHomepage(_e) {
             );
           }
         });
+        homeSentSection.addWidget(
+          CardService.newButtonSet().addButton(
+            CardService.newTextButton()
+              .setText('🔎 Open Gift Tracker (' + allHomeSentGifts.length + ')')
+              .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onOpenGiftTracker')
+                  .setParameters({ source: 'homepage' })
+              )
+          )
+        );
         configureCollapsibleSection(homeSentSection, 0);
         card.addSection(homeSentSection);
       }
@@ -5924,20 +6007,22 @@ function buildCelebrationCard(
     card.addSection(moreOptionsSection);
   }
 
-  var recentSentGifts = Array.isArray(preloadedGiftHistory)
-    ? preloadedGiftHistory.slice(0, 5)
+  var allRecentSentGifts = Array.isArray(preloadedGiftHistory)
+    ? preloadedGiftHistory
     : obsForHistory && typeof obsForHistory.getCelebrationHistory === 'function'
-      ? obsForHistory.getCelebrationHistory(5)
+      ? obsForHistory.getCelebrationHistory()
       : obsForHistory && typeof obsForHistory.getGiftHistory === 'function'
-        ? obsForHistory.getGiftHistory(5)
+        ? obsForHistory.getGiftHistory()
         : [];
-  if (Array.isArray(recentSentGifts) && recentSentGifts.length > 0) {
+  var recentSentGifts = Array.isArray(allRecentSentGifts) ? allRecentSentGifts.slice(0, 5) : [];
+  if (recentSentGifts.length > 0) {
     var historySection = CardService.newCardSection().setHeader(
-      '🎁 Recent Sent Gifts (' + recentSentGifts.length + ')'
+      '🎁 Recent Sent Gifts (' + allRecentSentGifts.length + ')'
     );
     recentSentGifts.forEach(function (entry) {
       var histLabel = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
       var histSubParts = [];
+      histSubParts.push(formatGasGiftStatusLabel(entry.status));
       if (entry.eventDate) histSubParts.push(entry.eventDate);
       if (entry.timestamp) histSubParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
       historySection.addWidget(
@@ -5952,6 +6037,18 @@ function buildCelebrationCard(
           .setWrapText(true)
       );
     });
+    historySection.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('🔎 Open Gift Tracker (' + allRecentSentGifts.length + ')')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onOpenGiftTracker')
+              .setParameters({ source: 'event_detail' })
+          )
+      )
+    );
     card.addSection(historySection);
   }
 
@@ -7737,13 +7834,27 @@ function onManualMarkSent(e) {
       celebrationType: celebrationType,
       eventDate: eventDate,
       year: year,
-      status: 'sent',
+      status: normalizeGasGiftStatus(params.status || 'ordered'),
     };
     if (giftName) {
       historyRecord.giftName = giftName;
     }
     if (brand) {
       historyRecord.brand = brand;
+    }
+    if (params.giftCode) {
+      historyRecord.giftCode = String(params.giftCode).trim().slice(0, 32);
+    }
+    var safeReorderParam = sanitizeGasHttpsUrl(params.reorderUrl, 200);
+    if (safeReorderParam) {
+      historyRecord.reorderUrl = safeReorderParam;
+    }
+    var safeTrackingParam = sanitizeGasHttpsUrl(params.trackingUrl, 200);
+    if (safeTrackingParam) {
+      historyRecord.trackingUrl = safeTrackingParam;
+    }
+    if (params.thankYouNote) {
+      historyRecord.thankYouNote = String(params.thankYouNote).trim().slice(0, 140);
     }
     var obs = getObservability();
     if (obs && typeof obs.recordGiftHistory === 'function') {
@@ -7842,6 +7953,20 @@ function onUndoMarkSent(e) {
     applyPopupReminders(event, getUserReminderSettings(undoSentUserProps), resolvedCalId);
   }
 
+  if (params.source === 'gift_tracker') {
+    var refreshedTrackerCard = buildGiftTrackerCard({
+      query: params.query || '',
+      statusFilter: params.statusFilter || 'all',
+      userProps: undoSentUserProps,
+    });
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText('Removed gift record for ' + recipientName + '.')
+      )
+      .setNavigation(CardService.newNavigation().updateCard(refreshedTrackerCard))
+      .build();
+  }
+
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
   return buildCalendarCardActionResponse({
     e: e,
@@ -7860,6 +7985,548 @@ function onUndoMarkSent(e) {
     },
     propertyContext: { userProps: undoSentUserProps, scriptProps: undoSentScriptProps },
   });
+}
+
+var GAS_GIFT_STATUS_ORDER = ['ordered', 'shipped', 'delivered', 'thanked'];
+var GAS_GIFT_STATUS_LABELS = {
+  ordered: 'Ordered',
+  shipped: 'Shipped',
+  delivered: 'Delivered',
+  thanked: 'Thanked',
+};
+
+function formatGasGiftStatusLabel(status) {
+  var norm = normalizeGasGiftStatus(status);
+  return GAS_GIFT_STATUS_LABELS[norm] || 'Ordered';
+}
+
+function getNextGasGiftStatus(status) {
+  var norm = normalizeGasGiftStatus(status);
+  var idx = GAS_GIFT_STATUS_ORDER.indexOf(norm);
+  if (idx === -1) return 'shipped';
+  return GAS_GIFT_STATUS_ORDER[(idx + 1) % GAS_GIFT_STATUS_ORDER.length];
+}
+
+function buildGasGiftReorderUrl(entry, core) {
+  var resolvedCore =
+    core || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var affiliateId = getConfiguredFloristAffiliateId(resolvedCore);
+  var occasion =
+    String((entry && entry.celebrationType) || 'general')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '_') || 'general';
+
+  var safeStoredReorder = sanitizeGasHttpsUrl(entry && entry.reorderUrl, 200);
+  if (safeStoredReorder) {
+    if (
+      /floristone\.com/i.test(safeStoredReorder) &&
+      resolvedCore &&
+      typeof resolvedCore.buildFloristCartUrl === 'function'
+    ) {
+      var attributed = sanitizeGasHttpsUrl(
+        resolvedCore.buildFloristCartUrl(safeStoredReorder, {
+          affiliateId: affiliateId,
+          surface: 'gas_addon',
+          occasion: occasion,
+          slot: 'reorder',
+        }),
+        512
+      );
+      if (attributed) return attributed;
+    }
+    return safeStoredReorder;
+  }
+
+  var giftCode = entry && entry.giftCode ? String(entry.giftCode).trim() : '';
+  if (giftCode && resolvedCore && typeof resolvedCore.getFloristOneCartUrl === 'function') {
+    var cartUrl = sanitizeGasHttpsUrl(
+      resolvedCore.getFloristOneCartUrl(giftCode, {
+        affiliateId: affiliateId,
+        surface: 'gas_addon',
+        occasion: occasion,
+        slot: 'reorder',
+      }),
+      512
+    );
+    if (cartUrl) return cartUrl;
+  }
+
+  return getBrowseFlowersUrl(resolvedCore, {
+    surface: 'gas_addon',
+    occasion: occasion,
+    slot: 'reorder',
+    affiliateId: affiliateId,
+  });
+}
+
+function readAllGasGiftHistory(preloadedUserProps) {
+  if (preloadedUserProps && typeof preloadedUserProps === 'object') {
+    return parseGiftHistoryFromMap(preloadedUserProps);
+  }
+  var obs = getObservability();
+  if (obs && typeof obs.getGiftHistory === 'function') {
+    return obs.getGiftHistory();
+  }
+  var userProps = readUserPropertiesBulk();
+  return userProps ? parseGiftHistoryFromMap(userProps) : [];
+}
+
+/**
+ * Builds the dedicated searchable & filterable Gift Tracker Card for Google Workspace Add-on.
+ * Displays all stored sent gifts beyond the 5-row homepage/event preview.
+ *
+ * @param {Object} [options]
+ * @return {CardService.Card}
+ */
+function buildGiftTrackerCard(options) {
+  var opts = options || {};
+  var query = String(opts.query || '').trim();
+  var statusFilter = String(opts.statusFilter || 'all')
+    .trim()
+    .toLowerCase();
+  if (statusFilter !== 'all' && GAS_GIFT_STATUS_ORDER.indexOf(statusFilter) === -1) {
+    statusFilter = 'all';
+  }
+
+  var allItems = readAllGasGiftHistory(opts.userProps);
+  var counts = {
+    all: allItems.length,
+    ordered: 0,
+    shipped: 0,
+    delivered: 0,
+    thanked: 0,
+  };
+  allItems.forEach(function (entry) {
+    var st = normalizeGasGiftStatus(entry && entry.status);
+    if (typeof counts[st] === 'number') {
+      counts[st] += 1;
+    }
+  });
+
+  var qLower = query.toLowerCase();
+  var filtered = allItems.filter(function (entry) {
+    if (!entry) return false;
+    var st = normalizeGasGiftStatus(entry.status);
+    if (statusFilter !== 'all' && st !== statusFilter) {
+      return false;
+    }
+    if (qLower) {
+      var haystack = [
+        entry.recipientName || '',
+        entry.giftName || '',
+        entry.brand || '',
+        entry.thankYouNote || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (haystack.indexOf(qLower) === -1) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Yearly 🎁', 'Gift Tracker (' + allItems.length + ')')
+  );
+
+  var filterSection = CardService.newCardSection().setHeader('Search & Filter');
+  if (typeof CardService.newTextInput === 'function') {
+    filterSection.addWidget(
+      CardService.newTextInput()
+        .setFieldName('giftTrackerQuery')
+        .setTitle('Search recipient, gift, or thank-you note')
+        .setValue(query)
+    );
+  }
+  if (typeof CardService.newSelectionInput === 'function') {
+    var statusSelect = CardService.newSelectionInput()
+      .setType(CardService.SelectionInputType.DROPDOWN)
+      .setTitle('Status')
+      .setFieldName('giftTrackerStatus')
+      .addItem('All (' + counts.all + ')', 'all', statusFilter === 'all')
+      .addItem('Ordered (' + counts.ordered + ')', 'ordered', statusFilter === 'ordered')
+      .addItem('Shipped (' + counts.shipped + ')', 'shipped', statusFilter === 'shipped')
+      .addItem('Delivered (' + counts.delivered + ')', 'delivered', statusFilter === 'delivered')
+      .addItem('Thanked (' + counts.thanked + ')', 'thanked', statusFilter === 'thanked');
+    filterSection.addWidget(statusSelect);
+  }
+  filterSection.addWidget(
+    CardService.newButtonSet()
+      .addButton(
+        CardService.newTextButton()
+          .setText('Apply Filter')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(CardService.newAction().setFunctionName('onFilterGiftTracker'))
+      )
+      .addButton(
+        CardService.newTextButton()
+          .setText('← Back to Home')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
+      )
+  );
+  card.addSection(filterSection);
+
+  var listSection = CardService.newCardSection().setHeader(
+    'Tracked Gifts (' + filtered.length + ' of ' + allItems.length + ')'
+  );
+
+  if (filtered.length === 0) {
+    listSection.addWidget(
+      CardService.newDecoratedText()
+        .setText(
+          allItems.length === 0
+            ? 'No sent gifts logged yet.'
+            : 'No sent gifts match your search or status filter.'
+        )
+        .setWrapText(true)
+    );
+  } else {
+    filtered.forEach(function (entry) {
+      var recipientLabel = entry.recipientName || 'Friend';
+      var giftDetail = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
+      var statusNorm = normalizeGasGiftStatus(entry.status);
+      var statusLabel = formatGasGiftStatusLabel(statusNorm);
+      var nextStatus = getNextGasGiftStatus(statusNorm);
+      var nextStatusLabel = formatGasGiftStatusLabel(nextStatus);
+      var validTrackingUrl = sanitizeGasHttpsUrl(entry.trackingUrl, 200);
+      var noteText = String(entry.thankYouNote || '').trim();
+      var reorderUrl = buildGasGiftReorderUrl(entry, core);
+
+      var subParts = [];
+      subParts.push('Status: ' + statusLabel);
+      if (entry.eventDate) subParts.push(entry.eventDate);
+      if (entry.timestamp) subParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
+
+      var bodyHtml =
+        '<b>' + escapeCardHtml(recipientLabel) + '</b> · ' + escapeCardHtml(giftDetail);
+      if (noteText) {
+        bodyHtml += '<br><i>“' + escapeCardHtml(noteText) + '”</i>';
+      }
+
+      listSection.addWidget(
+        CardService.newDecoratedText()
+          .setText(bodyHtml)
+          .setBottomLabel(escapeCardHtml(subParts.join(' • ')))
+          .setWrapText(true)
+      );
+
+      var itemParams = {
+        eventId: String(entry.eventId || ''),
+        calendarId: String(entry.calendarId || 'primary'),
+        recipientName: String(recipientLabel),
+        eventDate: String(entry.eventDate || ''),
+        timestamp: String(entry.timestamp || ''),
+        query: query,
+        statusFilter: statusFilter,
+        source: 'gift_tracker',
+      };
+
+      var primaryButtons = CardService.newButtonSet()
+        .addButton(
+          CardService.newTextButton()
+            .setText('Mark ' + nextStatusLabel)
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onCycleGiftTrackerStatus')
+                .setParameters(Object.assign({}, itemParams, { nextStatus: nextStatus }))
+            )
+        )
+        .addButton(
+          CardService.newTextButton()
+            .setText('Send Again')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOpenLink(CardService.newOpenLink().setUrl(reorderUrl))
+        );
+      listSection.addWidget(primaryButtons);
+
+      var secondaryButtons = CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText(noteText || validTrackingUrl ? 'Edit Note / Tracking' : '+ Note / Tracking')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onOpenGiftTrackerEditor')
+              .setParameters(itemParams)
+          )
+      );
+      if (validTrackingUrl) {
+        secondaryButtons.addButton(
+          CardService.newTextButton()
+            .setText('Track Order ↗')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOpenLink(CardService.newOpenLink().setUrl(validTrackingUrl))
+        );
+      }
+      secondaryButtons.addButton(
+        CardService.newTextButton()
+          .setText('Undo Sent')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction().setFunctionName('onUndoMarkSent').setParameters(itemParams)
+          )
+      );
+      listSection.addWidget(secondaryButtons);
+    });
+  }
+
+  card.addSection(listSection);
+  return card.build();
+}
+
+/**
+ * Builds the inline Gift Tracker edit card for updating status, https:// tracking URL,
+ * and thank-you note (<= 140 chars) on a tracked gift entry.
+ *
+ * @param {Object} entry
+ * @param {Object} [navState]
+ * @return {CardService.Card}
+ */
+function buildGiftTrackerEditCard(entry, navState) {
+  var item = entry || {};
+  var state = navState || {};
+  var statusNorm = normalizeGasGiftStatus(item.status);
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Yearly 🎁', 'Edit Gift: ' + (item.recipientName || 'Friend'))
+  );
+
+  var formSection = CardService.newCardSection().setHeader(
+    escapeCardHtml(item.giftName || item.brand || 'Gift Details')
+  );
+
+  if (typeof CardService.newSelectionInput === 'function') {
+    formSection.addWidget(
+      CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.DROPDOWN)
+        .setTitle('Delivery Status')
+        .setFieldName('giftEditStatus')
+        .addItem('Ordered', 'ordered', statusNorm === 'ordered')
+        .addItem('Shipped', 'shipped', statusNorm === 'shipped')
+        .addItem('Delivered', 'delivered', statusNorm === 'delivered')
+        .addItem('Thanked', 'thanked', statusNorm === 'thanked')
+    );
+  }
+  if (typeof CardService.newTextInput === 'function') {
+    formSection.addWidget(
+      CardService.newTextInput()
+        .setFieldName('giftEditTrackingUrl')
+        .setTitle('Tracking Link (https:// only, max 200 chars)')
+        .setValue(sanitizeGasHttpsUrl(item.trackingUrl, 200))
+    );
+    formSection.addWidget(
+      CardService.newTextInput()
+        .setFieldName('giftEditThankYouNote')
+        .setTitle('Thank-You Note (max 140 chars)')
+        .setValue(String(item.thankYouNote || '').slice(0, 140))
+    );
+  }
+
+  var saveParams = {
+    eventId: String(item.eventId || ''),
+    recipientName: String(item.recipientName || 'Friend'),
+    eventDate: String(item.eventDate || ''),
+    timestamp: String(item.timestamp || ''),
+    query: String(state.query || ''),
+    statusFilter: String(state.statusFilter || 'all'),
+  };
+
+  formSection.addWidget(
+    CardService.newButtonSet()
+      .addButton(
+        CardService.newTextButton()
+          .setText('Save Changes')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onSaveGiftTrackerDetails')
+              .setParameters(saveParams)
+          )
+      )
+      .addButton(
+        CardService.newTextButton()
+          .setText('Cancel')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onOpenGiftTracker')
+              .setParameters({
+                query: String(state.query || ''),
+                statusFilter: String(state.statusFilter || 'all'),
+              })
+          )
+      )
+  );
+
+  card.addSection(formSection);
+  return card.build();
+}
+
+function onOpenGiftTracker(e) {
+  var params = (e && e.parameters) || {};
+  var trackerCard = buildGiftTrackerCard({
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  var nav = CardService.newNavigation();
+  if (typeof nav.pushCard === 'function') {
+    nav.pushCard(trackerCard);
+  } else {
+    nav.updateCard(trackerCard);
+  }
+  return CardService.newActionResponseBuilder().setNavigation(nav).build();
+}
+
+function onFilterGiftTracker(e) {
+  var formInputs =
+    (e && e.formInputs) || (e && e.commonEventObject && e.commonEventObject.formInputs) || {};
+  var rawQuery = formInputs.giftTrackerQuery;
+  var query = Array.isArray(rawQuery)
+    ? String(rawQuery[0] || '')
+    : rawQuery && rawQuery.stringInputs && Array.isArray(rawQuery.stringInputs.value)
+      ? String(rawQuery.stringInputs.value[0] || '')
+      : String(rawQuery || '');
+  var rawStatus = formInputs.giftTrackerStatus;
+  var statusFilter = Array.isArray(rawStatus)
+    ? String(rawStatus[0] || 'all')
+    : rawStatus && rawStatus.stringInputs && Array.isArray(rawStatus.stringInputs.value)
+      ? String(rawStatus.stringInputs.value[0] || 'all')
+      : String(rawStatus || 'all');
+
+  var trackerCard = buildGiftTrackerCard({
+    query: query,
+    statusFilter: statusFilter,
+  });
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(trackerCard))
+    .build();
+}
+
+function onCycleGiftTrackerStatus(e) {
+  var params = (e && e.parameters) || {};
+  var nextStatus = normalizeGasGiftStatus(params.nextStatus || 'shipped');
+  var obs = getObservability();
+  var updateRes = { ok: false, error: 'Gift tracker storage unavailable.' };
+  if (obs && typeof obs.updateGiftHistory === 'function') {
+    updateRes = obs.updateGiftHistory(
+      {
+        eventId: params.eventId || '',
+        recipientName: params.recipientName || '',
+        eventDate: params.eventDate || '',
+        timestamp: params.timestamp || '',
+      },
+      { status: nextStatus }
+    );
+  }
+  var trackerCard = buildGiftTrackerCard({
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  return CardService.newActionResponseBuilder()
+    .setNotification(
+      CardService.newNotification().setText(
+        updateRes && updateRes.ok
+          ? 'Updated status to ' + formatGasGiftStatusLabel(nextStatus) + '.'
+          : (updateRes && updateRes.error) || 'Could not update status.'
+      )
+    )
+    .setNavigation(CardService.newNavigation().updateCard(trackerCard))
+    .build();
+}
+
+function onOpenGiftTrackerEditor(e) {
+  var params = (e && e.parameters) || {};
+  var allItems = readAllGasGiftHistory();
+  var match = null;
+  for (var i = 0; i < allItems.length; i++) {
+    var rec = allItems[i];
+    if (!rec) continue;
+    if (
+      (params.timestamp && rec.timestamp && String(rec.timestamp) === String(params.timestamp)) ||
+      (params.eventId && rec.eventId && String(rec.eventId) === String(params.eventId))
+    ) {
+      match = rec;
+      break;
+    }
+  }
+  if (!match) {
+    match = {
+      eventId: params.eventId || '',
+      recipientName: params.recipientName || 'Friend',
+      eventDate: params.eventDate || '',
+      timestamp: params.timestamp || '',
+      status: 'ordered',
+    };
+  }
+  var editCard = buildGiftTrackerEditCard(match, {
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(editCard))
+    .build();
+}
+
+function onSaveGiftTrackerDetails(e) {
+  var params = (e && e.parameters) || {};
+  var formInputs =
+    (e && e.formInputs) || (e && e.commonEventObject && e.commonEventObject.formInputs) || {};
+  function readInputVal(name) {
+    var raw = formInputs[name];
+    if (Array.isArray(raw)) return String(raw[0] || '');
+    if (raw && raw.stringInputs && Array.isArray(raw.stringInputs.value)) {
+      return String(raw.stringInputs.value[0] || '');
+    }
+    return raw !== undefined && raw !== null ? String(raw) : '';
+  }
+
+  var statusVal = normalizeGasGiftStatus(readInputVal('giftEditStatus') || 'ordered');
+  var trackingVal = readInputVal('giftEditTrackingUrl').trim();
+  var noteVal = readInputVal('giftEditThankYouNote').trim().slice(0, 140);
+
+  if (trackingVal && !sanitizeGasHttpsUrl(trackingVal, 200)) {
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText('Tracking URL must be a valid https:// URL.')
+      )
+      .build();
+  }
+
+  var obs = getObservability();
+  var updateRes = { ok: false, error: 'Gift tracker storage unavailable.' };
+  if (obs && typeof obs.updateGiftHistory === 'function') {
+    updateRes = obs.updateGiftHistory(
+      {
+        eventId: params.eventId || '',
+        recipientName: params.recipientName || '',
+        eventDate: params.eventDate || '',
+        timestamp: params.timestamp || '',
+      },
+      {
+        status: statusVal,
+        trackingUrl: trackingVal,
+        thankYouNote: noteVal,
+      }
+    );
+  }
+
+  var trackerCard = buildGiftTrackerCard({
+    query: params.query || '',
+    statusFilter: params.statusFilter || 'all',
+  });
+  return CardService.newActionResponseBuilder()
+    .setNotification(
+      CardService.newNotification().setText(
+        updateRes && updateRes.ok
+          ? 'Gift tracker details saved!'
+          : (updateRes && updateRes.error) || 'Could not save gift tracker details.'
+      )
+    )
+    .setNavigation(CardService.newNavigation().updateCard(trackerCard))
+    .build();
 }
 
 /**
@@ -9693,6 +10360,14 @@ if (typeof module !== 'undefined' && module.exports) {
     onToggleShareGiftLink: onToggleShareGiftLink,
     onManualMarkSent: onManualMarkSent,
     onUndoMarkSent: onUndoMarkSent,
+    buildGiftTrackerCard: buildGiftTrackerCard,
+    buildGiftTrackerEditCard: buildGiftTrackerEditCard,
+    onOpenGiftTracker: onOpenGiftTracker,
+    onFilterGiftTracker: onFilterGiftTracker,
+    onCycleGiftTrackerStatus: onCycleGiftTrackerStatus,
+    onOpenGiftTrackerEditor: onOpenGiftTrackerEditor,
+    onSaveGiftTrackerDetails: onSaveGiftTrackerDetails,
+    buildGasGiftReorderUrl: buildGasGiftReorderUrl,
     clearEventPopupReminders: clearEventPopupReminders,
     isEventMarkedGiftSent: isEventMarkedGiftSent,
     getEventGiftSentRecord: getEventGiftSentRecord,

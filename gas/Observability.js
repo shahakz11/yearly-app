@@ -34,6 +34,10 @@ var GIFT_HISTORY_PROP_KEY = 'AUTOGIFTER_GIFT_HISTORY';
 var MAX_PROPERTY_BYTES = 7500;
 var MAX_HEALTH_LOG_ENTRIES = 25;
 var MAX_GIFT_HISTORY_ENTRIES = 30;
+var GIFT_TRACKER_STATUSES = ['ordered', 'shipped', 'delivered', 'thanked'];
+var MAX_GIFT_THANK_YOU_NOTE_LENGTH = 140;
+var MAX_GIFT_URL_LENGTH = 200;
+var MAX_GIFT_CODE_LENGTH = 32;
 var USER_LOCK_TIMEOUT_MS = 2000;
 var _obsUserLockDepth = 0;
 
@@ -411,6 +415,116 @@ function writeBoundedUserRingBuffer(propKey, list, maxEntries) {
 }
 
 /**
+ * Normalizes a gift fulfillment status, mapping legacy 'sent' records to 'ordered'.
+ *
+ * @param {string} status
+ * @return {string}
+ */
+function normalizeGiftStatus(status) {
+  var raw = String(status || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'undone') return 'undone';
+  if (raw === 'sent' || !raw) return 'ordered';
+  if (GIFT_TRACKER_STATUSES.indexOf(raw) !== -1) {
+    return raw;
+  }
+  return 'ordered';
+}
+
+/**
+ * Validates and sanitizes an optional https:// URL for tracking or reorder links.
+ *
+ * @param {string} url
+ * @param {number} [maxLen=200]
+ * @return {string}
+ */
+function sanitizeHttpsGiftUrl(url, maxLen) {
+  if (url === null || url === undefined) return '';
+  var trimmed = String(url).trim();
+  if (!trimmed) return '';
+  var limit = typeof maxLen === 'number' && maxLen > 0 ? maxLen : MAX_GIFT_URL_LENGTH;
+  if (trimmed.length > limit) {
+    trimmed = trimmed.slice(0, limit);
+  }
+  if (!/^https:\/\//i.test(trimmed)) return '';
+  if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s]*)?$/i.test(trimmed)) {
+    return '';
+  }
+  return trimmed;
+}
+
+/**
+ * Sanitizes a gift thank-you note and caps it at 140 characters.
+ *
+ * @param {string} note
+ * @return {string}
+ */
+function sanitizeGiftThankYouNote(note) {
+  if (note === null || note === undefined) return '';
+  return String(note)
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, MAX_GIFT_THANK_YOU_NOTE_LENGTH);
+}
+
+/**
+ * Sanitizes a FloristOne product code.
+ *
+ * @param {string} code
+ * @return {string}
+ */
+function sanitizeGiftCode(code) {
+  if (code === null || code === undefined) return '';
+  return String(code)
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, MAX_GIFT_CODE_LENGTH);
+}
+
+/**
+ * Normalizes a gift history entry on read so legacy 'sent' records map cleanly to 'ordered'.
+ *
+ * @param {Object} entry
+ * @return {Object|null}
+ */
+function normalizeGiftHistoryEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  var copy = {};
+  for (var k in entry) {
+    if (Object.prototype.hasOwnProperty.call(entry, k)) {
+      copy[k] = entry[k];
+    }
+  }
+  copy.status = normalizeGiftStatus(entry.status);
+  var cleanTracking = sanitizeHttpsGiftUrl(entry.trackingUrl, MAX_GIFT_URL_LENGTH);
+  if (cleanTracking) {
+    copy.trackingUrl = cleanTracking;
+  } else {
+    delete copy.trackingUrl;
+  }
+  var cleanNote = sanitizeGiftThankYouNote(entry.thankYouNote);
+  if (cleanNote) {
+    copy.thankYouNote = cleanNote;
+  } else {
+    delete copy.thankYouNote;
+  }
+  var cleanCode = sanitizeGiftCode(entry.giftCode);
+  if (cleanCode) {
+    copy.giftCode = cleanCode;
+  } else {
+    delete copy.giftCode;
+  }
+  var cleanReorder = sanitizeHttpsGiftUrl(entry.reorderUrl, MAX_GIFT_URL_LENGTH);
+  if (cleanReorder) {
+    copy.reorderUrl = cleanReorder;
+  } else {
+    delete copy.reorderUrl;
+  }
+  return copy;
+}
+
+/**
  * Records a gift-sent history item in UserProperties ring buffer.
  *
  * @param {Object} record
@@ -424,7 +538,7 @@ function recordGiftHistory(record) {
     eventId: String(item.eventId || '').slice(0, 64),
     recipientName: String(item.recipientName || 'Friend').slice(0, 60),
     celebrationType: String(item.celebrationType || 'birthday').slice(0, 32),
-    status: String(item.status || 'sent').slice(0, 24),
+    status: normalizeGiftStatus(item.status),
   };
   if (item.calendarId) {
     var trimmedCalId = String(item.calendarId).trim();
@@ -446,6 +560,22 @@ function recordGiftHistory(record) {
   if (item.brand) {
     compact.brand = String(item.brand).slice(0, 40);
   }
+  var cleanTracking = sanitizeHttpsGiftUrl(item.trackingUrl, MAX_GIFT_URL_LENGTH);
+  if (cleanTracking) {
+    compact.trackingUrl = cleanTracking;
+  }
+  var cleanNote = sanitizeGiftThankYouNote(item.thankYouNote);
+  if (cleanNote) {
+    compact.thankYouNote = cleanNote;
+  }
+  var cleanCode = sanitizeGiftCode(item.giftCode);
+  if (cleanCode) {
+    compact.giftCode = cleanCode;
+  }
+  var cleanReorder = sanitizeHttpsGiftUrl(item.reorderUrl, MAX_GIFT_URL_LENGTH);
+  if (cleanReorder) {
+    compact.reorderUrl = cleanReorder;
+  }
 
   // Deduplicate only when an explicit eventId or eventDate is present so ring-buffer stress tests remain intact
   return withObservabilityUserLock(function () {
@@ -463,6 +593,114 @@ function recordGiftHistory(record) {
 }
 
 /**
+ * Updates an existing gift history entry in place by record key or query.
+ *
+ * @param {Object|string} query
+ * @param {Object} updates
+ * @return {{ ok: boolean, record?: Object, error?: string }}
+ */
+function updateGiftHistory(query, updates) {
+  if (!query || !updates || typeof updates !== 'object') {
+    return { ok: false, error: 'Missing query or updates.' };
+  }
+  if (updates.trackingUrl !== undefined && updates.trackingUrl !== null) {
+    var rawTracking = String(updates.trackingUrl).trim();
+    if (rawTracking && !sanitizeHttpsGiftUrl(rawTracking, MAX_GIFT_URL_LENGTH)) {
+      return { ok: false, error: 'Tracking URL must be a valid https:// URL.' };
+    }
+  }
+  if (updates.reorderUrl !== undefined && updates.reorderUrl !== null) {
+    var rawReorder = String(updates.reorderUrl).trim();
+    if (rawReorder && !sanitizeHttpsGiftUrl(rawReorder, MAX_GIFT_URL_LENGTH)) {
+      return { ok: false, error: 'Reorder URL must be a valid https:// URL.' };
+    }
+  }
+
+  return withObservabilityUserLock(function () {
+    var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
+    var keyStr = typeof query === 'string' ? query.trim() : '';
+    var queryObj = typeof query === 'object' ? query : null;
+    var targetIdx = -1;
+
+    for (var i = existing.length - 1; i >= 0; i--) {
+      var rec = existing[i];
+      if (!rec) continue;
+      if (keyStr) {
+        if (
+          (rec.eventId && String(rec.eventId) === keyStr) ||
+          (rec.timestamp && String(rec.timestamp) === keyStr)
+        ) {
+          targetIdx = i;
+          break;
+        }
+      } else if (queryObj) {
+        if (
+          (queryObj.timestamp &&
+            rec.timestamp &&
+            String(rec.timestamp) === String(queryObj.timestamp)) ||
+          matchesGiftHistoryEntry(rec, queryObj)
+        ) {
+          targetIdx = i;
+          break;
+        }
+      }
+    }
+
+    if (targetIdx === -1) {
+      return { ok: false, error: 'Gift history entry not found.' };
+    }
+
+    var updated = normalizeGiftHistoryEntry(existing[targetIdx]);
+    if (updates.status !== undefined) {
+      updated.status = normalizeGiftStatus(updates.status);
+    }
+    if (updates.trackingUrl !== undefined) {
+      var cleanTracking = sanitizeHttpsGiftUrl(updates.trackingUrl, MAX_GIFT_URL_LENGTH);
+      if (cleanTracking) {
+        updated.trackingUrl = cleanTracking;
+      } else {
+        delete updated.trackingUrl;
+      }
+    }
+    if (updates.thankYouNote !== undefined) {
+      var cleanNote = sanitizeGiftThankYouNote(updates.thankYouNote);
+      if (cleanNote) {
+        updated.thankYouNote = cleanNote;
+      } else {
+        delete updated.thankYouNote;
+      }
+    }
+    if (updates.giftCode !== undefined) {
+      var cleanCode = sanitizeGiftCode(updates.giftCode);
+      if (cleanCode) {
+        updated.giftCode = cleanCode;
+      } else {
+        delete updated.giftCode;
+      }
+    }
+    if (updates.reorderUrl !== undefined) {
+      var cleanReorder = sanitizeHttpsGiftUrl(updates.reorderUrl, MAX_GIFT_URL_LENGTH);
+      if (cleanReorder) {
+        updated.reorderUrl = cleanReorder;
+      } else {
+        delete updated.reorderUrl;
+      }
+    }
+
+    existing[targetIdx] = updated;
+    var persisted = writeBoundedUserRingBuffer(
+      GIFT_HISTORY_PROP_KEY,
+      existing,
+      MAX_GIFT_HISTORY_ENTRIES
+    );
+    if (!persisted) {
+      return { ok: false, error: 'Failed to persist gift history update.' };
+    }
+    return { ok: true, record: updated };
+  });
+}
+
+/**
  * Removes matching gift-sent record(s) from UserProperties ring buffer (Undo action).
  *
  * @param {Object} query
@@ -473,6 +711,14 @@ function removeGiftHistory(query) {
   return withObservabilityUserLock(function () {
     var existing = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY);
     var next = existing.filter(function (entry) {
+      if (
+        query.timestamp &&
+        entry &&
+        entry.timestamp &&
+        String(entry.timestamp) === String(query.timestamp)
+      ) {
+        return false;
+      }
       return !matchesGiftHistoryEntry(entry, query);
     });
     if (next.length === existing.length) {
@@ -491,7 +737,7 @@ function removeGiftHistory(query) {
  */
 function getGiftHistory(limit, preloadedUserProps) {
   var items = readBoundedUserRingBuffer(GIFT_HISTORY_PROP_KEY, preloadedUserProps);
-  var reversed = items.slice().reverse();
+  var reversed = items.slice().reverse().map(normalizeGiftHistoryEntry).filter(Boolean);
   if (typeof limit === 'number' && limit > 0) {
     return reversed.slice(0, limit);
   }
@@ -655,12 +901,18 @@ var Observability = {
   MAX_PROPERTY_BYTES: MAX_PROPERTY_BYTES,
   MAX_HEALTH_LOG_ENTRIES: MAX_HEALTH_LOG_ENTRIES,
   MAX_GIFT_HISTORY_ENTRIES: MAX_GIFT_HISTORY_ENTRIES,
+  GIFT_TRACKER_STATUSES: GIFT_TRACKER_STATUSES,
+  MAX_GIFT_THANK_YOU_NOTE_LENGTH: MAX_GIFT_THANK_YOU_NOTE_LENGTH,
+  MAX_GIFT_URL_LENGTH: MAX_GIFT_URL_LENGTH,
+  normalizeGiftStatus: normalizeGiftStatus,
+  sanitizeHttpsGiftUrl: sanitizeHttpsGiftUrl,
   log: log,
   measure: measure,
   writeBoundedUserRingBuffer: writeBoundedUserRingBuffer,
   recordHealthLog: recordHealthLog,
   getHealthLogs: getHealthLogs,
   recordGiftHistory: recordGiftHistory,
+  updateGiftHistory: updateGiftHistory,
   removeGiftHistory: removeGiftHistory,
   getGiftHistory: getGiftHistory,
   getCelebrationHistory: getCelebrationHistory,

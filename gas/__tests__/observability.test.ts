@@ -309,7 +309,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       const history = Observability.getGiftHistory();
       expect(history.length).toBeLessThanOrEqual(Observability.MAX_GIFT_HISTORY_ENTRIES);
       expect(history[0].recipientName).toBe('Friend 44');
-      expect(history[0].status).toBe('sent');
+      expect(history[0].status).toBe('ordered');
     });
 
     it('logs persistence failures explicitly to console.error instead of silently swallowing them', () => {
@@ -639,12 +639,12 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         eventDate: '2026-09-14',
         year: 2026,
         giftName: 'Gift sent',
-        status: 'sent',
+        status: 'ordered',
       });
       expect(history[0].brand).toBeUndefined();
     });
 
-    it('keeps legacy AUTOGIFTER_GIFT_HISTORY entries without calendarId or brand readable', () => {
+    it('keeps legacy AUTOGIFTER_GIFT_HISTORY entries without calendarId or brand readable and maps legacy sent status to ordered', () => {
       const legacyEntries = [
         {
           timestamp: '2026-05-01T12:00:00.000Z',
@@ -664,11 +664,13 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       const history = Observability.getGiftHistory();
       expect(history).toHaveLength(1);
       expect(history[0].eventId).toBe('evt-legacy-1');
+      expect(history[0].status).toBe('ordered');
       expect(history[0].calendarId).toBeUndefined();
       expect(history[0].brand).toBeUndefined();
-      expect(Observability.findGiftHistoryRecord({ eventId: 'evt-legacy-1', year: 2026 })).toEqual(
-        legacyEntries[0]
-      );
+      expect(Observability.findGiftHistoryRecord({ eventId: 'evt-legacy-1', year: 2026 })).toEqual({
+        ...legacyEntries[0],
+        status: 'ordered',
+      });
     });
 
     it('reads gift history from preloaded userProps map with zero PropertiesService RPCs', () => {
@@ -728,6 +730,86 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         getPropSpy.mockRestore();
         getPropsSpy.mockRestore();
       }
+    });
+  });
+
+  describe('8. Enriched Gift Tracker Schema, Update Helper & 7500-Byte Budget', () => {
+    it('updates status, https:// trackingUrl, and thankYouNote in place via updateGiftHistory and rejects non-HTTPS URLs', () => {
+      Observability.recordGiftHistory({
+        eventId: 'evt-track-1',
+        recipientName: 'Maya Patel',
+        celebrationType: 'birthday',
+        eventDate: '2026-03-14',
+        giftName: 'Sunny Citrus Bouquet',
+        brand: 'FloristOne',
+        giftCode: 'T152-1A',
+        status: 'ordered',
+      });
+
+      const rejectedHttp = Observability.updateGiftHistory('evt-track-1', {
+        trackingUrl: 'http://insecure.example.com/track/1',
+      });
+      expect(rejectedHttp.ok).toBe(false);
+      expect(rejectedHttp.error).toContain('https://');
+
+      const rejectedJs = Observability.updateGiftHistory('evt-track-1', {
+        trackingUrl: 'javascript:alert(1)',
+      });
+      expect(rejectedJs.ok).toBe(false);
+
+      const longNote = 'A'.repeat(200);
+      const updated = Observability.updateGiftHistory('evt-track-1', {
+        status: 'delivered',
+        trackingUrl: 'https://carrier.example.com/track/9988',
+        thankYouNote: longNote,
+      });
+      expect(updated.ok).toBe(true);
+      expect(updated.record?.status).toBe('delivered');
+      expect(updated.record?.trackingUrl).toBe('https://carrier.example.com/track/9988');
+      expect(updated.record?.thankYouNote).toHaveLength(140);
+
+      const reloaded = Observability.getGiftHistory();
+      expect(reloaded[0]).toMatchObject({
+        eventId: 'evt-track-1',
+        status: 'delivered',
+        trackingUrl: 'https://carrier.example.com/track/9988',
+        giftCode: 'T152-1A',
+      });
+      expect(reloaded[0].thankYouNote).toHaveLength(140);
+    });
+
+    it('keeps UserProperties writes strictly under 7500 bytes even when 30 entries include max-length notes and tracking URLs', () => {
+      const maxNote = 'N'.repeat(160);
+      const maxUrl = 'https://track.example.com/order/' + 'x'.repeat(220);
+
+      for (let i = 0; i < 30; i++) {
+        const persisted = Observability.recordGiftHistory({
+          eventId: `evt_full_${i}`,
+          recipientName: `Recipient Number ${i}`,
+          celebrationType: 'birthday',
+          eventDate: `2026-04-${String((i % 28) + 1).padStart(2, '0')}`,
+          giftName: `Bouquet Arrangement ${i}`,
+          brand: 'FloristOne',
+          status: 'delivered',
+          trackingUrl: maxUrl,
+          thankYouNote: maxNote,
+          giftCode: 'T152-1A',
+        });
+        expect(persisted).toBe(true);
+
+        const raw = MockPropertiesService.getUserProperties().getProperty(
+          Observability.GIFT_HISTORY_PROP_KEY
+        );
+        expect(raw).toBeTruthy();
+        expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThanOrEqual(
+          Observability.MAX_PROPERTY_BYTES
+        );
+      }
+
+      const history = Observability.getGiftHistory();
+      expect(history.length).toBeGreaterThan(0);
+      expect(history[0].thankYouNote).toHaveLength(140);
+      expect(history[0].trackingUrl).toHaveLength(200);
     });
   });
 });
