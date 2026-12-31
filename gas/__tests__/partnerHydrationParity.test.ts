@@ -14,7 +14,7 @@ const AddOn = require('../AddOn');
 
 const GAS_ADDON_PATH = path.resolve(__dirname, '../AddOn.js');
 
-describe('GAS Partner Credential Hydration Parity (all 9 entry points)', () => {
+describe('GAS Partner Credential Hydration Parity (all 8 entry points)', () => {
   beforeEach(() => {
     resetGasGlobals();
     AutoGifterCore.resetPartnerCredentials();
@@ -54,7 +54,7 @@ describe('GAS Partner Credential Hydration Parity (all 9 entry points)', () => {
     expect(goodyUrl).toContain('partner=gas_goody_parity_1');
   }
 
-  it('calls hydratePartnerCredentialsFromScriptProperties in all nine GAS entry points in gas/AddOn.js', () => {
+  it('calls hydratePartnerCredentialsFromScriptProperties in all eight GAS entry points in gas/AddOn.js', () => {
     const src = fs.readFileSync(GAS_ADDON_PATH, 'utf8');
     const entryPoints = [
       'onCalendarEventOpen',
@@ -62,7 +62,6 @@ describe('GAS Partner Credential Hydration Parity (all 9 entry points)', () => {
       'buildCelebrationCard',
       'resolveCalendarActionContext',
       'onQuickAddCelebration',
-      'onOverrideAsCelebration',
       'onTreatAsCelebration',
       'onSyncAllCelebrations',
       'autoSyncWeeklyTrigger',
@@ -73,14 +72,7 @@ describe('GAS Partner Credential Hydration Parity (all 9 entry points)', () => {
       expect(fnIdx).toBeGreaterThan(-1);
       const nextFnIdx = src.indexOf('\nfunction ', fnIdx + 1);
       const fnBody = nextFnIdx === -1 ? src.slice(fnIdx) : src.slice(fnIdx, nextFnIdx);
-      if (fnName === 'onOverrideAsCelebration') {
-        expect(
-          fnBody.includes('hydratePartnerCredentialsFromScriptProperties(') ||
-            fnBody.includes('return onTreatAsCelebration(')
-        ).toBe(true);
-      } else {
-        expect(fnBody).toContain('hydratePartnerCredentialsFromScriptProperties(');
-      }
+      expect(fnBody).toContain('hydratePartnerCredentialsFromScriptProperties(');
     }
   });
 
@@ -107,30 +99,6 @@ describe('GAS Partner Credential Hydration Parity (all 9 entry points)', () => {
     expect(created.description).toContain('partnerId=gas_gc_parity_1');
     expect(created.description).toContain('https://www.amazon.com/dp/B07PCMWTSG?');
     expect(created.description).toContain('tag=gasamz-20');
-  });
-
-  it('hydrates ScriptProperties in onOverrideAsCelebration before enriching the event', () => {
-    seedScriptProperties();
-    MockCalendarAdvancedService.addEvent('primary', {
-      id: 'evt-override-hydrate',
-      summary: 'Dinner with Sam',
-      description: '',
-      start: { date: '2026-11-12' },
-      end: { date: '2026-11-13' },
-    });
-
-    AddOn.onOverrideAsCelebration({
-      parameters: {
-        calendarId: 'primary',
-        eventId: 'evt-override-hydrate',
-        userLocale: 'en-US',
-      },
-    });
-
-    expectHydratedNonFloralPartners();
-    const updated = MockCalendarAdvancedService.Events.get('primary', 'evt-override-hydrate');
-    expect(updated.description).toContain('partnerId=gas_gc_parity_1');
-    expect(updated.description).toContain('tag=gasamz-20');
   });
 
   it('hydrates ScriptProperties in onTreatAsCelebration before enriching the event', () => {
