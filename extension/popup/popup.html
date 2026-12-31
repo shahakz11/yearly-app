@@ -107,10 +107,10 @@
               <label for="enableRemindersToggle" class="settings-toggle-label">Enable Reminders</label>
               <span class="settings-toggle-hint">Pause all calendar alerts without losing gift links</span>
             </div>
-            <label class="toggle-switch" aria-label="Enable Reminders">
+            <span class="toggle-switch">
               <input type="checkbox" id="enableRemindersToggle" checked />
               <span class="toggle-slider"></span>
-            </label>
+            </span>
           </div>
 
           <!-- Lead-day pills, Alert Time, and Channel controls -->
@@ -191,10 +191,10 @@
               <label for="showBadgeToggle" class="settings-toggle-label">Show Toolbar Badge</label>
               <span class="settings-toggle-hint">Red counter on the Chrome icon</span>
             </div>
-            <label class="toggle-switch" aria-label="Show Toolbar Badge">
+            <span class="toggle-switch">
               <input type="checkbox" id="showBadgeToggle" checked />
               <span class="toggle-slider"></span>
-            </label>
+            </span>
           </div>
 
           <div class="settings-toggle-row">
@@ -202,10 +202,10 @@
               <label for="autoEnrichToggle" class="settings-toggle-label">Auto-enrich events during sync</label>
               <span class="settings-toggle-hint">Off by default. Existing notes and alarms are never overwritten.</span>
             </div>
-            <label class="toggle-switch" aria-label="Auto-enrich events during sync">
+            <span class="toggle-switch">
               <input type="checkbox" id="autoEnrichToggle" />
               <span class="toggle-slider"></span>
-            </label>
+            </span>
           </div>
           <!-- Dismissed Events List -->
           <div id="dismissedEventsSection" class="settings-group dismissed-events-section">
@@ -457,8 +457,8 @@
           <div id="importTabPanel" class="creator-panel hidden" role="tabpanel" aria-labelledby="creatorTabImport">
             <p class="creator-intro">Upload a local CSV or ICS file to bulk-import birthdays and anniversaries. Files stay strictly on your device.</p>
 
-            <input type="file" id="importFileInput" class="sr-only" accept=".csv,.ics,text/csv,text/calendar" />
-            <div id="importDropZone" class="import-dropzone" role="button" tabindex="0" aria-label="Drop a CSV or ICS file here or press Enter to browse">
+            <input type="file" id="importFileInput" class="sr-only" accept=".csv,.ics,text/csv,text/calendar" tabindex="-1" aria-hidden="true" />
+            <div id="importDropZone" class="import-dropzone" role="button" tabindex="0">
               <span class="import-dropzone-icon" aria-hidden="true">📄</span>
               <span class="import-dropzone-title">Drop .csv or .ics file here</span>
               <span class="import-dropzone-sub">or click to browse from your computer</span>

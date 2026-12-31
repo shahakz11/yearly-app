@@ -52,6 +52,7 @@
     "gas:ship": "npm run gas:push && npm run gas:deploy:all"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.5",
     "@google/clasp": "^3.4.1",
     "@playwright/test": "^1.66.1",

@@ -30,6 +30,8 @@
   function (root) {
     'use strict';
 
+    var modalClaimLinkIdCounter = 0;
+
     function normalizeHttpsUrl(url) {
       if (!url) return '';
       return String(url)
@@ -3195,15 +3197,22 @@
       var claimLinkWrap = document.createElement('div');
       claimLinkWrap.className = 'autogifter-claim-link-wrap';
 
+      var claimLinkInputId = 'autogifter-claim-link-input-' + ++modalClaimLinkIdCounter;
       var claimLinkLabel = document.createElement('label');
       claimLinkLabel.className = 'autogifter-claim-link-label';
+      claimLinkLabel.htmlFor = claimLinkInputId;
+      claimLinkLabel.setAttribute('for', claimLinkInputId);
       claimLinkLabel.textContent = 'Paste claim link to share (optional)';
 
       var claimLinkInput = document.createElement('input');
       claimLinkInput.type = 'url';
+      claimLinkInput.id = claimLinkInputId;
       claimLinkInput.className = 'autogifter-claim-link-input';
       claimLinkInput.placeholder = 'https://...';
-      claimLinkInput.setAttribute('aria-label', 'Attach gift link for ' + recipientName);
+      claimLinkInput.setAttribute(
+        'aria-label',
+        'Paste claim link to share (optional) for ' + recipientName
+      );
       claimLinkInput.addEventListener('input', function () {
         pastedClaimUrl = claimLinkInput.value || '';
         var hasValidClaimNow = Boolean(
@@ -3541,7 +3550,7 @@
       var modalAddTagBtn = document.createElement('button');
       modalAddTagBtn.type = 'button';
       modalAddTagBtn.className = 'autogifter-add-tag-btn';
-      modalAddTagBtn.setAttribute('aria-label', 'Add interest tag for ' + recipientName);
+      modalAddTagBtn.setAttribute('aria-label', 'Add tag for ' + recipientName);
       modalAddTagBtn.textContent = '+ Add tag';
 
       var modalTagInput = document.createElement('input');
