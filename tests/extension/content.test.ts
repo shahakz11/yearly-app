@@ -4048,5 +4048,101 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         }
       }
     });
+
+    it('auto-populates recipient deliveryZip and floralPreferences, validates postal codes, forwards ZIP to cart URLs, and filters floral facets with clear-all reset', () => {
+      const localStore: Record<string, any> = {
+        autogifter_recipient_profiles: {
+          elena: {
+            tone: 'warm',
+            relationship: 'friend',
+            notes: 'Loves roses',
+            tags: ['Flowers'],
+            deliveryZip: '10001',
+            floralPreferences: {
+              floralCategory: 'bouquet',
+              colors: [],
+              stemTypes: ['roses'],
+              vaseIncluded: true,
+              petSafe: false,
+            },
+            updatedAt: 1000,
+          },
+        },
+      };
+      (global as any).chrome.storage = {
+        local: {
+          get: jest.fn((keys: any, cb: any) => {
+            const out: Record<string, any> = {};
+            const arr = Array.isArray(keys) ? keys : [keys];
+            arr.forEach((k) => {
+              if (localStore[k] !== undefined) out[k] = localStore[k];
+            });
+            if (cb) cb(out);
+          }),
+          set: jest.fn((items: any, cb: any) => {
+            Object.assign(localStore, items);
+            if (cb) cb();
+          }),
+        },
+        sync: {
+          get: jest.fn((_keys: any, cb: any) => {
+            if (cb) cb({ recipientRegion: 'US' });
+          }),
+          set: jest.fn((_items: any, cb: any) => {
+            if (cb) cb();
+          }),
+        },
+        onChanged: {
+          addListener: jest.fn(),
+        },
+      };
+
+      jest.resetModules();
+      const freshContent = require('../../extension/content/content.js');
+      freshContent.openGiftModal({
+        eventId: 'evt-modal-facets',
+        calendarId: 'primary',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        rawTitle: "Elena's Birthday",
+        eventDate: '2026-10-15',
+      });
+      const host = env.document.getElementById('autogifter-modal-host') as any;
+      expect(host).toBeTruthy();
+      const modal = host.shadowRoot;
+      expect(modal).toBeTruthy();
+
+      const zipInput = modal.querySelector('.autogifter-zip-input') as any;
+      expect(zipInput).toBeTruthy();
+      expect(zipInput.value).toBe('10001');
+
+      const orderLink = modal.querySelector('.autogifter-btn-order') as any;
+      expect(orderLink).toBeTruthy();
+      expect(orderLink.href).toContain('zip=10001');
+
+      // Unsupported postal code shows warning + digital fallback without blocking manual browsing
+      zipInput.value = 'SW1A 1AA';
+      zipInput.dispatchEvent(new MockEvent('input'));
+      const zipStatus = modal.querySelector('.autogifter-zip-status')!;
+      expect(zipStatus.textContent).toContain('US & Canada');
+      const fallbackBtn = modal.querySelector('.autogifter-zip-fallback-btn') as any;
+      expect(fallbackBtn).toBeTruthy();
+      expect(fallbackBtn.classList.contains('autogifter-panel-hidden')).toBe(false);
+      expect(modal.querySelectorAll('.autogifter-bouquet-card').length).toBeGreaterThan(0);
+
+      // Selecting an impossible floral facet combo renders clear-all reset button
+      const facetsToggle = modal.querySelector('.autogifter-floral-facets-toggle') as any;
+      expect(facetsToggle).toBeTruthy();
+      facetsToggle.dispatchEvent(new MockEvent('click'));
+      const balloonPill = Array.from(modal.querySelectorAll('.autogifter-facet-pill')).find(
+        (p: any) => p.dataset && p.dataset.facetValue === 'balloon'
+      ) as any;
+      expect(balloonPill).toBeTruthy();
+      balloonPill.dispatchEvent(new MockEvent('click'));
+      const clearBtn = modal.querySelector('.autogifter-empty-reset-btn') as any;
+      expect(clearBtn).toBeTruthy();
+      clearBtn.dispatchEvent(new MockEvent('click'));
+      expect(modal.querySelectorAll('.autogifter-bouquet-card').length).toBeGreaterThan(0);
+    });
   });
 });

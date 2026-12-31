@@ -1214,6 +1214,98 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     ).toBeUndefined();
   });
 
+  it('persists deliveryZip and floralPreferences in GAS, forwards validated ZIP to FloristOne URLs, warns on unsupported ZIP with digital fallback, and filters floral facets', () => {
+    const evtId = 'evt_gas_floral_zip_1';
+    const calEvent = {
+      id: evtId,
+      summary: "Hannah's Birthday 🎂",
+      start: { date: '2026-10-15' },
+      end: { date: '2026-10-16' },
+    };
+    (global as any).Calendar.Events.insert(calEvent, 'primary');
+
+    // 1. Save recipient profile with US ZIP + floral preferences
+    const saveRes = AddOn.onSaveRecipientProfile({
+      parameters: {
+        calendarId: 'primary',
+        eventId: evtId,
+        recipientName: 'Hannah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        userLocale: 'en-US',
+      },
+      commonEventObject: {
+        formInputs: {
+          greetingTone: { stringInputs: { value: ['warm'] } },
+          relationship: { stringInputs: { value: ['friend'] } },
+          giftNotes: { stringInputs: { value: ['Loves roses'] } },
+          deliveryZip: { stringInputs: { value: ['10001'] } },
+          floralCategory: { stringInputs: { value: ['bouquet'] } },
+          floralStemType: { stringInputs: { value: ['roses'] } },
+          floralAttributes: { stringInputs: { value: ['vaseIncluded'] } },
+        },
+      },
+    });
+    expect(saveRes.type).toBe('ActionResponse');
+    const savedCard = saveRes.navigation.updateCard;
+    const floristSection = savedCard.sections.find(
+      (s: any) => s.header && s.header.includes('FloristOne')
+    );
+    expect(floristSection).toBeDefined();
+    const firstOrderBtn = floristSection.widgets.find((w: any) => w.type === 'ButtonSet')
+      .buttons[0];
+    expect(firstOrderBtn.openLink.url).toContain('zip=10001');
+
+    // 2. Apply unsupported UK postal code -> shows warning + digital gift card fallback
+    const ukRes = AddOn.onApplyFloralFilters({
+      parameters: {
+        calendarId: 'primary',
+        eventId: evtId,
+        recipientName: 'Hannah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        userLocale: 'en-US',
+      },
+      commonEventObject: {
+        formInputs: {
+          deliveryZip: { stringInputs: { value: ['SW1A 1AA'] } },
+          floralCategory: { stringInputs: { value: [''] } },
+        },
+      },
+    });
+    const ukCard = ukRes.navigation.updateCard;
+    const filterSection = ukCard.sections.find(
+      (s: any) => s.header && s.header.includes('Delivery ZIP & Floral Filters')
+    );
+    expect(filterSection).toBeDefined();
+    const warningWidget = filterSection.widgets.find(
+      (w: any) =>
+        w.type === 'DecoratedText' &&
+        String(w.topLabel || '').includes('Unsupported Delivery Postal Code')
+    );
+    expect(warningWidget).toBeDefined();
+    const ukFloristSection = ukCard.sections.find(
+      (s: any) => s.header && s.header.includes('FloristOne')
+    );
+    expect(ukFloristSection).toBeDefined();
+    const ukOrderBtn = ukFloristSection.widgets.find((w: any) => w.type === 'ButtonSet').buttons[0];
+    expect(ukOrderBtn.openLink.url).not.toContain('zip=');
+
+    // 3. Clear floral filters resets active facets
+    const clearRes = AddOn.onClearFloralFilters({
+      parameters: {
+        calendarId: 'primary',
+        eventId: evtId,
+        recipientName: 'Hannah',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        userLocale: 'en-US',
+      },
+    });
+    expect(clearRes.type).toBe('ActionResponse');
+    expect(clearRes.notification.text).toContain('Cleared all floral & budget filters');
+  });
+
   it('bulk-loads UserProperties and ScriptProperties once per render in onCalendarEventOpen and onSelectGreetingTone (0 getProperty calls, <= 2 read RPCs)', () => {
     MockCalendarAdvancedService.addEvent('primary', {
       id: 'evt_bulk_props_sarah',
@@ -2295,6 +2387,430 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(optimizedMatchedIds).toEqual(baselineMatchedIds);
       expect(baselineFormatterConstructions).toBeGreaterThan(1900);
       expect(optimizedMs).toBeLessThan(baselineMs);
+    });
+  });
+
+  describe('Batched Snapshot Writes & Masked Recurring Master Fetches', () => {
+    const seedRecurringCelebrations = (count: number, startDayOffset = 5) => {
+      const baseNow = Date.now();
+      const created: Array<{ instanceId: string; masterId: string }> = [];
+      for (let i = 0; i < count; i++) {
+        const eventDate = new Date(baseNow + (startDayOffset + i) * 24 * 60 * 60 * 1000);
+        const ymd = eventDate.toISOString().split('T')[0];
+        const nextYmd = new Date(eventDate.getTime() + 24 * 60 * 60 * 1000)
+          .toISOString()
+          .split('T')[0];
+        const masterId = `rec_master_${i}`;
+        const instanceId = `rec_master_${i}_${ymd.replace(/-/g, '')}`;
+
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: masterId,
+          summary: `Friend${i}'s Birthday`,
+          description: `Master notes for Friend${i}`,
+          start: { date: '2020-01-01' },
+          end: { date: '2020-01-02' },
+          reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 1440 }] },
+        });
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: instanceId,
+          recurringEventId: masterId,
+          summary: `Friend${i}'s Birthday`,
+          description: `Instance notes for Friend${i}`,
+          start: { date: ymd },
+          end: { date: nextYmd },
+          reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 60 }] },
+        });
+        created.push({ instanceId, masterId });
+      }
+      return created;
+    };
+
+    it('onSyncAllCelebrations enriches 10 recurring celebrations with 0 snapshot getProperty RPCs, 1 setProperties flush, and masked Calendar.Events.get', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty('autogifter_auto_enrich_on_sync', 'true');
+      userProps.setProperty('autogifter_reminders', '[7,3]');
+
+      const seeded = seedRecurringCelebrations(10);
+
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const setPropSpy = jest.spyOn(userProps, 'setProperty');
+      const setPropsSpy = jest.spyOn(userProps, 'setProperties');
+      const eventsGetSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+
+      try {
+        const resp = AddOn.onSyncAllCelebrations({
+          parameters: { enrichEvents: 'true' },
+        });
+        expect(resp.type).toBe('ActionResponse');
+
+        const snapshotGetCalls = getPropSpy.mock.calls.filter(
+          (c) =>
+            String(c[0]).startsWith('autogifter_snap_') ||
+            String(c[0]) === 'autogifter_snapshot_index'
+        );
+        expect(snapshotGetCalls).toHaveLength(0);
+
+        const snapshotSetPropCalls = setPropSpy.mock.calls.filter(
+          (c) =>
+            String(c[0]).startsWith('autogifter_snap_') ||
+            String(c[0]) === 'autogifter_snapshot_index'
+        );
+        expect(snapshotSetPropCalls).toHaveLength(0);
+
+        expect(setPropsSpy).toHaveBeenCalledTimes(1);
+        const [flushedMap, deleteAllOthers] = setPropsSpy.mock.calls[0];
+        expect(deleteAllOthers).toBe(false);
+        expect(Object.keys(flushedMap)).toContain('autogifter_snapshot_index');
+        expect(
+          Object.keys(flushedMap).filter((k) => k.startsWith('autogifter_snap_'))
+        ).toHaveLength(10);
+
+        const masterGetCalls = eventsGetSpy.mock.calls.filter((c) =>
+          String(c[1]).startsWith('rec_master_')
+        );
+        expect(masterGetCalls).toHaveLength(10);
+        for (const call of masterGetCalls) {
+          expect(call[2]).toEqual({ fields: 'description,reminders' });
+        }
+
+        // Verify snapshots remain readable in exact schema for undo flows
+        for (let i = 0; i < seeded.length; i++) {
+          const snap = AddOn.getEnrichmentSnapshot('primary', seeded[i].instanceId);
+          expect(snap).not.toBeNull();
+          expect(snap.originalDescription).toBe(`Instance notes for Friend${i}`);
+          expect(snap.recurringEventId).toBe(seeded[i].masterId);
+          expect(snap.masterOriginalDescription).toBe(`Master notes for Friend${i}`);
+          expect(snap.masterOriginalReminders).toEqual({
+            useDefault: false,
+            overrides: [{ method: 'popup', minutes: 1440 }],
+          });
+        }
+      } finally {
+        getPropSpy.mockRestore();
+        setPropSpy.mockRestore();
+        setPropsSpy.mockRestore();
+        eventsGetSpy.mockRestore();
+      }
+    });
+
+    it('preserves LRU eviction at MAX_ENRICHMENT_SNAPSHOTS (50) during batched onSyncAllCelebrations', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty('autogifter_auto_enrich_on_sync', 'true');
+      userProps.setProperty('autogifter_reminders', '[7,3]');
+
+      // Pre-seed 45 existing snapshots
+      const preSeededIndex: string[] = [];
+      for (let i = 0; i < 45; i++) {
+        const key = `primary::evt_old_${i}`;
+        preSeededIndex.push(key);
+        userProps.setProperty(
+          'autogifter_snap_' + key,
+          JSON.stringify({
+            key,
+            calendarId: 'primary',
+            eventId: `evt_old_${i}`,
+            originalDescription: `Old desc ${i}`,
+            originalReminders: null,
+            recurringEventId: null,
+            masterOriginalDescription: null,
+            masterOriginalReminders: null,
+            companionEventId: null,
+            companionCalendarId: null,
+            isReadOnlySource: false,
+            updatedAt: 1000 + i,
+          })
+        );
+      }
+      userProps.setProperty('autogifter_snapshot_index', JSON.stringify(preSeededIndex));
+
+      const seeded = seedRecurringCelebrations(10);
+
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const setPropsSpy = jest.spyOn(userProps, 'setProperties');
+      const deletePropSpy = jest.spyOn(userProps, 'deleteProperty');
+
+      try {
+        AddOn.onSyncAllCelebrations({ parameters: { enrichEvents: 'true' } });
+
+        const snapshotGetCalls = getPropSpy.mock.calls.filter(
+          (c) =>
+            String(c[0]).startsWith('autogifter_snap_') ||
+            String(c[0]) === 'autogifter_snapshot_index'
+        );
+        expect(snapshotGetCalls).toHaveLength(0);
+        expect(setPropsSpy).toHaveBeenCalledTimes(1);
+
+        const evictedDeletes = deletePropSpy.mock.calls.filter((c) =>
+          String(c[0]).startsWith('autogifter_snap_')
+        );
+        expect(evictedDeletes).toHaveLength(5);
+
+        const finalIndex = JSON.parse(userProps.getProperty('autogifter_snapshot_index') || '[]');
+        expect(finalIndex).toHaveLength(AddOn.MAX_ENRICHMENT_SNAPSHOTS);
+
+        // Oldest 5 evicted, remaining 40 old + 10 new retained
+        for (let i = 0; i < 5; i++) {
+          expect(AddOn.getEnrichmentSnapshot('primary', `evt_old_${i}`)).toBeNull();
+        }
+        for (let i = 5; i < 45; i++) {
+          expect(AddOn.getEnrichmentSnapshot('primary', `evt_old_${i}`)).not.toBeNull();
+        }
+        for (let i = 0; i < seeded.length; i++) {
+          expect(AddOn.getEnrichmentSnapshot('primary', seeded[i].instanceId)).not.toBeNull();
+        }
+      } finally {
+        getPropSpy.mockRestore();
+        setPropsSpy.mockRestore();
+        deletePropSpy.mockRestore();
+      }
+    });
+
+    it('discards staged snapshot when Calendar.Events.patch fails on one event in onSyncAllCelebrations', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty('autogifter_auto_enrich_on_sync', 'true');
+      userProps.setProperty('autogifter_reminders', '[7,3]');
+
+      const seeded = seedRecurringCelebrations(10);
+      const failingInstanceId = seeded[4].instanceId;
+
+      const origPatch = MockCalendarAdvancedService.Events.patch.bind(
+        MockCalendarAdvancedService.Events
+      );
+      const patchSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'patch')
+        .mockImplementation((resource: any, calId: string, eventId: string) => {
+          if (eventId === failingInstanceId) {
+            throw new Error('Simulated Calendar API 503 on patch');
+          }
+          return origPatch(resource, calId, eventId);
+        });
+      const setPropsSpy = jest.spyOn(userProps, 'setProperties');
+
+      try {
+        AddOn.onSyncAllCelebrations({ parameters: { enrichEvents: 'true' } });
+
+        expect(setPropsSpy).toHaveBeenCalledTimes(1);
+        expect(AddOn.getEnrichmentSnapshot('primary', failingInstanceId)).toBeNull();
+
+        const index = JSON.parse(userProps.getProperty('autogifter_snapshot_index') || '[]');
+        expect(index).toHaveLength(9);
+        for (let i = 0; i < seeded.length; i++) {
+          if (i === 4) continue;
+          expect(AddOn.getEnrichmentSnapshot('primary', seeded[i].instanceId)).not.toBeNull();
+        }
+      } finally {
+        patchSpy.mockRestore();
+        setPropsSpy.mockRestore();
+      }
+    });
+
+    it('autoSyncWeeklyTrigger batches snapshot writes into 1 setProperties RPC with 0 snapshot getProperty calls and masked master fetches', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty('autogifter_auto_enrich_on_sync', 'true');
+      userProps.setProperty('autogifter_reminders', '[7,3]');
+      userProps.setProperty('autogifter_sync_window_days', '365');
+
+      const seeded = seedRecurringCelebrations(10);
+
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const setPropsSpy = jest.spyOn(userProps, 'setProperties');
+      const eventsGetSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary.newlyEnriched).toBe(10);
+
+        const snapshotGetCalls = getPropSpy.mock.calls.filter(
+          (c) =>
+            String(c[0]).startsWith('autogifter_snap_') ||
+            String(c[0]) === 'autogifter_snapshot_index'
+        );
+        expect(snapshotGetCalls).toHaveLength(0);
+        expect(setPropsSpy).toHaveBeenCalledTimes(1);
+
+        const masterGetCalls = eventsGetSpy.mock.calls.filter((c) =>
+          String(c[1]).startsWith('rec_master_')
+        );
+        expect(masterGetCalls).toHaveLength(10);
+        for (const call of masterGetCalls) {
+          expect(call[2]).toEqual({ fields: 'description,reminders' });
+        }
+
+        for (let i = 0; i < seeded.length; i++) {
+          expect(AddOn.getEnrichmentSnapshot('primary', seeded[i].instanceId)).not.toBeNull();
+        }
+      } finally {
+        getPropSpy.mockRestore();
+        setPropsSpy.mockRestore();
+        eventsGetSpy.mockRestore();
+      }
+    });
+
+    it('single-event onEnrichCalendarEvent uses at most 3 UserProperties RPCs with no duplicate snapshot read', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty('autogifter_reminders', '[7,3]');
+      const seeded = seedRecurringCelebrations(1);
+
+      const getPropsSpy = jest.spyOn(userProps, 'getProperties');
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const setPropSpy = jest.spyOn(userProps, 'setProperty');
+      const eventsGetSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+
+      try {
+        const resp = AddOn.onEnrichCalendarEvent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: seeded[0].instanceId,
+            recipientName: 'Friend0',
+            celebrationType: 'birthday',
+          },
+        });
+        expect(resp.type).toBe('ActionResponse');
+
+        const snapshotGetCalls = getPropSpy.mock.calls.filter(
+          (c) =>
+            String(c[0]).startsWith('autogifter_snap_') ||
+            String(c[0]) === 'autogifter_snapshot_index'
+        );
+        expect(snapshotGetCalls).toHaveLength(0);
+
+        const snapshotSetCalls = setPropSpy.mock.calls.filter(
+          (c) =>
+            String(c[0]).startsWith('autogifter_snap_') ||
+            String(c[0]) === 'autogifter_snapshot_index'
+        );
+        // 1 bulk getProperties + 2 snapshot setProperty writes = at most 3 property RPCs
+        expect(snapshotSetCalls.length).toBeLessThanOrEqual(2);
+        expect(getPropsSpy.mock.calls.length + snapshotSetCalls.length).toBeLessThanOrEqual(3);
+
+        const masterGetCall = eventsGetSpy.mock.calls.find((c) => c[1] === seeded[0].masterId);
+        expect(masterGetCall).toBeDefined();
+        expect(masterGetCall![2]).toEqual({ fields: 'description,reminders' });
+        expect(AddOn.getEnrichmentSnapshot('primary', seeded[0].instanceId)).not.toBeNull();
+      } finally {
+        getPropsSpy.mockRestore();
+        getPropSpy.mockRestore();
+        setPropSpy.mockRestore();
+        eventsGetSpy.mockRestore();
+      }
+    });
+
+    it('benchmark: 10 enriched celebrations with 30ms/RPC simulated latency drops snapshot RPCs from 50+ to 1 bulk write', () => {
+      const SIMULATED_RPC_DELAY_MS = 30;
+      const busyWait = (ms: number) => {
+        const end = process.hrtime.bigint() + BigInt(ms) * BigInt(1_000_000);
+        while (process.hrtime.bigint() < end) {
+          // intentional synchronous spin to emulate GAS PropertiesService RPC latency
+        }
+      };
+
+      const userProps = MockPropertiesService.getUserProperties();
+      const origGetProp = userProps.getProperty.bind(userProps);
+      const origSetProp = userProps.setProperty.bind(userProps);
+
+      // 1. Baseline: unbatched per-event snapshot read + saveEnrichmentSnapshot (legacy waterfall)
+      let baselineSnapshotRpcs = 0;
+      const baselineGetSpy = jest
+        .spyOn(userProps, 'getProperty')
+        .mockImplementation((key: string) => {
+          if (key.startsWith('autogifter_snap_') || key === 'autogifter_snapshot_index') {
+            baselineSnapshotRpcs++;
+            busyWait(SIMULATED_RPC_DELAY_MS);
+          }
+          return origGetProp(key);
+        });
+      const baselineSetSpy = jest
+        .spyOn(userProps, 'setProperty')
+        .mockImplementation((key: string, value: string) => {
+          if (key.startsWith('autogifter_snap_') || key === 'autogifter_snapshot_index') {
+            baselineSnapshotRpcs++;
+            busyWait(SIMULATED_RPC_DELAY_MS);
+          }
+          return origSetProp(key, value);
+        });
+
+      let baselineMs = 0;
+      try {
+        const baselineStart = process.hrtime.bigint();
+        for (let i = 0; i < 10; i++) {
+          // Legacy enrichCalendarEvent called getEnrichmentSnapshot then saveEnrichmentSnapshot
+          // (which duplicated getEnrichmentSnapshot, read index, scanned prior sizes, and wrote 2 props)
+          AddOn.getEnrichmentSnapshot('primary', `bench_legacy_${i}`);
+          AddOn.saveEnrichmentSnapshot('primary', `bench_legacy_${i}`, {
+            originalDescription: `Original notes ${i}`,
+          });
+        }
+        baselineMs = Number(process.hrtime.bigint() - baselineStart) / 1e6;
+      } finally {
+        baselineGetSpy.mockRestore();
+        baselineSetSpy.mockRestore();
+      }
+
+      // 2. Post-fix: batched onSyncAllCelebrations with SnapshotBatchContext
+      resetGasGlobals();
+      (global as any).AutoGifterCore = AutoGifterCore;
+      const postUserProps = MockPropertiesService.getUserProperties();
+      postUserProps.setProperty('autogifter_auto_enrich_on_sync', 'true');
+      postUserProps.setProperty('autogifter_reminders', '[7,3]');
+      seedRecurringCelebrations(10);
+
+      let postFixSnapshotGetRpcs = 0;
+      let postFixSnapshotSetPropRpcs = 0;
+      let postFixBulkWriteRpcs = 0;
+      const postOrigGetProp = postUserProps.getProperty.bind(postUserProps);
+      const postOrigSetProp = postUserProps.setProperty.bind(postUserProps);
+      const postOrigSetProps = postUserProps.setProperties.bind(postUserProps);
+
+      const postGetSpy = jest
+        .spyOn(postUserProps, 'getProperty')
+        .mockImplementation((key: string) => {
+          if (key.startsWith('autogifter_snap_') || key === 'autogifter_snapshot_index') {
+            postFixSnapshotGetRpcs++;
+            busyWait(SIMULATED_RPC_DELAY_MS);
+          }
+          return postOrigGetProp(key);
+        });
+      const postSetSpy = jest
+        .spyOn(postUserProps, 'setProperty')
+        .mockImplementation((key: string, value: string) => {
+          if (key.startsWith('autogifter_snap_') || key === 'autogifter_snapshot_index') {
+            postFixSnapshotSetPropRpcs++;
+            busyWait(SIMULATED_RPC_DELAY_MS);
+          }
+          return postOrigSetProp(key, value);
+        });
+      const postSetPropsSpy = jest
+        .spyOn(postUserProps, 'setProperties')
+        .mockImplementation((props: Record<string, string>, deleteAllOthers?: boolean) => {
+          postFixBulkWriteRpcs++;
+          busyWait(SIMULATED_RPC_DELAY_MS);
+          return postOrigSetProps(props, deleteAllOthers);
+        });
+
+      let postFixMs = 0;
+      try {
+        const postStart = process.hrtime.bigint();
+        AddOn.onSyncAllCelebrations({ parameters: { enrichEvents: 'true' } });
+        postFixMs = Number(process.hrtime.bigint() - postStart) / 1e6;
+      } finally {
+        postGetSpy.mockRestore();
+        postSetSpy.mockRestore();
+        postSetPropsSpy.mockRestore();
+      }
+
+      const postFixTotalSnapshotRpcs =
+        postFixSnapshotGetRpcs + postFixSnapshotSetPropRpcs + postFixBulkWriteRpcs;
+      console.info(
+        `[Snapshot Batch Benchmark 10 events @ ${SIMULATED_RPC_DELAY_MS}ms/RPC] ` +
+          `baseline=${baselineSnapshotRpcs} RPCs (${baselineMs.toFixed(1)}ms) -> ` +
+          `postFix=${postFixTotalSnapshotRpcs} RPC (${postFixMs.toFixed(1)}ms)`
+      );
+
+      expect(baselineSnapshotRpcs).toBeGreaterThanOrEqual(50);
+      expect(postFixSnapshotGetRpcs).toBe(0);
+      expect(postFixSnapshotSetPropRpcs).toBe(0);
+      expect(postFixBulkWriteRpcs).toBe(1);
+      expect(postFixMs).toBeLessThan(baselineMs / 5);
     });
   });
 });
