@@ -20,7 +20,16 @@ var EVENTS_LIST_MAX_RESULTS = 2500;
 var EVENTS_LIST_FIELDS =
   'nextPageToken,items(id,summary,description,start,end,reminders,recurringEventId)';
 var CALENDAR_LIST_MAX_RESULTS = 250;
-var CALENDAR_LIST_FIELDS = 'nextPageToken,items(id,summary,primary,accessRole,timeZone)';
+var CALENDAR_LIST_FIELDS =
+  'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,timeZone,hidden,deleted,selected)';
+var SELECTED_CALENDAR_IDS_PROP_KEY = 'autogifter_selected_calendar_ids';
+var CACHED_CALENDAR_LIST_CACHE_KEY = 'autogifter_calendar_list_v1';
+var CACHED_CALENDAR_LIST_PROP_KEY = 'autogifter_cached_calendars';
+var CALENDAR_LIST_CACHE_TTL_SECONDS = 3600;
+var MAX_CACHED_CALENDARS_PROP_BYTES = 6000;
+var BULK_IMPORT_MAX_ROWS = 50;
+var BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX = 'autogifter_bulk_import_preview_';
+var BULK_IMPORT_PREVIEW_TTL_SECONDS = 1800;
 var MAX_CALENDAR_LIST_PAGES = 20;
 var MAX_EVENTS_PAGES_PER_CALENDAR = 20;
 var CALENDAR_API_MAX_RETRIES = 3;
@@ -591,6 +600,340 @@ function getV3EventEndDate(event, fallbackStart) {
 }
 
 /**
+ * Normalizes CalendarList entries into accessible non-hidden, non-deleted calendars
+ * with owner, writer, or reader access roles.
+ *
+ * @param {Array<Object>} entries Raw CalendarListEntry items
+ * @return {Array<Object>}
+ */
+function normalizeAccessibleCalendars(entries) {
+  var result = [];
+  if (!Array.isArray(entries)) {
+    return result;
+  }
+  var seen = {};
+  for (var i = 0; i < entries.length; i++) {
+    var item = entries[i];
+    if (!item || !item.id) continue;
+    if (item.hidden === true || item.deleted === true) continue;
+    var role = String(item.accessRole || 'owner').toLowerCase();
+    if (role !== 'owner' && role !== 'writer' && role !== 'reader') continue;
+
+    var calId = String(item.id).trim();
+    if (!calId) continue;
+    var normId = calId.toLowerCase();
+    if (seen[normId]) continue;
+    seen[normId] = true;
+
+    var isPrimary = item.primary === true || calId === 'primary';
+    var summary =
+      String(item.summaryOverride || item.summary || '').trim() ||
+      (isPrimary ? 'Primary Calendar' : calId);
+    result.push({
+      id: calId,
+      summary: summary,
+      primary: isPrimary,
+      accessRole: role,
+      isReadOnly: role !== 'owner' && role !== 'writer',
+      selected: item.selected !== false,
+      timeZone: item.timeZone ? String(item.timeZone) : '',
+    });
+  }
+
+  var roleOrder = { owner: 1, writer: 2, reader: 3 };
+  result.sort(function (a, b) {
+    if (a.primary && !b.primary) return -1;
+    if (!a.primary && b.primary) return 1;
+    var ra = roleOrder[a.accessRole] || 9;
+    var rb = roleOrder[b.accessRole] || 9;
+    if (ra !== rb) return ra - rb;
+    return String(a.summary || '').localeCompare(String(b.summary || ''));
+  });
+  return result;
+}
+
+/**
+ * Returns true when a calendar matches the default scan rules (primary, owned,
+ * holiday/observance, or contacts/birthday calendars).
+ *
+ * @param {Object} cal
+ * @return {boolean}
+ */
+function isDefaultScannedCalendar(cal) {
+  if (!cal || !cal.id) return false;
+  if (cal.hidden === true || cal.deleted === true) return false;
+  if (cal.primary === true || cal.id === 'primary') return true;
+  var role = String(cal.accessRole || '').toLowerCase();
+  if (role === 'owner') return true;
+
+  var aId = String(cal.id).toLowerCase();
+  var cName = String(cal.summaryOverride || cal.summary || '').toLowerCase();
+  var isHolidayOrObservance =
+    aId.indexOf('holiday') !== -1 ||
+    aId.indexOf('group.v.calendar.google.com') !== -1 ||
+    cName.indexOf('holiday') !== -1 ||
+    cName.indexOf('observance') !== -1 ||
+    cName.indexOf('festivo') !== -1 ||
+    cName.indexOf('feriado') !== -1 ||
+    cName.indexOf('dia') !== -1;
+  var isContacts =
+    aId.indexOf('contacts') !== -1 ||
+    cName.indexOf('birthday') !== -1 ||
+    cName.indexOf('cumpleaño') !== -1;
+
+  return isHolidayOrObservance || isContacts;
+}
+
+/**
+ * Formats a calendar label with role context for CardService checkboxes and dropdowns.
+ *
+ * @param {Object} cal Normalized calendar object
+ * @param {{ forDropdown?: boolean }} [options]
+ * @return {string}
+ */
+function formatCalendarPickerLabel(cal, options) {
+  var opts = options && typeof options === 'object' ? options : {};
+  var name = String((cal && (cal.summaryOverride || cal.summary || cal.id)) || 'Calendar').trim();
+  var role = String((cal && cal.accessRole) || 'owner').toLowerCase();
+  var aId = String((cal && cal.id) || '').toLowerCase();
+  var isContactsOrHoliday =
+    aId.indexOf('contacts') !== -1 ||
+    aId.indexOf('holiday') !== -1 ||
+    aId.indexOf('group.v.calendar.google.com') !== -1;
+
+  var roleLabel;
+  if (role === 'owner') {
+    roleLabel = 'Owner';
+  } else if (role === 'writer') {
+    roleLabel = opts.forDropdown ? 'Writer' : 'Shared · Writer';
+  } else if (isContactsOrHoliday) {
+    roleLabel = 'Read-only';
+  } else {
+    roleLabel = 'Shared · Reader';
+  }
+  return name + ' (' + roleLabel + ')';
+}
+
+/**
+ * Parses saved selected calendar IDs from a preloaded UserProperties map.
+ * Returns null if no preference has been saved yet.
+ *
+ * @param {Object|null} propsMap
+ * @return {Array<string>|null}
+ */
+function parseSavedSelectedCalendarIdsFromMap(propsMap) {
+  if (!propsMap || typeof propsMap !== 'object') {
+    return null;
+  }
+  var raw = propsMap[SELECTED_CALENDAR_IDS_PROP_KEY];
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return null;
+  }
+  try {
+    var parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return null;
+    }
+    var seen = {};
+    var cleaned = [];
+    for (var i = 0; i < parsed.length; i++) {
+      var id = String(parsed[i] || '').trim();
+      if (!id) continue;
+      var key = id.toLowerCase();
+      if (!seen[key]) {
+        seen[key] = true;
+        cleaned.push(id);
+      }
+    }
+    return cleaned;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Reads saved selected calendar IDs from UserProperties (or preloaded map).
+ * Returns null when the user has not saved custom calendar selections yet.
+ *
+ * @param {Object|null} [propsMap]
+ * @return {Array<string>|null}
+ */
+function getSavedSelectedCalendarIds(propsMap) {
+  if (propsMap && typeof propsMap === 'object') {
+    return parseSavedSelectedCalendarIdsFromMap(propsMap);
+  }
+  try {
+    if (
+      typeof PropertiesService !== 'undefined' &&
+      PropertiesService &&
+      typeof PropertiesService.getUserProperties === 'function'
+    ) {
+      var raw = PropertiesService.getUserProperties().getProperty(SELECTED_CALENDAR_IDS_PROP_KEY);
+      if (typeof raw !== 'string' || !raw.trim()) {
+        return null;
+      }
+      var tempMap = {};
+      tempMap[SELECTED_CALENDAR_IDS_PROP_KEY] = raw;
+      return parseSavedSelectedCalendarIdsFromMap(tempMap);
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Persists selected calendar IDs in UserProperties. Requires at least one calendar ID.
+ *
+ * @param {Array<string>} calendarIds
+ * @return {{ ok: boolean, calendarIds?: Array<string>, error?: string }}
+ */
+function saveSelectedCalendarIds(calendarIds) {
+  var list = Array.isArray(calendarIds) ? calendarIds : [];
+  var seen = {};
+  var cleaned = [];
+  for (var i = 0; i < list.length; i++) {
+    var id = String(list[i] || '').trim();
+    if (!id) continue;
+    var key = id.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      cleaned.push(id);
+    }
+  }
+  if (cleaned.length === 0) {
+    return {
+      ok: false,
+      error: 'Please select at least one calendar to scan before saving.',
+    };
+  }
+  try {
+    if (
+      typeof PropertiesService !== 'undefined' &&
+      PropertiesService &&
+      typeof PropertiesService.getUserProperties === 'function'
+    ) {
+      PropertiesService.getUserProperties().setProperty(
+        SELECTED_CALENDAR_IDS_PROP_KEY,
+        JSON.stringify(cleaned)
+      );
+    }
+  } catch (err) {
+    logAddOnWarn(
+      'AddOn:saveSelectedCalendarIds',
+      '[Auto-Gifter] Note saving selected calendars: ' + err,
+      {},
+      err
+    );
+  }
+  return { ok: true, calendarIds: cleaned };
+}
+
+/**
+ * Reads cached accessible calendars from UserCache or preloaded UserProperties map.
+ * Never performs a network RPC.
+ *
+ * @param {Object|null} [propsMap]
+ * @return {Array<Object>|null}
+ */
+function readCachedAccessibleCalendars(propsMap) {
+  try {
+    if (
+      typeof CacheService !== 'undefined' &&
+      CacheService &&
+      typeof CacheService.getUserCache === 'function'
+    ) {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.get === 'function') {
+        var rawCache = userCache.get(CACHED_CALENDAR_LIST_CACHE_KEY);
+        if (typeof rawCache === 'string' && rawCache.trim()) {
+          var parsedCache = JSON.parse(rawCache);
+          if (Array.isArray(parsedCache) && parsedCache.length > 0) {
+            return normalizeAccessibleCalendars(parsedCache);
+          }
+        }
+      }
+    }
+  } catch (_) {}
+
+  try {
+    var rawProp =
+      propsMap && typeof propsMap === 'object'
+        ? propsMap[CACHED_CALENDAR_LIST_PROP_KEY]
+        : typeof PropertiesService !== 'undefined' &&
+            PropertiesService &&
+            typeof PropertiesService.getUserProperties === 'function'
+          ? PropertiesService.getUserProperties().getProperty(CACHED_CALENDAR_LIST_PROP_KEY)
+          : null;
+    if (typeof rawProp === 'string' && rawProp.trim()) {
+      var parsedProp = JSON.parse(rawProp);
+      if (Array.isArray(parsedProp) && parsedProp.length > 0) {
+        return normalizeAccessibleCalendars(parsedProp);
+      }
+    }
+  } catch (_) {}
+
+  return null;
+}
+
+/**
+ * Writes normalized accessible calendars to UserCache (1-hour TTL) and optionally
+ * to UserProperties as a bounded compact cache for fast cold homepage loads.
+ *
+ * @param {Array<Object>} calendars
+ * @param {boolean} [persistToUserProps=false]
+ */
+function writeCachedAccessibleCalendars(calendars, persistToUserProps) {
+  var normalized = normalizeAccessibleCalendars(calendars);
+  if (normalized.length === 0) {
+    return;
+  }
+  var compact = normalized.map(function (c) {
+    return {
+      id: c.id,
+      summary: c.summary,
+      primary: c.primary,
+      accessRole: c.accessRole,
+      selected: c.selected,
+    };
+  });
+  var serialized = JSON.stringify(compact);
+  try {
+    if (
+      typeof CacheService !== 'undefined' &&
+      CacheService &&
+      typeof CacheService.getUserCache === 'function'
+    ) {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.put === 'function') {
+        userCache.put(CACHED_CALENDAR_LIST_CACHE_KEY, serialized, CALENDAR_LIST_CACHE_TTL_SECONDS);
+      }
+    }
+  } catch (_) {}
+
+  if (persistToUserProps) {
+    try {
+      if (
+        typeof PropertiesService !== 'undefined' &&
+        PropertiesService &&
+        typeof PropertiesService.getUserProperties === 'function'
+      ) {
+        var trimmed = compact.slice();
+        var propPayload = serialized;
+        while (trimmed.length > 1 && propPayload.length > MAX_CACHED_CALENDARS_PROP_BYTES) {
+          trimmed.pop();
+          propPayload = JSON.stringify(trimmed);
+        }
+        if (propPayload.length <= MAX_CACHED_CALENDARS_PROP_BYTES) {
+          PropertiesService.getUserProperties().setProperty(
+            CACHED_CALENDAR_LIST_PROP_KEY,
+            propPayload
+          );
+        }
+      }
+    } catch (_) {}
+  }
+}
+
+/**
  * Determines whether a Calendar Advanced Service error is transient and safe to retry.
  * Retries HTTP 429, HTTP 5xx, and 403 rate-limit/quota errors, while immediately rejecting
  * OAuth/authorization errors, 400/401/404 errors, and 403 permission errors.
@@ -821,6 +1164,9 @@ function listAllCalendarListEntries() {
       {},
       err
     );
+  }
+  if (entries.length > 0) {
+    writeCachedAccessibleCalendars(entries, false);
   }
   return entries;
 }
@@ -4483,6 +4829,8 @@ function onCalendarHomepage(_e, renderOptions) {
         collapsible: !expandReminderSettings,
         numUncollapsibleWidgets: 0,
         reminderSaveState: renderOpts.reminderSaveState || null,
+        userProps: homeUserProps,
+        skipCalendarListFetch: true,
       };
       var homeReminders;
       if (homeUserProps) {
@@ -4866,6 +5214,68 @@ function createReminderSettingsSection(currentReminders, options) {
     );
     settingsSection.addWidget(autoEnrichSwitch);
 
+    var accessibleCalendars = Array.isArray(opts.calendars)
+      ? normalizeAccessibleCalendars(opts.calendars)
+      : readCachedAccessibleCalendars(preloadedUserProps);
+    if (!accessibleCalendars || accessibleCalendars.length === 0) {
+      if (opts.skipCalendarListFetch === true) {
+        var primaryMeta = getPrimaryCalendarMetadata();
+        var fallbackPrimaryId = primaryMeta && primaryMeta.id ? String(primaryMeta.id) : 'primary';
+        accessibleCalendars = [
+          {
+            id: fallbackPrimaryId,
+            summary: 'Primary Calendar',
+            primary: true,
+            accessRole: 'owner',
+            isReadOnly: false,
+            selected: true,
+          },
+        ];
+      } else {
+        accessibleCalendars = normalizeAccessibleCalendars(listAllCalendarListEntries());
+        if (accessibleCalendars.length === 0) {
+          accessibleCalendars = [
+            {
+              id: 'primary',
+              summary: 'Primary Calendar',
+              primary: true,
+              accessRole: 'owner',
+              isReadOnly: false,
+              selected: true,
+            },
+          ];
+        }
+      }
+    }
+
+    var savedCalendarIds = Array.isArray(opts.selectedCalendarIds)
+      ? opts.selectedCalendarIds
+      : getSavedSelectedCalendarIds(preloadedUserProps);
+    var savedCalSet = null;
+    if (Array.isArray(savedCalendarIds) && savedCalendarIds.length > 0) {
+      savedCalSet = {};
+      for (var sc = 0; sc < savedCalendarIds.length; sc++) {
+        savedCalSet[String(savedCalendarIds[sc]).toLowerCase()] = true;
+      }
+    }
+
+    var calendarsInput = CardService.newSelectionInput().setFieldName('selectedCalendarIds');
+    if (type && typeof calendarsInput.setType === 'function') {
+      calendarsInput.setType(type);
+    }
+    if (typeof calendarsInput.setTitle === 'function') {
+      calendarsInput.setTitle('Calendars to Scan');
+    }
+    for (var ci = 0; ci < accessibleCalendars.length; ci++) {
+      var calItem = accessibleCalendars[ci];
+      var calIdLower = String(calItem.id).toLowerCase();
+      var isChecked = savedCalSet
+        ? Boolean(savedCalSet[calIdLower] || (calItem.primary && savedCalSet['primary']))
+        : isDefaultScannedCalendar(calItem);
+      calendarsInput.addItem(formatCalendarPickerLabel(calItem), calItem.id, isChecked);
+    }
+    settingsSection.addWidget(calendarsInput);
+
     var saveAction = CardService.newAction().setFunctionName('onSaveAddonSettings');
     var saveActionParams = {};
     if (opts.sourceCard) {
@@ -4904,6 +5314,23 @@ function createReminderSettingsSection(currentReminders, options) {
     }
 
     settingsSection.addWidget(buttonSet);
+
+    var refreshCalAction = CardService.newAction().setFunctionName('onRefreshCalendarList');
+    var refreshCalParams = {};
+    if (opts.sourceCard) refreshCalParams.sourceCard = String(opts.sourceCard);
+    if (opts.calendarId) refreshCalParams.calendarId = String(opts.calendarId);
+    if (opts.eventId) refreshCalParams.eventId = String(opts.eventId);
+    if (
+      Object.keys(refreshCalParams).length > 0 &&
+      typeof refreshCalAction.setParameters === 'function'
+    ) {
+      refreshCalAction.setParameters(refreshCalParams);
+    }
+    var refreshCalsBtn = CardService.newTextButton()
+      .setText('Refresh Calendars')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(refreshCalAction);
+    settingsSection.addWidget(CardService.newButtonSet().addButton(refreshCalsBtn));
     if (opts.collapsible) {
       var uncollapsibleCount =
         typeof opts.numUncollapsibleWidgets === 'number' ? opts.numUncollapsibleWidgets : 0;
@@ -5512,6 +5939,11 @@ function createQuickAddCelebrationSection(options) {
     .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
     .setOnClickAction(CardService.newAction().setFunctionName('onQuickAddCelebration'));
 
+  var bulkImportBtn = CardService.newTextButton()
+    .setText('Bulk Import (CSV / ICS)')
+    .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+    .setOnClickAction(CardService.newAction().setFunctionName('onOpenBulkImport'));
+
   var contactsHelpBtn = CardService.newTextButton()
     .setText('Contacts Sync Help')
     .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
@@ -5521,9 +5953,8 @@ function createQuickAddCelebrationSection(options) {
         .setOpenAs(CardService.OpenAs.FULL_SIZE)
     );
 
-  quickAddSection.addWidget(
-    CardService.newButtonSet().addButton(addBtn).addButton(contactsHelpBtn)
-  );
+  quickAddSection.addWidget(CardService.newButtonSet().addButton(addBtn).addButton(bulkImportBtn));
+  quickAddSection.addWidget(CardService.newButtonSet().addButton(contactsHelpBtn));
 
   quickAddSection.addWidget(
     CardService.newDecoratedText()
@@ -5654,8 +6085,51 @@ function onQuickAddCelebration(e) {
   }
 }
 
+function readMultiFormInputValues(e, fieldName) {
+  var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
+  var raw = formInputs[fieldName];
+  if (raw === undefined && e && e.commonEventObject && e.commonEventObject.formInputs) {
+    var ceoField = e.commonEventObject.formInputs[fieldName];
+    if (ceoField && ceoField.stringInputs && Array.isArray(ceoField.stringInputs.value)) {
+      raw = ceoField.stringInputs.value;
+    }
+  }
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  var list = Array.isArray(raw) ? raw : [raw];
+  return list
+    .map(function (v) {
+      return String(v || '').trim();
+    })
+    .filter(function (v) {
+      return v.length > 0;
+    });
+}
+
 function onSaveAddonSettings(e) {
   var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
+  var params = (e && e.parameters) || {};
+
+  var rawSelectedCalIds = readMultiFormInputValues(e, 'selectedCalendarIds');
+  var isCardServiceV2Submission = Boolean(
+    e && e.commonEventObject && e.commonEventObject.formInputs && !e.formInputs
+  );
+  var hasCalendarPickerSubmission = rawSelectedCalIds !== null || isCardServiceV2Submission;
+  if (hasCalendarPickerSubmission) {
+    var calIdsToSave = Array.isArray(rawSelectedCalIds) ? rawSelectedCalIds : [];
+    if (calIdsToSave.length === 0) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText(
+            'Please select at least one calendar to scan before saving.'
+          )
+        )
+        .build();
+    }
+    saveSelectedCalendarIds(calIdsToSave);
+  }
+
   var rawSelected = formInputs.reminders || [];
   if (!Array.isArray(rawSelected)) {
     rawSelected = [rawSelected];
@@ -5803,7 +6277,6 @@ function onSaveAddonSettings(e) {
     typeof responseBuilder.setNavigation === 'function'
   ) {
     try {
-      var params = (e && e.parameters) || {};
       var sourceCard = params.sourceCard ? String(params.sourceCard) : '';
       var calendarId =
         (params.calendarId ? String(params.calendarId) : '') ||
@@ -5898,6 +6371,1385 @@ function onSaveAddonSettings(e) {
   }
 
   return responseBuilder.build();
+}
+
+/**
+ * Refreshes the accessible calendar list from Google Calendar API, caches it in
+ * UserCache and UserProperties, and re-renders the active card with settings expanded.
+ *
+ * @param {Object} e
+ * @return {CardService.ActionResponse}
+ */
+function onRefreshCalendarList(e) {
+  try {
+    var entries = listAllCalendarListEntries();
+    var normalized = normalizeAccessibleCalendars(entries);
+    if (normalized.length > 0) {
+      writeCachedAccessibleCalendars(normalized, true);
+    }
+
+    var params = (e && e.parameters) || {};
+    var sourceCard = params.sourceCard ? String(params.sourceCard) : '';
+    var calendarId =
+      (params.calendarId ? String(params.calendarId) : '') ||
+      (e && e.calendar && e.calendar.calendarId ? String(e.calendar.calendarId) : '');
+    var eventId =
+      (params.eventId ? String(params.eventId) : '') ||
+      (e && e.calendar && (e.calendar.id || e.calendar.eventId)
+        ? String(e.calendar.id || e.calendar.eventId)
+        : '');
+
+    var refreshedCard = null;
+    if (sourceCard === 'celebration' && eventId) {
+      var targetCalId = calendarId || 'primary';
+      var celebrationEvent = findCalendarEvent(targetCalId, eventId);
+      var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+      if (celebrationEvent && core) {
+        var freshScriptProps = readScriptPropertiesBulk();
+        hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
+        var freshUserProps = readUserPropertiesBulk();
+        var classification = core.classifyEvent(
+          celebrationEvent.summary || '',
+          celebrationEvent.description || '',
+          getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
+        );
+        if (classification && classification.isCelebration) {
+          var userLocale =
+            (e && e.commonEventObject && e.commonEventObject.userLocale) || params.userLocale || '';
+          refreshedCard = buildCelebrationCard(
+            celebrationEvent,
+            classification,
+            core,
+            celebrationEvent._calendarId || targetCalId,
+            celebrationEvent.id || eventId,
+            userLocale,
+            null,
+            isAlreadyEnriched(celebrationEvent.description || ''),
+            parseUserReminderPreferencesFromMap(freshUserProps).reminders,
+            {
+              userProps: freshUserProps,
+              scriptProps: freshScriptProps,
+              expandReminderSettings: true,
+            }
+          );
+        }
+      }
+    }
+
+    if (!refreshedCard) {
+      refreshedCard = onCalendarHomepage(e, { expandReminderSettings: true });
+    }
+
+    var count = normalized.length;
+    var msg =
+      count > 0
+        ? 'Loaded ' + count + ' accessible calendar' + (count === 1 ? '' : 's') + '.'
+        : 'Could not load additional calendars right now.';
+    var builder = CardService.newActionResponseBuilder().setNotification(
+      CardService.newNotification().setText(msg)
+    );
+    if (refreshedCard && typeof CardService.newNavigation === 'function') {
+      builder.setNavigation(CardService.newNavigation().updateCard(refreshedCard));
+    }
+    return builder.build();
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return buildUpdateCardActionResponse(handleAuthorizationError('Refresh Calendars'));
+    }
+    logAddOnError(
+      'AddOn:onRefreshCalendarList',
+      '[Auto-Gifter] Error refreshing calendar list: ' + err,
+      {},
+      err
+    );
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not refresh calendars: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
+}
+
+// ==========================================
+// Bulk CSV / ICS Celebration Importer
+// ==========================================
+
+var GAS_IMPORT_MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+var GAS_IMPORT_MONTH_LOOKUP = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+var BULK_IMPORT_FORMAT_HELP =
+  'Expected CSV columns: Name, Date, optional Occasion (e.g., "Sarah Chen, 05-14, Birthday") or valid ICS text containing BEGIN:VEVENT with SUMMARY and DTSTART.';
+
+function parseGasImportMonthToken(token) {
+  if (token === null || token === undefined) return null;
+  var trimmed = String(token).trim();
+  if (!trimmed) return null;
+  if (/^\d{1,2}$/.test(trimmed)) {
+    var n = parseInt(trimmed, 10);
+    return n >= 1 && n <= 12 ? n : null;
+  }
+  var clean = trimmed.toLowerCase().replace(/\.$/, '');
+  return GAS_IMPORT_MONTH_LOOKUP[clean] || null;
+}
+
+function parseGasImportFlexibleDate(dateStr) {
+  if (!dateStr) return null;
+  var raw = String(dateStr).trim();
+  if (!raw) return null;
+
+  var isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    return { month: parseInt(isoMatch[2], 10), day: parseInt(isoMatch[3], 10) };
+  }
+
+  var compactMatch = raw.match(/^(\d{4})(\d{2})(\d{2})(?:T|$)/);
+  if (compactMatch) {
+    return { month: parseInt(compactMatch[2], 10), day: parseInt(compactMatch[3], 10) };
+  }
+
+  var slashMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/]\d{2,4})?$/);
+  if (slashMatch) {
+    return { month: parseInt(slashMatch[1], 10), day: parseInt(slashMatch[2], 10) };
+  }
+
+  var monthFirstMatch = raw.match(
+    /^([A-Za-z]{3,9}\.?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*\d{2,4})?$/
+  );
+  if (monthFirstMatch) {
+    var m1 = parseGasImportMonthToken(monthFirstMatch[1]);
+    if (m1) {
+      return { month: m1, day: parseInt(monthFirstMatch[2], 10) };
+    }
+  }
+
+  var dayFirstMatch = raw.match(
+    /^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9}\.?)(?:\s*,?\s*\d{2,4})?$/
+  );
+  if (dayFirstMatch) {
+    var m2 = parseGasImportMonthToken(dayFirstMatch[2]);
+    if (m2) {
+      return { month: m2, day: parseInt(dayFirstMatch[1], 10) };
+    }
+  }
+
+  return null;
+}
+
+function normalizeGasImportOccasion(rawValue, fallbackText) {
+  var combined = (String(rawValue || '') + ' ' + String(fallbackText || '')).toLowerCase();
+  var rawLower = String(rawValue || '')
+    .trim()
+    .toLowerCase();
+  if (rawLower === 'anniversary' || /\banniv(?:ersary)?\b/.test(combined)) {
+    return 'anniversary';
+  }
+  if (rawLower === 'birthday' || /\bbirthday\b|\bbday\b|\bb-day\b/.test(combined)) {
+    return 'birthday';
+  }
+  if (rawLower === 'other' || rawLower === 'milestone' || rawLower === 'celebration') {
+    return 'other';
+  }
+  return 'birthday';
+}
+
+function cleanGasImportRecipientName(summary) {
+  var text = String(summary || '').trim();
+  if (!text) return '';
+  text = text.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/gu, '');
+  text = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+$/gu, '');
+  text = text.replace(/'s\s+(birthday|anniversary|celebration)$/i, '');
+  text = text.replace(/s'\s+(birthday|anniversary|celebration)$/i, 's');
+  text = text.replace(/\s+(birthday|anniversary|celebration)$/i, '');
+  text = text.replace(/^(birthday|anniversary)\s*[:-]\s*/i, '');
+  return text.trim();
+}
+
+function buildGasImportDuplicateKey(name, month, day) {
+  var norm = String(name || '')
+    .toLowerCase()
+    .replace(/['’]s\b/g, '')
+    .replace(/\b(birthday|anniversary|celebration)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!norm || !month || !day) return '';
+  return norm + '|' + Number(month) + '|' + Number(day);
+}
+
+function buildGasExistingEventsDuplicateSet(existingEvents) {
+  var set = {};
+  if (!Array.isArray(existingEvents)) return set;
+  for (var i = 0; i < existingEvents.length; i++) {
+    var ev = existingEvents[i];
+    if (!ev) continue;
+    var dateStr = (ev.start && (ev.start.date || ev.start.dateTime)) || ev.date || '';
+    var parsed = parseGasImportFlexibleDate(dateStr);
+    if (!parsed) continue;
+    var summary = ev.summary || ev.rawTitle || ev.recipientName || '';
+    var cleaned = cleanGasImportRecipientName(summary);
+    var k1 = buildGasImportDuplicateKey(cleaned || summary, parsed.month, parsed.day);
+    if (k1) set[k1] = true;
+    var k2 = buildGasImportDuplicateKey(summary, parsed.month, parsed.day);
+    if (k2) set[k2] = true;
+  }
+  return set;
+}
+
+function parseGasCsvRows(csvText) {
+  var text = String(csvText || '').replace(/^\uFEFF/, '');
+  var rows = [];
+  var row = [];
+  var field = '';
+  var inQuotes = false;
+
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    var next = i + 1 < text.length ? text[i + 1] : '';
+    if (inQuotes) {
+      if (ch === '"') {
+        if (next === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\r' && next === '\n') {
+      row.push(field.trim());
+      rows.push(row);
+      row = [];
+      field = '';
+      i += 1;
+    } else if (ch === '\n' || ch === '\r') {
+      row.push(field.trim());
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.trim());
+    rows.push(row);
+  }
+  return rows.filter(function (r) {
+    return r.some(function (cell) {
+      return cell !== '';
+    });
+  });
+}
+
+function detectGasCsvColumnMap(firstRow) {
+  var map = { name: -1, occasion: -1, date: -1, month: -1, day: -1, repeat: -1 };
+  var matched = 0;
+  for (var i = 0; i < firstRow.length; i++) {
+    var h = String(firstRow[i] || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    if (
+      map.name === -1 &&
+      (h === 'name' ||
+        h === 'recipient' ||
+        h === 'recipient name' ||
+        h === 'person' ||
+        h === 'full name' ||
+        h === 'title' ||
+        h === 'summary')
+    ) {
+      map.name = i;
+      matched += 1;
+    } else if (
+      map.occasion === -1 &&
+      (h === 'occasion' || h === 'type' || h === 'event' || h === 'event type' || h === 'category')
+    ) {
+      map.occasion = i;
+      matched += 1;
+    } else if (
+      map.date === -1 &&
+      (h === 'date' ||
+        h === 'birthday' ||
+        h === 'dob' ||
+        h === 'celebration date' ||
+        h === 'start date')
+    ) {
+      map.date = i;
+      matched += 1;
+    } else if (map.month === -1 && (h === 'month' || h === 'birth month')) {
+      map.month = i;
+      matched += 1;
+    } else if (map.day === -1 && (h === 'day' || h === 'birth day')) {
+      map.day = i;
+      matched += 1;
+    } else if (map.repeat === -1 && (h === 'repeat' || h === 'repeat yearly' || h === 'yearly')) {
+      map.repeat = i;
+      matched += 1;
+    }
+  }
+  return {
+    hasHeader: matched >= 2 || (matched === 1 && firstRow.length <= 2),
+    map: map,
+  };
+}
+
+function finalizeGasImportRows(rawRows, existingEvents, format) {
+  var existingSet = buildGasExistingEventsDuplicateSet(existingEvents);
+  var seenInInput = {};
+  var rows = [];
+  var readyCount = 0;
+  var duplicateCount = 0;
+  var invalidCount = 0;
+
+  for (var i = 0; i < rawRows.length; i++) {
+    var item = rawRows[i];
+    var name = String(item.recipientName || '').trim();
+    var occasion = normalizeGasImportOccasion(item.occasion, item.rawSummary || '');
+    var repeatYearly = item.repeatYearly !== false;
+    var dateCheck = validateQuickAddDate(item.month, item.day);
+    var error = null;
+
+    if (!name) {
+      error = 'Missing recipient name';
+    } else if (!dateCheck.ok) {
+      error = dateCheck.error;
+    }
+
+    var isValid = !error;
+    var isDuplicate = false;
+    var duplicateReason = null;
+
+    if (isValid) {
+      var dupKey = buildGasImportDuplicateKey(name, dateCheck.month, dateCheck.day);
+      if (dupKey && existingSet[dupKey]) {
+        isDuplicate = true;
+        duplicateReason = 'Already in target calendar';
+      } else if (dupKey && seenInInput[dupKey]) {
+        isDuplicate = true;
+        duplicateReason = 'Duplicate in pasted input';
+      } else if (dupKey) {
+        seenInInput[dupKey] = true;
+      }
+    }
+
+    if (!isValid) {
+      invalidCount += 1;
+    } else if (isDuplicate) {
+      duplicateCount += 1;
+    } else {
+      readyCount += 1;
+    }
+
+    rows.push({
+      index: i,
+      rowNumber: item.rowNumber || i + 1,
+      recipientName: name,
+      occasion: occasion,
+      month: isValid ? dateCheck.month : item.month || null,
+      day: isValid ? dateCheck.day : item.day || null,
+      dateLabel: isValid
+        ? GAS_IMPORT_MONTH_SHORT[dateCheck.month - 1] + ' ' + dateCheck.day
+        : item.rawDate || 'Invalid date',
+      repeatYearly: repeatYearly,
+      valid: isValid,
+      isDuplicate: isDuplicate,
+      duplicateReason: duplicateReason,
+      error: error,
+    });
+  }
+
+  return {
+    ok: true,
+    format: format,
+    rows: rows,
+    readyCount: readyCount,
+    duplicateCount: duplicateCount,
+    invalidCount: invalidCount,
+  };
+}
+
+/**
+ * Parses pasted CSV or ICS celebration text and deduplicates against existing
+ * target calendar events.
+ *
+ * @param {string} rawText
+ * @param {Array<Object>} [existingEvents]
+ * @return {Object}
+ */
+function parseGasBulkImportText(rawText, existingEvents) {
+  var text = String(rawText || '').trim();
+  if (!text) {
+    return {
+      ok: false,
+      error:
+        'Please paste CSV or ICS celebration text before previewing. ' + BULK_IMPORT_FORMAT_HELP,
+    };
+  }
+
+  var isIcs = /BEGIN:VCALENDAR/i.test(text) || /BEGIN:VEVENT/i.test(text);
+  if (isIcs) {
+    var unfolded = text
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n[ \t]/g, '')
+      .replace(/\n[ \t]/g, '');
+    var lines = unfolded.split(/\r?\n/);
+    var icsRows = [];
+    var inEvent = false;
+    var current = null;
+    var eventIdx = 0;
+
+    for (var li = 0; li < lines.length; li++) {
+      var line = lines[li].trim();
+      if (!line) continue;
+      if (line.toUpperCase() === 'BEGIN:VEVENT') {
+        inEvent = true;
+        eventIdx += 1;
+        current = { rowNumber: eventIdx, summary: '', dtstart: '', rrule: '', categories: '' };
+        continue;
+      }
+      if (line.toUpperCase() === 'END:VEVENT') {
+        if (inEvent && current) {
+          var parsedDt = parseGasImportFlexibleDate(current.dtstart);
+          var cleanedIcsName = cleanGasImportRecipientName(current.summary);
+          var isYearly = current.rrule ? /FREQ=YEARLY/i.test(current.rrule) : true;
+          icsRows.push({
+            rowNumber: current.rowNumber,
+            recipientName: cleanedIcsName || current.summary,
+            rawSummary: current.summary,
+            occasion: current.categories || '',
+            month: parsedDt ? parsedDt.month : null,
+            day: parsedDt ? parsedDt.day : null,
+            rawDate: current.dtstart,
+            repeatYearly: isYearly,
+          });
+        }
+        inEvent = false;
+        current = null;
+        continue;
+      }
+      if (!inEvent || !current) continue;
+      var colonIdx = line.indexOf(':');
+      if (colonIdx === -1) continue;
+      var propKey = line.slice(0, colonIdx).split(';')[0].toUpperCase();
+      var propVal = line.slice(colonIdx + 1).trim();
+      if (propKey === 'SUMMARY') {
+        current.summary = propVal
+          .replace(/\\,/g, ',')
+          .replace(/\\;/g, ';')
+          .replace(/\\n/gi, ' ')
+          .replace(/\\\\/g, '\\');
+      } else if (propKey === 'DTSTART') {
+        current.dtstart = propVal;
+      } else if (propKey === 'RRULE') {
+        current.rrule = propVal;
+      } else if (propKey === 'CATEGORIES') {
+        current.categories = propVal;
+      }
+    }
+
+    if (icsRows.length === 0) {
+      return {
+        ok: false,
+        error: 'No VEVENT entries found in pasted ICS text. ' + BULK_IMPORT_FORMAT_HELP,
+      };
+    }
+    return finalizeGasImportRows(icsRows, existingEvents, 'ics');
+  }
+
+  var matrix = parseGasCsvRows(text);
+  if (matrix.length === 0) {
+    return {
+      ok: false,
+      error: 'No CSV rows found. ' + BULK_IMPORT_FORMAT_HELP,
+    };
+  }
+
+  var detected = detectGasCsvColumnMap(matrix[0]);
+  var startIdx = detected.hasHeader ? 1 : 0;
+  var map = detected.map;
+  var csvRows = [];
+
+  for (var r = startIdx; r < matrix.length; r++) {
+    var cells = matrix[r];
+    var name = '';
+    var occasion = '';
+    var month = null;
+    var day = null;
+    var rawDate = '';
+    var repeatYearly = true;
+
+    if (detected.hasHeader) {
+      name = map.name >= 0 ? cells[map.name] || '' : cells[0] || '';
+      occasion = map.occasion >= 0 ? cells[map.occasion] || '' : '';
+      if (map.repeat >= 0 && cells[map.repeat] !== undefined) {
+        var repLower = String(cells[map.repeat] || '')
+          .trim()
+          .toLowerCase();
+        if (repLower === 'false' || repLower === '0' || repLower === 'no' || repLower === 'n') {
+          repeatYearly = false;
+        }
+      }
+      if (map.month >= 0 && map.day >= 0) {
+        var mVal = cells[map.month] || '';
+        var dVal = cells[map.day] || '';
+        rawDate = (mVal + ' ' + dVal).trim();
+        month = parseGasImportMonthToken(mVal);
+        day = /^\d{1,2}$/.test(String(dVal).trim()) ? parseInt(dVal, 10) : NaN;
+      } else if (map.date >= 0) {
+        rawDate = cells[map.date] || '';
+        var parsedD = parseGasImportFlexibleDate(rawDate);
+        if (parsedD) {
+          month = parsedD.month;
+          day = parsedD.day;
+        }
+      }
+    } else {
+      name = cells[0] || '';
+      if (cells.length >= 3) {
+        var parsedCol1Date = parseGasImportFlexibleDate(cells[1]);
+        var maybeMonth = parseGasImportMonthToken(cells[1]);
+        if (parsedCol1Date) {
+          rawDate = cells[1] || '';
+          month = parsedCol1Date.month;
+          day = parsedCol1Date.day;
+          occasion = cells[2] || '';
+        } else if (maybeMonth !== null && /^\d{1,2}$/.test(String(cells[2] || '').trim())) {
+          month = maybeMonth;
+          day = parseInt(cells[2], 10);
+          rawDate = (cells[1] + ' ' + cells[2]).trim();
+        } else {
+          occasion = cells[1] || '';
+          rawDate = cells[2] || '';
+          var parsedCol2Date = parseGasImportFlexibleDate(rawDate);
+          if (parsedCol2Date) {
+            month = parsedCol2Date.month;
+            day = parsedCol2Date.day;
+          }
+        }
+      } else if (cells.length === 2) {
+        rawDate = cells[1] || '';
+        var parsed2 = parseGasImportFlexibleDate(rawDate);
+        if (parsed2) {
+          month = parsed2.month;
+          day = parsed2.day;
+        }
+      }
+    }
+
+    csvRows.push({
+      rowNumber: r + 1,
+      recipientName: cleanGasImportRecipientName(name) || String(name || '').trim(),
+      rawSummary: name,
+      occasion: occasion,
+      month: month,
+      day: day,
+      rawDate: rawDate,
+      repeatYearly: repeatYearly,
+    });
+  }
+
+  if (csvRows.length === 0) {
+    return {
+      ok: false,
+      error: 'No data rows found after CSV header. ' + BULK_IMPORT_FORMAT_HELP,
+    };
+  }
+
+  return finalizeGasImportRows(csvRows, existingEvents, 'csv');
+}
+
+/**
+ * Returns writable calendars (owner or writer, non-hidden, non-deleted) for Bulk Import.
+ *
+ * @return {Array<Object>}
+ */
+function getWritableCalendarsForImport() {
+  var all = normalizeAccessibleCalendars(listAllCalendarListEntries());
+  var writable = all.filter(function (c) {
+    return c.accessRole === 'owner' || c.accessRole === 'writer';
+  });
+  if (writable.length === 0 && all.length === 0) {
+    return [
+      {
+        id: 'primary',
+        summary: 'Primary Calendar',
+        primary: true,
+        accessRole: 'owner',
+        isReadOnly: false,
+        selected: true,
+      },
+    ];
+  }
+  return writable;
+}
+
+/**
+ * Finds a writable calendar by ID (case-insensitive) and rejects read-only calendars.
+ *
+ * @param {string} calendarId
+ * @return {{ ok: boolean, calendar?: Object, error?: string }}
+ */
+function validateWritableImportTargetCalendar(calendarId) {
+  var targetId = String(calendarId || '').trim();
+  if (!targetId) {
+    return { ok: false, error: 'Please select a writable target calendar.' };
+  }
+  var all = normalizeAccessibleCalendars(listAllCalendarListEntries());
+  if (all.length === 0) {
+    if (targetId.toLowerCase() === 'primary') {
+      return {
+        ok: true,
+        calendar: {
+          id: 'primary',
+          summary: 'Primary Calendar',
+          primary: true,
+          accessRole: 'owner',
+          isReadOnly: false,
+        },
+      };
+    }
+    return { ok: false, error: 'Could not verify target calendar permissions.' };
+  }
+
+  var targetLower = targetId.toLowerCase();
+  for (var i = 0; i < all.length; i++) {
+    var cal = all[i];
+    if (
+      String(cal.id).toLowerCase() === targetLower ||
+      (targetLower === 'primary' && cal.primary)
+    ) {
+      if (cal.accessRole === 'owner' || cal.accessRole === 'writer') {
+        return { ok: true, calendar: cal };
+      }
+      return {
+        ok: false,
+        error:
+          '"' +
+          cal.summary +
+          '" is read-only (' +
+          cal.accessRole +
+          '). Please choose a calendar where you have Owner or Writer access.',
+      };
+    }
+  }
+  return {
+    ok: false,
+    error: 'Selected calendar was not found or is not writable. Please choose another calendar.',
+  };
+}
+
+/**
+ * Builds the CardService Bulk Import (CSV / ICS) paste card.
+ *
+ * @param {Object} [options]
+ * @return {CardService.Card}
+ */
+function buildBulkImportCard(options) {
+  var opts = options && typeof options === 'object' ? options : {};
+  var writableCalendars = Array.isArray(opts.writableCalendars)
+    ? opts.writableCalendars.filter(function (c) {
+        return c && (c.accessRole === 'owner' || c.accessRole === 'writer');
+      })
+    : getWritableCalendarsForImport();
+
+  var selectedCalId = opts.selectedCalendarId ? String(opts.selectedCalendarId) : '';
+  if (!selectedCalId && writableCalendars.length > 0) {
+    var primaryCal = writableCalendars.find(function (c) {
+      return c.primary;
+    });
+    selectedCalId = primaryCal ? primaryCal.id : writableCalendars[0].id;
+  }
+
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Bulk Import (CSV / ICS)', 'Import celebrations into Google Calendar')
+  );
+  var section = CardService.newCardSection().setHeader('Bulk Import (CSV / ICS)');
+
+  if (opts.errorMessage) {
+    section.addWidget(
+      CardService.newDecoratedText()
+        .setTopLabel('Import Error')
+        .setText('<b>' + escapeCardHtml(opts.errorMessage) + '</b>')
+        .setWrapText(true)
+    );
+  }
+
+  if (writableCalendars.length === 0) {
+    section.addWidget(
+      CardService.newTextParagraph().setText(
+        'No writable calendars (Owner or Writer) are available for bulk import.'
+      )
+    );
+    section.addWidget(
+      CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Back to Home')
+          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'))
+      )
+    );
+    card.addSection(section);
+    return card.build();
+  }
+
+  var dropdownType =
+    typeof CardService !== 'undefined' &&
+    CardService.SelectionInputType &&
+    CardService.SelectionInputType.DROPDOWN;
+
+  var calSelect = CardService.newSelectionInput().setFieldName('bulkImportCalendarId');
+  if (dropdownType && typeof calSelect.setType === 'function') {
+    calSelect.setType(dropdownType);
+  }
+  if (typeof calSelect.setTitle === 'function') {
+    calSelect.setTitle('Target Calendar');
+  }
+  for (var i = 0; i < writableCalendars.length; i++) {
+    var cal = writableCalendars[i];
+    var isSelected = String(cal.id).toLowerCase() === String(selectedCalId).toLowerCase();
+    calSelect.addItem(formatCalendarPickerLabel(cal, { forDropdown: true }), cal.id, isSelected);
+  }
+  section.addWidget(calSelect);
+
+  var pasteInput = CardService.newTextInput()
+    .setFieldName('bulkImportText')
+    .setTitle('Paste CSV or ICS text')
+    .setHint('Sarah Chen, 05-14, Birthday\nMom & Dad, 09-22, Anniversary');
+  if (typeof pasteInput.setMultiline === 'function') {
+    pasteInput.setMultiline(true);
+  }
+  if (opts.rawText && typeof pasteInput.setValue === 'function') {
+    pasteInput.setValue(String(opts.rawText));
+  }
+  section.addWidget(pasteInput);
+
+  section.addWidget(
+    CardService.newTextParagraph().setText(
+      'Format: Name, MM-DD, Occasion (optional) or paste .ics calendar text (BEGIN:VEVENT with SUMMARY and DTSTART). Up to ' +
+        BULK_IMPORT_MAX_ROWS +
+        ' rows per batch.'
+    )
+  );
+
+  var previewBtn = CardService.newTextButton()
+    .setText('Preview Import')
+    .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+    .setOnClickAction(CardService.newAction().setFunctionName('onPreviewBulkImport'));
+
+  var backBtn = CardService.newTextButton()
+    .setText('Back to Home')
+    .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+    .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'));
+
+  section.addWidget(CardService.newButtonSet().addButton(previewBtn).addButton(backBtn));
+  card.addSection(section);
+  return card.build();
+}
+
+/**
+ * Action handler for the Quick Add "Bulk Import (CSV / ICS)" button.
+ * Pushes the Bulk Import CardService card.
+ *
+ * @param {Object} _e
+ * @return {CardService.ActionResponse}
+ */
+function onOpenBulkImport(_e) {
+  try {
+    var writableCalendars = getWritableCalendarsForImport();
+    var importCard = buildBulkImportCard({ writableCalendars: writableCalendars });
+    var nav = CardService.newNavigation();
+    if (typeof nav.pushCard === 'function') {
+      nav.pushCard(importCard);
+    } else {
+      nav.updateCard(importCard);
+    }
+    return CardService.newActionResponseBuilder().setNavigation(nav).build();
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return buildUpdateCardActionResponse(handleAuthorizationError('Bulk Import (CSV / ICS)'));
+    }
+    logAddOnError(
+      'AddOn:onOpenBulkImport',
+      '[Auto-Gifter] Error opening Bulk Import card: ' + err,
+      {},
+      err
+    );
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not open Bulk Import: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
+}
+
+function storeBulkImportPreviewPayload(payload) {
+  var token =
+    'bi_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000000).toString(36);
+  try {
+    if (
+      typeof CacheService !== 'undefined' &&
+      CacheService &&
+      typeof CacheService.getUserCache === 'function'
+    ) {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.put === 'function') {
+        userCache.put(
+          BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX + token,
+          JSON.stringify(payload),
+          BULK_IMPORT_PREVIEW_TTL_SECONDS
+        );
+      }
+    }
+  } catch (err) {
+    logAddOnWarn(
+      'AddOn:storeBulkImportPreviewPayload',
+      '[Auto-Gifter] Note caching bulk import preview: ' + err,
+      {},
+      err
+    );
+  }
+  return token;
+}
+
+function loadBulkImportPreviewPayload(token) {
+  if (!token) return null;
+  try {
+    if (
+      typeof CacheService !== 'undefined' &&
+      CacheService &&
+      typeof CacheService.getUserCache === 'function'
+    ) {
+      var userCache = CacheService.getUserCache();
+      if (userCache && typeof userCache.get === 'function') {
+        var raw = userCache.get(BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX + String(token));
+        if (typeof raw === 'string' && raw.trim()) {
+          return JSON.parse(raw);
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+/**
+ * Builds the Bulk Import summary preview card before any events are written.
+ *
+ * @param {Object} preview
+ * @return {CardService.Card}
+ */
+function buildBulkImportPreviewCard(preview) {
+  var data = preview || {};
+  var targetSummary = data.targetCalendarSummary || data.targetCalendarId || 'Primary Calendar';
+  var readyRows = Array.isArray(data.readyRows) ? data.readyRows : [];
+  var batchRows = readyRows.slice(0, BULK_IMPORT_MAX_ROWS);
+  var cappedOverflow = Math.max(0, readyRows.length - batchRows.length);
+  var duplicateCount = Number(data.duplicateCount) || 0;
+  var invalidCount = Number(data.invalidCount) || 0;
+  var formatLabel = String(data.format || 'csv').toUpperCase();
+
+  var card = CardService.newCardBuilder().setHeader(
+    buildCardHeader('Import Preview (' + formatLabel + ')', targetSummary)
+  );
+  var section = CardService.newCardSection().setHeader('Review Celebrations to Import');
+
+  var summaryParts = [
+    batchRows.length + ' ready to import',
+    duplicateCount + ' duplicate' + (duplicateCount === 1 ? '' : 's'),
+    invalidCount + ' skipped invalid',
+  ];
+  section.addWidget(
+    CardService.newDecoratedText()
+      .setTopLabel('Target: ' + escapeCardHtml(targetSummary))
+      .setText('<b>' + escapeCardHtml(summaryParts.join(' · ')) + '</b>')
+      .setBottomLabel(
+        cappedOverflow > 0
+          ? 'Showing first ' +
+              BULK_IMPORT_MAX_ROWS +
+              ' ready rows (' +
+              cappedOverflow +
+              ' more exceed the per-batch limit of ' +
+              BULK_IMPORT_MAX_ROWS +
+              ').'
+          : 'All selected rows will be created as yearly all-day celebrations with reminders.'
+      )
+      .setWrapText(true)
+  );
+
+  if (batchRows.length > 0) {
+    var checkboxType =
+      typeof CardService !== 'undefined' &&
+      CardService.SelectionInputType &&
+      CardService.SelectionInputType.CHECK_BOX;
+    var rowSelect = CardService.newSelectionInput().setFieldName('bulkImportRowIndices');
+    if (checkboxType && typeof rowSelect.setType === 'function') {
+      rowSelect.setType(checkboxType);
+    }
+    if (typeof rowSelect.setTitle === 'function') {
+      rowSelect.setTitle('Celebrations to Import (' + batchRows.length + ')');
+    }
+    for (var i = 0; i < batchRows.length; i++) {
+      var r = batchRows[i];
+      var occLabel =
+        r.occasion === 'anniversary'
+          ? 'Anniversary'
+          : r.occasion === 'other'
+            ? 'Celebration'
+            : 'Birthday';
+      rowSelect.addItem(
+        r.recipientName + ' · ' + r.dateLabel + ' (' + occLabel + ')',
+        String(i),
+        true
+      );
+    }
+    section.addWidget(rowSelect);
+  } else {
+    section.addWidget(
+      CardService.newTextParagraph().setText(
+        'No new celebrations are ready to import. All parsed rows were either duplicates already in the target calendar or invalid.'
+      )
+    );
+  }
+
+  var skippedSamples = Array.isArray(data.skippedSamples) ? data.skippedSamples : [];
+  if (skippedSamples.length > 0) {
+    var sampleLines = skippedSamples.slice(0, 5).map(function (s) {
+      return '• Row ' + s.rowNumber + ': ' + escapeCardHtml(s.label);
+    });
+    section.addWidget(
+      CardService.newTextParagraph().setText(
+        '<b>Flagged / Skipped:</b><br>' + sampleLines.join('<br>')
+      )
+    );
+  }
+
+  var btnSet = CardService.newButtonSet();
+  if (batchRows.length > 0) {
+    btnSet.addButton(
+      CardService.newTextButton()
+        .setText('Import Selected')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(
+          CardService.newAction()
+            .setFunctionName('onConfirmBulkImport')
+            .setParameters({
+              previewToken: String(data.previewToken || ''),
+              targetCalendarId: String(data.targetCalendarId || ''),
+            })
+        )
+    );
+  }
+
+  btnSet.addButton(
+    CardService.newTextButton()
+      .setText('Edit Input')
+      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setOnClickAction(
+        CardService.newAction()
+          .setFunctionName('onEditBulkImportInput')
+          .setParameters({
+            previewToken: String(data.previewToken || ''),
+            targetCalendarId: String(data.targetCalendarId || ''),
+          })
+      )
+  );
+
+  section.addWidget(btnSet);
+  card.addSection(section);
+  return card.build();
+}
+
+/**
+ * Action handler for "Preview Import". Parses CSV or ICS text, checks duplicates
+ * against the target writable calendar, and displays the preview card or inline error.
+ *
+ * @param {Object} e
+ * @return {CardService.ActionResponse}
+ */
+function onPreviewBulkImport(e) {
+  try {
+    var rawText = readSingleFormInputValue(e, 'bulkImportText');
+    var targetCalendarId = readSingleFormInputValue(e, 'bulkImportCalendarId');
+
+    var targetCheck = validateWritableImportTargetCalendar(targetCalendarId);
+    if (!targetCheck.ok) {
+      var errCard = buildBulkImportCard({
+        selectedCalendarId: targetCalendarId,
+        rawText: rawText,
+        errorMessage: targetCheck.error,
+      });
+      return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(errCard))
+        .build();
+    }
+
+    var targetCal = targetCheck.calendar;
+    if (!String(rawText || '').trim()) {
+      var emptyCard = buildBulkImportCard({
+        selectedCalendarId: targetCal.id,
+        rawText: rawText,
+        errorMessage: 'Please paste CSV or ICS text to preview. ' + BULK_IMPORT_FORMAT_HELP,
+      });
+      return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(emptyCard))
+        .build();
+    }
+
+    var now = new Date();
+    var scanStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    var scanEnd = new Date(now.getTime() + 366 * 24 * 60 * 60 * 1000);
+    var existingEvents = listEventsInRange(targetCal.id, scanStart, scanEnd);
+
+    var parsed = parseGasBulkImportText(rawText, existingEvents);
+    if (!parsed.ok) {
+      var parseErrCard = buildBulkImportCard({
+        selectedCalendarId: targetCal.id,
+        rawText: rawText,
+        errorMessage: parsed.error,
+      });
+      return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(parseErrCard))
+        .build();
+    }
+
+    if (parsed.readyCount === 0 && parsed.duplicateCount === 0 && parsed.invalidCount > 0) {
+      var invalidCard = buildBulkImportCard({
+        selectedCalendarId: targetCal.id,
+        rawText: rawText,
+        errorMessage:
+          'Could not parse any valid rows (' +
+          parsed.invalidCount +
+          ' invalid). ' +
+          BULK_IMPORT_FORMAT_HELP,
+      });
+      return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(invalidCard))
+        .build();
+    }
+
+    var readyRows = [];
+    var skippedSamples = [];
+    for (var i = 0; i < parsed.rows.length; i++) {
+      var row = parsed.rows[i];
+      if (row.valid && !row.isDuplicate) {
+        readyRows.push({
+          recipientName: row.recipientName,
+          occasion: row.occasion,
+          month: row.month,
+          day: row.day,
+          dateLabel: row.dateLabel,
+          repeatYearly: row.repeatYearly,
+        });
+      } else if (row.isDuplicate) {
+        skippedSamples.push({
+          rowNumber: row.rowNumber,
+          label: row.recipientName + ' (' + row.dateLabel + ') — ' + row.duplicateReason,
+        });
+      } else {
+        skippedSamples.push({
+          rowNumber: row.rowNumber,
+          label: (row.recipientName || 'Row ' + row.rowNumber) + ' — ' + (row.error || 'Invalid'),
+        });
+      }
+    }
+
+    var batchRows = readyRows.slice(0, BULK_IMPORT_MAX_ROWS);
+    var previewToken = storeBulkImportPreviewPayload({
+      targetCalendarId: targetCal.id,
+      targetCalendarSummary: targetCal.summary,
+      format: parsed.format,
+      rawText: String(rawText).slice(0, 12000),
+      batchRows: batchRows,
+      duplicateCount: parsed.duplicateCount,
+      invalidCount: parsed.invalidCount,
+      cappedOverflow: Math.max(0, readyRows.length - batchRows.length),
+    });
+
+    var previewCard = buildBulkImportPreviewCard({
+      previewToken: previewToken,
+      targetCalendarId: targetCal.id,
+      targetCalendarSummary: targetCal.summary,
+      format: parsed.format,
+      readyRows: readyRows,
+      duplicateCount: parsed.duplicateCount,
+      invalidCount: parsed.invalidCount,
+      skippedSamples: skippedSamples,
+    });
+
+    return CardService.newActionResponseBuilder()
+      .setNavigation(CardService.newNavigation().updateCard(previewCard))
+      .build();
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return buildUpdateCardActionResponse(handleAuthorizationError('Bulk Import Preview'));
+    }
+    logAddOnError(
+      'AddOn:onPreviewBulkImport',
+      '[Auto-Gifter] Bulk import preview error: ' + err,
+      {},
+      err
+    );
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not preview import: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
+}
+
+/**
+ * Returns from the Bulk Import preview card back to the editable paste input card.
+ *
+ * @param {Object} e
+ * @return {CardService.ActionResponse}
+ */
+function onEditBulkImportInput(e) {
+  var params = (e && e.parameters) || {};
+  var cached = loadBulkImportPreviewPayload(params.previewToken);
+  var importCard = buildBulkImportCard({
+    selectedCalendarId: (cached && cached.targetCalendarId) || params.targetCalendarId || 'primary',
+    rawText: (cached && cached.rawText) || '',
+  });
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(importCard))
+    .build();
+}
+
+/**
+ * Action handler for "Import Selected". Creates recurring celebration events via
+ * buildQuickAddEventResource and Calendar.Events.insert in a bounded batch (<= 50 rows).
+ *
+ * @param {Object} e
+ * @return {CardService.ActionResponse}
+ */
+function onConfirmBulkImport(e) {
+  try {
+    var params = (e && e.parameters) || {};
+    var previewToken = params.previewToken ? String(params.previewToken) : '';
+    var cached = loadBulkImportPreviewPayload(previewToken);
+    if (!cached || !Array.isArray(cached.batchRows)) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText(
+            'Import preview expired. Please click Preview Import again.'
+          )
+        )
+        .build();
+    }
+
+    var targetCalendarId = cached.targetCalendarId || params.targetCalendarId || '';
+    var targetCheck = validateWritableImportTargetCalendar(targetCalendarId);
+    if (!targetCheck.ok) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(CardService.newNotification().setText(targetCheck.error))
+        .build();
+    }
+    var targetCal = targetCheck.calendar;
+
+    var selectedIndices = readMultiFormInputValues(e, 'bulkImportRowIndices');
+    var selectedSet = null;
+    if (selectedIndices !== null) {
+      selectedSet = {};
+      for (var si = 0; si < selectedIndices.length; si++) {
+        selectedSet[String(selectedIndices[si])] = true;
+      }
+    }
+
+    var rowsToCreate = [];
+    var unselectedCount = 0;
+    for (
+      var ri = 0;
+      ri < cached.batchRows.length && rowsToCreate.length < BULK_IMPORT_MAX_ROWS;
+      ri++
+    ) {
+      if (selectedSet !== null && !selectedSet[String(ri)]) {
+        unselectedCount += 1;
+        continue;
+      }
+      rowsToCreate.push(cached.batchRows[ri]);
+    }
+
+    if (rowsToCreate.length === 0) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('No celebrations selected to import.')
+        )
+        .build();
+    }
+
+    if (
+      typeof Calendar === 'undefined' ||
+      !Calendar.Events ||
+      typeof Calendar.Events.insert !== 'function'
+    ) {
+      return CardService.newActionResponseBuilder()
+        .setNotification(
+          CardService.newNotification().setText('Google Calendar API is unavailable right now.')
+        )
+        .build();
+    }
+
+    var userProps = readUserPropertiesBulk();
+    var reminderPrefs = userProps
+      ? parseUserReminderPreferencesFromMap(userProps)
+      : getUserReminderPreferences();
+    var reminderDays =
+      reminderPrefs && Array.isArray(reminderPrefs.reminders)
+        ? reminderPrefs.reminders
+        : getUserReminderSettings();
+    var importCore = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    var scriptProps = readScriptPropertiesBulk();
+    hydratePartnerCredentialsFromScriptProperties(importCore, scriptProps);
+    var affiliateId = getConfiguredFloristAffiliateId(importCore, userProps, scriptProps);
+    var refDate = getLocalWallClockDate(new Date(), resolveUserTimeZone());
+
+    var createdCount = 0;
+    var failedCount = 0;
+
+    for (var ci = 0; ci < rowsToCreate.length; ci++) {
+      var item = rowsToCreate[ci];
+      var built = buildQuickAddEventResource(
+        {
+          recipientName: item.recipientName,
+          occasion: item.occasion,
+          month: item.month,
+          day: item.day,
+          repeatYearly: item.repeatYearly !== false,
+        },
+        importCore,
+        reminderDays,
+        reminderPrefs,
+        affiliateId,
+        refDate
+      );
+      if (!built.ok || !built.resource) {
+        failedCount += 1;
+        continue;
+      }
+      try {
+        Calendar.Events.insert(built.resource, targetCal.id);
+        createdCount += 1;
+      } catch (insertErr) {
+        if (isAuthorizationError(insertErr)) {
+          throw insertErr;
+        }
+        failedCount += 1;
+        logAddOnWarn(
+          'AddOn:onConfirmBulkImport',
+          '[Auto-Gifter] Note inserting bulk imported event: ' + insertErr,
+          {},
+          insertErr
+        );
+      }
+    }
+
+    try {
+      if (
+        typeof CacheService !== 'undefined' &&
+        CacheService &&
+        typeof CacheService.getUserCache === 'function'
+      ) {
+        CacheService.getUserCache().remove(BULK_IMPORT_PREVIEW_CACHE_KEY_PREFIX + previewToken);
+      }
+    } catch (_) {}
+
+    var totalSkipped =
+      (Number(cached.duplicateCount) || 0) +
+      (Number(cached.invalidCount) || 0) +
+      unselectedCount +
+      failedCount;
+    var summaryMsg =
+      'Imported ' +
+      createdCount +
+      ' celebration' +
+      (createdCount === 1 ? '' : 's') +
+      ' into ' +
+      targetCal.summary +
+      (totalSkipped > 0 ? ' (' + totalSkipped + ' skipped).' : '.');
+
+    var refreshedHome = onCalendarHomepage(e);
+    var nav = CardService.newNavigation();
+    if (typeof nav.popToRoot === 'function') {
+      nav.popToRoot();
+    }
+    if (typeof nav.updateCard === 'function') {
+      nav.updateCard(refreshedHome);
+    }
+
+    var respBuilder = CardService.newActionResponseBuilder()
+      .setNotification(CardService.newNotification().setText(summaryMsg))
+      .setNavigation(nav);
+    if (typeof respBuilder.setStateChanged === 'function') {
+      respBuilder.setStateChanged(true);
+    }
+    return respBuilder.build();
+  } catch (err) {
+    if (isAuthorizationError(err)) {
+      return buildUpdateCardActionResponse(handleAuthorizationError('Bulk Import'));
+    }
+    logAddOnError(
+      'AddOn:onConfirmBulkImport',
+      '[Auto-Gifter] Bulk import confirm error: ' + err,
+      {},
+      err
+    );
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not complete bulk import: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
+  }
 }
 
 /**
@@ -7250,6 +9102,7 @@ function buildCelebrationCard(
     eventId: String(targetEvtId || ''),
     userProps: userProps,
     reminderSaveState: propCtx.reminderSaveState || null,
+    skipCalendarListFetch: true,
   });
   if (reminderSettingsSection) {
     card.addSection(reminderSettingsSection);
@@ -11042,16 +12895,57 @@ function onSelectRecipientRegion(e) {
  *
  * @return {Array<Object>} CalendarListEntry objects
  */
-function getCalendarsToScan() {
+function getCalendarsToScan(userProps) {
   var cals = [];
   var seenIds = {};
   if (typeof Calendar === 'undefined' || !Calendar.Events) return cals;
 
   var all = listAllCalendarListEntries();
+  var savedIds = getSavedSelectedCalendarIds(userProps);
+
+  if (Array.isArray(savedIds) && savedIds.length > 0) {
+    var savedSet = {};
+    for (var s = 0; s < savedIds.length; s++) {
+      savedSet[String(savedIds[s]).toLowerCase()] = true;
+    }
+
+    for (var j = 0; j < all.length; j++) {
+      var cal = all[j];
+      if (!cal || !cal.id) continue;
+      if (cal.hidden === true || cal.deleted === true) continue;
+      var calRole = String(cal.accessRole || 'owner').toLowerCase();
+      if (calRole !== 'owner' && calRole !== 'writer' && calRole !== 'reader') continue;
+
+      var calIdLower = String(cal.id).toLowerCase();
+      if (seenIds[calIdLower]) continue;
+
+      var isPrimaryMatch = (cal.primary === true || cal.id === 'primary') && savedSet['primary'];
+      if (savedSet[calIdLower] || isPrimaryMatch) {
+        cals.push(cal);
+        seenIds[calIdLower] = true;
+        if (cal.primary || cal.id === 'primary') {
+          seenIds['primary'] = true;
+        }
+      }
+    }
+
+    if (cals.length > 0) {
+      return cals;
+    }
+    if (savedSet['primary']) {
+      return [{ id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' }];
+    }
+  }
+
   var primaryAdded = false;
 
   for (var p = 0; p < all.length; p++) {
-    if (all[p] && (all[p].primary || all[p].id === 'primary')) {
+    if (
+      all[p] &&
+      all[p].hidden !== true &&
+      all[p].deleted !== true &&
+      (all[p].primary || all[p].id === 'primary')
+    ) {
       cals.push(all[p]);
       seenIds['primary'] = true;
       if (all[p].id) seenIds[String(all[p].id).toLowerCase()] = true;
@@ -11068,25 +12962,11 @@ function getCalendarsToScan() {
   for (var k = 0; k < all.length; k++) {
     var aCal = all[k];
     if (!aCal || !aCal.id) continue;
+    if (aCal.hidden === true || aCal.deleted === true) continue;
     var aId = String(aCal.id).toLowerCase();
     if (seenIds[aId]) continue;
 
-    var cName = String(aCal.summary || '').toLowerCase();
-    var isOwned = aCal.accessRole === 'owner';
-    var isHolidayOrObservance =
-      aId.indexOf('holiday') !== -1 ||
-      aId.indexOf('group.v.calendar.google.com') !== -1 ||
-      cName.indexOf('holiday') !== -1 ||
-      cName.indexOf('observance') !== -1 ||
-      cName.indexOf('festivo') !== -1 ||
-      cName.indexOf('feriado') !== -1 ||
-      cName.indexOf('dia') !== -1;
-    var isContacts =
-      aId.indexOf('contacts') !== -1 ||
-      cName.indexOf('birthday') !== -1 ||
-      cName.indexOf('cumpleaño') !== -1;
-
-    if (isOwned || isHolidayOrObservance || isContacts) {
+    if (isDefaultScannedCalendar(aCal)) {
       cals.push(aCal);
       seenIds[aId] = true;
     }
@@ -11474,8 +13354,9 @@ function onSyncAllCelebrations(e) {
       params.pageOffset !== undefined ? parseInt(String(params.pageOffset), 10) : 0;
     var pageOffset = isNaN(rawPageOffset) || rawPageOffset < 0 ? 0 : rawPageOffset;
 
+    var syncUserProps = readUserPropertiesBulk();
     // Retrieve primary and relevant celebration / observance calendars
-    var cals = getCalendarsToScan();
+    var cals = getCalendarsToScan(syncUserProps);
     if (!Array.isArray(cals)) {
       cals = [];
     }
@@ -11486,7 +13367,6 @@ function onSyncAllCelebrations(e) {
       );
     }
     var defaultTimeZone = extractPrimaryTimeZone(cals) || resolveUserTimeZone();
-    var syncUserProps = readUserPropertiesBulk();
     var syncIgnoredEvents = syncUserProps
       ? parseIgnoredEventsFromMap(syncUserProps)
       : getIgnoredEvents();
@@ -12378,12 +14258,12 @@ function autoSyncWeeklyTrigger() {
       // Self-heal obsolete/duplicate triggers on every background run without requiring manual sync
       pruneObsoleteTriggers(true);
 
-      var weeklyCals = getCalendarsToScan();
+      var weeklyUserProps = readUserPropertiesBulk();
+      var weeklyCals = getCalendarsToScan(weeklyUserProps);
       if (!Array.isArray(weeklyCals)) {
         weeklyCals = [];
       }
       var weeklyDefaultTimeZone = extractPrimaryTimeZone(weeklyCals) || resolveUserTimeZone();
-      var weeklyUserProps = readUserPropertiesBulk();
       var weeklyReminderPrefs = weeklyUserProps
         ? parseUserReminderPreferencesFromMap(weeklyUserProps)
         : getUserReminderPreferences();
@@ -12849,6 +14729,28 @@ if (typeof module !== 'undefined' && module.exports) {
     testEnrichmentInEditor: testEnrichmentInEditor,
     forceReauthorization: forceReauthorization,
     listAllCalendarListEntries: listAllCalendarListEntries,
+    normalizeAccessibleCalendars: normalizeAccessibleCalendars,
+    isDefaultScannedCalendar: isDefaultScannedCalendar,
+    formatCalendarPickerLabel: formatCalendarPickerLabel,
+    getSavedSelectedCalendarIds: getSavedSelectedCalendarIds,
+    saveSelectedCalendarIds: saveSelectedCalendarIds,
+    readCachedAccessibleCalendars: readCachedAccessibleCalendars,
+    writeCachedAccessibleCalendars: writeCachedAccessibleCalendars,
+    onRefreshCalendarList: onRefreshCalendarList,
+    getCalendarsToScan: getCalendarsToScan,
+    parseGasBulkImportText: parseGasBulkImportText,
+    getWritableCalendarsForImport: getWritableCalendarsForImport,
+    validateWritableImportTargetCalendar: validateWritableImportTargetCalendar,
+    buildBulkImportCard: buildBulkImportCard,
+    buildBulkImportPreviewCard: buildBulkImportPreviewCard,
+    onOpenBulkImport: onOpenBulkImport,
+    onPreviewBulkImport: onPreviewBulkImport,
+    onEditBulkImportInput: onEditBulkImportInput,
+    onConfirmBulkImport: onConfirmBulkImport,
+    SELECTED_CALENDAR_IDS_PROP_KEY: SELECTED_CALENDAR_IDS_PROP_KEY,
+    CACHED_CALENDAR_LIST_CACHE_KEY: CACHED_CALENDAR_LIST_CACHE_KEY,
+    CACHED_CALENDAR_LIST_PROP_KEY: CACHED_CALENDAR_LIST_PROP_KEY,
+    BULK_IMPORT_MAX_ROWS: BULK_IMPORT_MAX_ROWS,
     listEventsInRange: listEventsInRange,
     scanCelebrationsInWindow: scanCelebrationsInWindow,
     isRetryableCalendarApiError: isRetryableCalendarApiError,

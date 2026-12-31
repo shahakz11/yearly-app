@@ -8987,6 +8987,11 @@
 
     function updateImportConfirmButtonLabel() {
       var confirmBtn = document.getElementById('importConfirmBtn');
+      var clearBtn = document.getElementById('importClearBtn');
+      var isRetry = Boolean(parsedImportState && parsedImportState.isRetry);
+      if (clearBtn) {
+        clearBtn.textContent = isRetry ? 'Dismiss' : 'Clear';
+      }
       if (!confirmBtn) return;
       var selectedCount = 0;
       if (parsedImportState && Array.isArray(parsedImportState.rows)) {
@@ -8996,7 +9001,8 @@
           }
         }
       }
-      confirmBtn.textContent = 'Import Selected (' + selectedCount + ')';
+      confirmBtn.textContent =
+        (isRetry ? 'Retry Failed (' : 'Import Selected (') + selectedCount + ')';
       confirmBtn.disabled = selectedCount === 0;
     }
 
@@ -9006,6 +9012,8 @@
       var summaryEl = document.getElementById('importPreviewSummary');
       var listEl = document.getElementById('importPreviewList');
       var progressEl = document.getElementById('importProgressText');
+      var clearBtn = document.getElementById('importClearBtn');
+      var isRetry = Boolean(parsed && parsed.isRetry);
 
       if (!previewPanel || !listEl) return;
       if (progressEl) {
@@ -9016,6 +9024,7 @@
       if (!parsed || !Array.isArray(parsed.rows) || parsed.rows.length === 0) {
         previewPanel.classList.add('hidden');
         listEl.innerHTML = '';
+        if (clearBtn) clearBtn.textContent = 'Clear';
         setCreatorFeedback(
           'importFeedback',
           'No celebration rows found in that file. Try a CSV with Name and Date columns or an .ics calendar export.',
@@ -9028,22 +9037,47 @@
       previewPanel.classList.remove('hidden');
 
       if (summaryEl) {
-        summaryEl.textContent =
-          parsed.validCount +
-          ' ready · ' +
-          parsed.duplicateCount +
-          ' duplicate' +
-          (parsed.duplicateCount === 1 ? '' : 's') +
-          ' · ' +
-          parsed.invalidCount +
-          ' invalid';
+        summaryEl.innerHTML = '';
+        if (isRetry) {
+          var importedCount =
+            typeof parsed.importedCount === 'number' && parsed.importedCount > 0
+              ? parsed.importedCount
+              : 0;
+          var failedCount =
+            typeof parsed.failedCount === 'number' ? parsed.failedCount : parsed.rows.length;
+          if (importedCount > 0) {
+            var importedSpan = document.createElement('span');
+            importedSpan.textContent = importedCount + ' imported · ';
+            summaryEl.appendChild(importedSpan);
+          }
+          var failedSpan = document.createElement('span');
+          failedSpan.className = 'import-summary-failed';
+          failedSpan.textContent = failedCount + ' failed';
+          summaryEl.appendChild(failedSpan);
+          var suffixSpan = document.createElement('span');
+          suffixSpan.textContent = ' — review and retry';
+          summaryEl.appendChild(suffixSpan);
+        } else {
+          summaryEl.textContent =
+            parsed.validCount +
+            ' ready · ' +
+            parsed.duplicateCount +
+            ' duplicate' +
+            (parsed.duplicateCount === 1 ? '' : 's') +
+            ' · ' +
+            parsed.invalidCount +
+            ' invalid';
+        }
       }
 
       listEl.innerHTML = '';
       for (var i = 0; i < parsed.rows.length; i++) {
         (function (row) {
+          var isFailedRow = Boolean(row.importError);
           var rowEl = document.createElement('label');
-          rowEl.className = 'import-preview-row';
+          rowEl.className = isFailedRow
+            ? 'import-preview-row import-preview-row--failed'
+            : 'import-preview-row';
 
           var checkbox = document.createElement('input');
           checkbox.type = 'checkbox';
@@ -9061,25 +9095,11 @@
           nameSpan.className = 'import-row-name';
           nameSpan.textContent = row.recipientName || '(Missing name)';
 
-          var metaSpan = document.createElement('span');
-          metaSpan.className = 'import-row-meta';
-          var occasionLabel =
-            row.occasion === 'anniversary'
-              ? 'Anniversary'
-              : row.occasion === 'other'
-                ? 'Other'
-                : 'Birthday';
-          metaSpan.textContent =
-            occasionLabel +
-            ' · ' +
-            (row.dateLabel || 'Invalid date') +
-            (row.error ? ' — ' + row.error : '');
-
-          mainDiv.appendChild(nameSpan);
-          mainDiv.appendChild(metaSpan);
-
           var badge = document.createElement('span');
-          if (!row.valid) {
+          if (isFailedRow) {
+            badge.className = 'import-row-badge failed';
+            badge.textContent = 'Failed';
+          } else if (!row.valid) {
             badge.className = 'import-row-badge invalid';
             badge.textContent = 'Invalid';
           } else if (row.isDuplicate) {
@@ -9090,9 +9110,45 @@
             badge.textContent = 'Ready';
           }
 
-          rowEl.appendChild(checkbox);
-          rowEl.appendChild(mainDiv);
-          rowEl.appendChild(badge);
+          var metaSpan = document.createElement('span');
+          metaSpan.className = 'import-row-meta';
+          var occasionLabel =
+            row.occasion === 'anniversary'
+              ? 'Anniversary'
+              : row.occasion === 'other'
+                ? 'Other'
+                : 'Birthday';
+          var rowPrefix = isFailedRow && row.rowNumber ? 'Row #' + row.rowNumber + ' · ' : '';
+          metaSpan.textContent =
+            rowPrefix +
+            occasionLabel +
+            ' · ' +
+            (row.dateLabel || 'Invalid date') +
+            (row.error ? ' — ' + row.error : '');
+
+          if (isFailedRow) {
+            var headerDiv = document.createElement('div');
+            headerDiv.className = 'import-row-header';
+            headerDiv.appendChild(nameSpan);
+            headerDiv.appendChild(badge);
+            mainDiv.appendChild(headerDiv);
+            mainDiv.appendChild(metaSpan);
+
+            var errorSpan = document.createElement('span');
+            errorSpan.className = 'import-row-error';
+            errorSpan.textContent = String(row.importError);
+            mainDiv.appendChild(errorSpan);
+
+            rowEl.appendChild(checkbox);
+            rowEl.appendChild(mainDiv);
+          } else {
+            mainDiv.appendChild(nameSpan);
+            mainDiv.appendChild(metaSpan);
+            rowEl.appendChild(checkbox);
+            rowEl.appendChild(mainDiv);
+            rowEl.appendChild(badge);
+          }
+
           listEl.appendChild(rowEl);
         })(parsed.rows[i]);
       }
@@ -9106,9 +9162,11 @@
       var listEl = document.getElementById('importPreviewList');
       var fileInput = document.getElementById('importFileInput');
       var progressEl = document.getElementById('importProgressText');
+      var clearBtn = document.getElementById('importClearBtn');
       if (previewPanel) previewPanel.classList.add('hidden');
       if (listEl) listEl.innerHTML = '';
       if (fileInput) fileInput.value = '';
+      if (clearBtn) clearBtn.textContent = 'Clear';
       if (progressEl) {
         progressEl.textContent = '';
         progressEl.classList.add('hidden');
@@ -9144,6 +9202,28 @@
       }
     }
 
+    function buildFailedImportRow(row, errorMessage) {
+      return {
+        index: row.index,
+        rowNumber: row.rowNumber,
+        recipientName: row.recipientName,
+        occasion: row.occasion,
+        month: row.month,
+        day: row.day,
+        dateLabel: row.dateLabel,
+        repeatYearly: row.repeatYearly,
+        valid: true,
+        isDuplicate: false,
+        duplicateReason: null,
+        error: null,
+        selected: true,
+        importError:
+          errorMessage && String(errorMessage).trim()
+            ? String(errorMessage).trim()
+            : 'Failed to create celebration.',
+      };
+    }
+
     async function handleImportConfirm() {
       if (!parsedImportState || !Array.isArray(parsedImportState.rows)) {
         return { ok: false, importedCount: 0, failedCount: 0 };
@@ -9170,7 +9250,9 @@
       if (progressEl) progressEl.classList.remove('hidden');
 
       var createdCelebrations = [];
+      var failedRows = [];
       var failedCount = 0;
+      var currentFormat = parsedImportState.format || 'csv';
 
       try {
         if (progressEl) {
@@ -9204,32 +9286,77 @@
             batchRes && Array.isArray(batchRes.createdCelebrations)
               ? batchRes.createdCelebrations
               : [];
+          if (
+            batchRes &&
+            Array.isArray(batchRes.results) &&
+            batchRes.results.length === selectedRows.length
+          ) {
+            for (var rIdx = 0; rIdx < selectedRows.length; rIdx++) {
+              var rowRes = batchRes.results[rIdx];
+              if (!(rowRes && rowRes.ok)) {
+                failedRows.push(
+                  buildFailedImportRow(
+                    selectedRows[rIdx],
+                    (rowRes && rowRes.error) || (batchRes && batchRes.error)
+                  )
+                );
+              }
+            }
+          } else {
+            var batchReportedFailed =
+              batchRes && typeof batchRes.failedCount === 'number'
+                ? batchRes.failedCount
+                : selectedRows.length - createdCelebrations.length;
+            if (batchReportedFailed > 0 || (batchRes && batchRes.authFailed)) {
+              var batchError =
+                (batchRes && batchRes.error) ||
+                (batchRes && batchRes.authFailed
+                  ? 'Google authorization was not completed.'
+                  : 'Failed to create celebration.');
+              for (var fIdx = 0; fIdx < selectedRows.length; fIdx++) {
+                if (createdCelebrations.length === 0 || (batchRes && batchRes.authFailed)) {
+                  failedRows.push(buildFailedImportRow(selectedRows[fIdx], batchError));
+                }
+              }
+            }
+          }
           failedCount =
-            batchRes && typeof batchRes.failedCount === 'number'
-              ? batchRes.failedCount
-              : selectedRows.length - createdCelebrations.length;
+            failedRows.length > 0
+              ? failedRows.length
+              : batchRes && typeof batchRes.failedCount === 'number'
+                ? batchRes.failedCount
+                : selectedRows.length - createdCelebrations.length;
         } else {
           var sharedAuthState = null;
           var preloadedSettings =
             typeof storage.getSettings === 'function' ? await storage.getSettings() : undefined;
           for (var i = 0; i < rowInputs.length; i++) {
-            var res = await storage.createCelebrationEvent(rowInputs[i], {
-              interactive: i === 0,
-              authState: sharedAuthState,
-              settings: preloadedSettings,
-              recipientProfiles: loadedRecipientProfiles,
-              skipCacheUpdate: true,
-            });
+            var res;
+            try {
+              res = await storage.createCelebrationEvent(rowInputs[i], {
+                interactive: i === 0,
+                authState: sharedAuthState,
+                settings: preloadedSettings,
+                recipientProfiles: loadedRecipientProfiles,
+                skipCacheUpdate: true,
+              });
+            } catch (err) {
+              res = {
+                ok: false,
+                error: err && err.message ? err.message : String(err),
+              };
+            }
             if (res && res.ok) {
               if (res.authState) sharedAuthState = res.authState;
               if (res.celebration) createdCelebrations.push(res.celebration);
             } else {
-              failedCount += 1;
+              failedRows.push(buildFailedImportRow(selectedRows[i], res && res.error));
             }
             if (progressEl) {
               progressEl.textContent = 'Importing ' + (i + 1) + ' of ' + rowInputs.length + '...';
             }
           }
+          failedCount = failedRows.length;
         }
 
         if (createdCelebrations.length > 0) {
@@ -9238,25 +9365,61 @@
           if (typeof storage.saveCachedCelebrations === 'function') {
             await storage.saveCachedCelebrations(loadedCelebrations);
           }
-          clearImportPreview();
-          setQuickAddPanelOpen(false);
           renderCelebrationsPage();
-          renderSyncFeedbackBanner(
-            'success',
-            'Imported ' +
-              createdCelebrations.length +
-              ' celebration' +
-              (createdCelebrations.length === 1 ? '' : 's') +
-              ' to Google Calendar' +
-              (failedCount > 0 ? ' (' + failedCount + ' failed).' : '.'),
-            false
-          );
+        }
+
+        if (failedRows.length === 0) {
+          if (createdCelebrations.length > 0) {
+            clearImportPreview();
+            setQuickAddPanelOpen(false);
+            renderSyncFeedbackBanner(
+              'success',
+              'Imported ' +
+                createdCelebrations.length +
+                ' celebration' +
+                (createdCelebrations.length === 1 ? '' : 's') +
+                ' to Google Calendar.',
+              false
+            );
+          } else {
+            setCreatorFeedback(
+              'importFeedback',
+              'Could not import selected celebrations. Please check your Google Calendar connection.',
+              'error'
+            );
+          }
         } else {
-          setCreatorFeedback(
-            'importFeedback',
-            'Could not import selected celebrations. Please check your Google Calendar connection.',
-            'error'
-          );
+          if (createdCelebrations.length > 0) {
+            setQuickAddPanelOpen(true);
+            renderSyncFeedbackBanner(
+              'success',
+              'Imported ' +
+                createdCelebrations.length +
+                ' celebration' +
+                (createdCelebrations.length === 1 ? '' : 's') +
+                ' to Google Calendar (' +
+                failedRows.length +
+                ' failed).',
+              false
+            );
+          }
+          renderImportPreview({
+            format: currentFormat,
+            rows: failedRows,
+            validCount: failedRows.length,
+            duplicateCount: 0,
+            invalidCount: 0,
+            isRetry: true,
+            importedCount: createdCelebrations.length,
+            failedCount: failedRows.length,
+          });
+          if (createdCelebrations.length === 0) {
+            setCreatorFeedback(
+              'importFeedback',
+              'Could not import selected celebrations. Please check your Google Calendar connection.',
+              'error'
+            );
+          }
         }
 
         return {
@@ -9265,9 +9428,13 @@
           failedCount: failedCount,
         };
       } finally {
-        if (confirmBtn) confirmBtn.disabled = false;
         if (clearBtn) clearBtn.disabled = false;
         if (progressEl) progressEl.classList.add('hidden');
+        if (parsedImportState) {
+          updateImportConfirmButtonLabel();
+        } else if (confirmBtn) {
+          confirmBtn.disabled = false;
+        }
       }
     }
 
