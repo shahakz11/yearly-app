@@ -309,7 +309,7 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       const history = Observability.getGiftHistory();
       expect(history.length).toBeLessThanOrEqual(Observability.MAX_GIFT_HISTORY_ENTRIES);
       expect(history[0].recipientName).toBe('Friend 44');
-      expect(history[0].status).toBe('sent');
+      expect(history[0].status).toBe('ordered');
     });
 
     it('logs persistence failures explicitly to console.error instead of silently swallowing them', () => {
@@ -639,12 +639,12 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         eventDate: '2026-09-14',
         year: 2026,
         giftName: 'Gift sent',
-        status: 'sent',
+        status: 'ordered',
       });
       expect(history[0].brand).toBeUndefined();
     });
 
-    it('keeps legacy AUTOGIFTER_GIFT_HISTORY entries without calendarId or brand readable', () => {
+    it('keeps legacy AUTOGIFTER_GIFT_HISTORY entries without calendarId or brand readable and maps legacy sent status to ordered', () => {
       const legacyEntries = [
         {
           timestamp: '2026-05-01T12:00:00.000Z',
@@ -664,11 +664,13 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       const history = Observability.getGiftHistory();
       expect(history).toHaveLength(1);
       expect(history[0].eventId).toBe('evt-legacy-1');
+      expect(history[0].status).toBe('ordered');
       expect(history[0].calendarId).toBeUndefined();
       expect(history[0].brand).toBeUndefined();
-      expect(Observability.findGiftHistoryRecord({ eventId: 'evt-legacy-1', year: 2026 })).toEqual(
-        legacyEntries[0]
-      );
+      expect(Observability.findGiftHistoryRecord({ eventId: 'evt-legacy-1', year: 2026 })).toEqual({
+        ...legacyEntries[0],
+        status: 'ordered',
+      });
     });
 
     it('reads gift history from preloaded userProps map with zero PropertiesService RPCs', () => {
@@ -728,6 +730,193 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
         getPropSpy.mockRestore();
         getPropsSpy.mockRestore();
       }
+    });
+  });
+
+  describe('8. Enriched Gift Tracker Schema, Update Helper & 7500-Byte Budget', () => {
+    it('updates status, https:// trackingUrl, and thankYouNote in place via updateGiftHistory and rejects non-HTTPS URLs', () => {
+      Observability.recordGiftHistory({
+        eventId: 'evt-track-1',
+        recipientName: 'Maya Patel',
+        celebrationType: 'birthday',
+        eventDate: '2026-03-14',
+        giftName: 'Sunny Citrus Bouquet',
+        brand: 'FloristOne',
+        giftCode: 'T152-1A',
+        status: 'ordered',
+      });
+
+      const rejectedHttp = Observability.updateGiftHistory('evt-track-1', {
+        trackingUrl: 'http://insecure.example.com/track/1',
+      });
+      expect(rejectedHttp.ok).toBe(false);
+      expect(rejectedHttp.error).toContain('https://');
+
+      const rejectedJs = Observability.updateGiftHistory('evt-track-1', {
+        trackingUrl: 'javascript:alert(1)',
+      });
+      expect(rejectedJs.ok).toBe(false);
+
+      const longNote = 'A'.repeat(200);
+      const updated = Observability.updateGiftHistory('evt-track-1', {
+        status: 'delivered',
+        trackingUrl: 'https://carrier.example.com/track/9988',
+        thankYouNote: longNote,
+      });
+      expect(updated.ok).toBe(true);
+      expect(updated.record?.status).toBe('delivered');
+      expect(updated.record?.trackingUrl).toBe('https://carrier.example.com/track/9988');
+      expect(updated.record?.thankYouNote).toHaveLength(140);
+
+      const reloaded = Observability.getGiftHistory();
+      expect(reloaded[0]).toMatchObject({
+        eventId: 'evt-track-1',
+        status: 'delivered',
+        trackingUrl: 'https://carrier.example.com/track/9988',
+        giftCode: 'T152-1A',
+      });
+      expect(reloaded[0].thankYouNote).toHaveLength(140);
+    });
+
+    it('keeps UserProperties writes strictly under 7500 bytes even when 30 entries include max-length notes and tracking URLs', () => {
+      const maxNote = 'N'.repeat(160);
+      const maxUrl = 'https://track.example.com/order/' + 'x'.repeat(220);
+
+      for (let i = 0; i < 30; i++) {
+        const persisted = Observability.recordGiftHistory({
+          eventId: `evt_full_${i}`,
+          recipientName: `Recipient Number ${i}`,
+          celebrationType: 'birthday',
+          eventDate: `2026-04-${String((i % 28) + 1).padStart(2, '0')}`,
+          giftName: `Bouquet Arrangement ${i}`,
+          brand: 'FloristOne',
+          status: 'delivered',
+          trackingUrl: maxUrl,
+          thankYouNote: maxNote,
+          giftCode: 'T152-1A',
+        });
+        expect(persisted).toBe(true);
+
+        const raw = MockPropertiesService.getUserProperties().getProperty(
+          Observability.GIFT_HISTORY_PROP_KEY
+        );
+        expect(raw).toBeTruthy();
+        expect(Buffer.byteLength(raw!, 'utf8')).toBeLessThanOrEqual(
+          Observability.MAX_PROPERTY_BYTES
+        );
+      }
+
+      const history = Observability.getGiftHistory();
+      expect(history.length).toBeGreaterThan(0);
+      expect(history[0].thankYouNote).toHaveLength(140);
+      expect(history[0].trackingUrl).toHaveLength(200);
+    });
+  });
+
+  describe('9. Exported utf8ByteLength & Consolidated Ring-Buffer Helpers', () => {
+    it('exports Observability.utf8ByteLength and computes exact UTF-8 byte lengths with Buffer fallback', () => {
+      expect(typeof Observability.utf8ByteLength).toBe('function');
+      expect(Observability.utf8ByteLength('')).toBe(0);
+      expect(Observability.utf8ByteLength(null as any)).toBe(0);
+      expect(Observability.utf8ByteLength('hello')).toBe(5);
+      // 2-byte accented, 3-byte CJK, 4-byte emoji
+      const sample = 'Café 誕生日 🎂';
+      const expected = Buffer.byteLength(sample, 'utf8');
+      expect(Observability.utf8ByteLength(sample)).toBe(expected);
+
+      const origNewBlob = (global as any).Utilities.newBlob;
+      try {
+        (global as any).Utilities.newBlob = undefined;
+        expect(Observability.utf8ByteLength(sample)).toBe(expected);
+      } finally {
+        (global as any).Utilities.newBlob = origNewBlob;
+      }
+    });
+
+    it('appendBoundedUserRingBuffer logs corrupted JSON reset once and persists new record via writeBoundedUserRingBuffer', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty(Observability.HEALTH_LOGS_PROP_KEY, '{corrupted-json');
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const ok = Observability.recordHealthLog({
+          severity: 'WARN',
+          component: 'CorruptRecovery',
+          message: 'Recovered after corrupt JSON',
+        });
+        expect(ok).toBe(true);
+        const corruptCalls = errSpy.mock.calls.filter((args) =>
+          args.join(' ').includes('Corrupted JSON')
+        );
+        expect(corruptCalls).toHaveLength(1);
+
+        const logs = Observability.getHealthLogs();
+        expect(logs).toHaveLength(1);
+        expect(logs[0].message).toBe('Recovered after corrupt JSON');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    it('appendBoundedUserRingBuffer logs getProperty and setProperty failures exactly once each', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const getPropSpy = jest.spyOn(userProps, 'getProperty').mockImplementationOnce(() => {
+        throw new Error('Simulated getProperty boom');
+      });
+      try {
+        expect(
+          Observability.recordHealthLog({
+            severity: 'ERROR',
+            component: 'FailureCountTest',
+            message: 'getProperty failure',
+          })
+        ).toBe(false);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0].join(' ')).toContain('Simulated getProperty boom');
+      } finally {
+        getPropSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+
+      const errSpy2 = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const setPropSpy = jest.spyOn(userProps, 'setProperty').mockImplementationOnce(() => {
+        throw new Error('Simulated setProperty boom');
+      });
+      try {
+        expect(
+          Observability.recordHealthLog({
+            severity: 'ERROR',
+            component: 'FailureCountTest',
+            message: 'setProperty failure',
+          })
+        ).toBe(false);
+        expect(errSpy2).toHaveBeenCalledTimes(1);
+        expect(errSpy2.mock.calls[0].join(' ')).toContain('Simulated setProperty boom');
+      } finally {
+        setPropSpy.mockRestore();
+        errSpy2.mockRestore();
+      }
+    });
+
+    it('getGiftHistory returns newest-first entries, normalizes legacy status, and respects positive limits', () => {
+      for (let i = 1; i <= 5; i++) {
+        Observability.recordGiftHistory({
+          eventId: `evt_order_${i}`,
+          recipientName: `Person ${i}`,
+          celebrationType: 'birthday',
+          eventDate: `2026-06-0${i}`,
+          status: 'sent',
+        });
+      }
+
+      const top2 = Observability.getGiftHistory(2);
+      expect(top2).toHaveLength(2);
+      expect(top2[0].eventId).toBe('evt_order_5');
+      expect(top2[0].status).toBe('ordered');
+      expect(top2[1].eventId).toBe('evt_order_4');
+
+      expect(Observability.getGiftHistory(0)).toHaveLength(5);
+      expect(Observability.getGiftHistory(-2)).toHaveLength(5);
     });
   });
 });

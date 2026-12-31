@@ -43,6 +43,7 @@
     var DEFAULT_MAX_PROFILE_TAGS = 10;
     var DEFAULT_MAX_TAG_LENGTH = 40;
     var DEFAULT_NOTES_DEBOUNCE_MS = 400;
+    var claimLinkInputIdCounter = 0;
     var DEFAULT_COPY_RESET_MS = 1500;
     var DEFAULT_SHARE_HINT =
       'Copy, WhatsApp & Email share the greeting until you paste a gift link';
@@ -289,15 +290,23 @@
       var claimLinkWrap = document.createElement('div');
       claimLinkWrap.className = classes.claimLinkWrap || 'autogifter-claim-link-wrap';
 
+      var claimLinkInputId =
+        (classes.claimLinkInput || 'autogifter-claim-link-input') + '-' + ++claimLinkInputIdCounter;
       var claimLinkLabel = document.createElement('label');
       claimLinkLabel.className = classes.claimLinkLabel || 'autogifter-claim-link-label';
+      claimLinkLabel.htmlFor = claimLinkInputId;
+      claimLinkLabel.setAttribute('for', claimLinkInputId);
       claimLinkLabel.textContent = 'Paste claim link to share (optional)';
 
       var claimLinkInput = document.createElement('input');
       claimLinkInput.type = 'url';
+      claimLinkInput.id = claimLinkInputId;
       claimLinkInput.className = classes.claimLinkInput || 'autogifter-claim-link-input';
       claimLinkInput.placeholder = 'https://...';
-      claimLinkInput.setAttribute('aria-label', 'Attach gift link for ' + recipientName);
+      claimLinkInput.setAttribute(
+        'aria-label',
+        'Paste claim link to share (optional) for ' + recipientName
+      );
       claimLinkInput.addEventListener('input', function () {
         pastedClaimUrl = claimLinkInput.value || '';
         var hasValidClaimNow = Boolean(
@@ -524,7 +533,7 @@
       var addTagBtn = document.createElement('button');
       addTagBtn.type = 'button';
       addTagBtn.className = classes.addTagBtn || 'autogifter-add-tag-btn';
-      addTagBtn.setAttribute('aria-label', 'Add interest tag for ' + recipientName);
+      addTagBtn.setAttribute('aria-label', 'Add tag for ' + recipientName);
       setLabel(addTagBtn, '+', 'Add tag');
 
       var tagInput = document.createElement('input');
