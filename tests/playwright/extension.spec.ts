@@ -3049,4 +3049,335 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await calPage.close();
     }
   });
+
+  test('WCAG 2.2 AA focus-visible two-color rings and >= 24x24px pointer targets (light & dark modes)', async () => {
+    test.setTimeout(60000);
+    const assertTwoColorFocusVisible = async (
+      page: import('@playwright/test').Page,
+      locator: import('@playwright/test').Locator,
+      expectedOutlineColor: string,
+      expectedInnerColor: string
+    ) => {
+      await expect(locator).toBeVisible();
+      await locator.focus();
+      const hasFocusVisible = await locator.evaluate((el) => el.matches(':focus-visible'));
+      if (!hasFocusVisible) {
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+      }
+      await expect
+        .poll(async () =>
+          locator.evaluate((el) => {
+            const st = getComputedStyle(el);
+            return {
+              focusVisible: el.matches(':focus-visible'),
+              outlineStyle: st.outlineStyle,
+              outlineWidth: parseFloat(st.outlineWidth || '0'),
+              outlineColor: st.outlineColor,
+              boxShadow: st.boxShadow,
+            };
+          })
+        )
+        .toEqual({
+          focusVisible: true,
+          outlineStyle: 'solid',
+          outlineWidth: expect.any(Number),
+          outlineColor: expectedOutlineColor,
+          boxShadow: expect.stringContaining(expectedInnerColor),
+        });
+      const width = await locator.evaluate((el) =>
+        parseFloat(getComputedStyle(el).outlineWidth || '0')
+      );
+      expect(width).toBeGreaterThanOrEqual(2);
+    };
+
+    const assertTargetsAtLeast24pxNoOverlap = async (
+      locator: import('@playwright/test').Locator
+    ) => {
+      const count = await locator.count();
+      expect(count).toBeGreaterThan(0);
+      const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+      for (let i = 0; i < count; i += 1) {
+        const el = locator.nth(i);
+        await expect(el).toBeVisible();
+        const box = await el.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.width).toBeGreaterThanOrEqual(24);
+        expect(box!.height).toBeGreaterThanOrEqual(24);
+        boxes.push(box!);
+      }
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          const a = boxes[i];
+          const b = boxes[j];
+          const separated =
+            a.x + a.width <= b.x + 0.5 ||
+            b.x + b.width <= a.x + 0.5 ||
+            a.y + a.height <= b.y + 0.5 ||
+            b.y + b.height <= a.y + 0.5;
+          expect(separated).toBe(true);
+        }
+      }
+    };
+
+    const soon = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    const soonStr = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(
+      soon.getDate()
+    ).padStart(2, '0')}`;
+    const seededCelebrations = [
+      {
+        id: 'evt-wcag-maya',
+        title: "Maya's Birthday",
+        name: 'Maya',
+        occasion: 'birthday',
+        date: soonStr,
+        daysUntil: 3,
+        calendarId: 'primary',
+        calendarName: 'Primary',
+      },
+      {
+        id: 'evt-wcag-alex',
+        title: "Alex's Anniversary",
+        name: 'Alex',
+        occasion: 'anniversary',
+        date: soonStr,
+        daysUntil: 5,
+        calendarId: 'primary',
+        calendarName: 'Primary',
+      },
+    ];
+
+    // 1. Popup checks in both light and dark color schemes
+    calendarApiMock = null;
+    const popupPage = await context.newPage();
+    try {
+      await popupPage.setViewportSize({ width: 380, height: 600 });
+      await popupPage.addInitScript((targetDateStr: string) => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb: (token: string) => void) => {
+              if (typeof cb === 'function') cb('mock-wcag-oauth-token');
+            },
+          });
+        }
+        const origFetch = g.fetch;
+        g.fetch = (input: any, init?: any) => {
+          const url = typeof input === 'string' ? input : input?.url || '';
+          if (url.includes('googleapis.com/calendar/v3/users/me/calendarList')) {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  items: [
+                    { id: 'primary', summary: 'Primary', primary: true, accessRole: 'owner' },
+                  ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+              )
+            );
+          }
+          if (url.includes('googleapis.com/calendar/v3')) {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  items: [
+                    {
+                      id: 'evt-wcag-maya',
+                      summary: "Maya's Birthday",
+                      start: { date: targetDateStr },
+                    },
+                    {
+                      id: 'evt-wcag-alex',
+                      summary: "Alex's Anniversary",
+                      start: { date: targetDateStr },
+                    },
+                  ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+              )
+            );
+          }
+          return origFetch
+            ? origFetch(input, init)
+            : Promise.reject(new Error('fetch unavailable'));
+        };
+      }, soonStr);
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await popupPage.evaluate(async (celebrations) => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        localStorage.clear();
+        await new Promise<void>((resolve) => chromeApi.storage.local.clear(() => resolve()));
+        await new Promise<void>((resolve) => chromeApi.storage.sync.clear(() => resolve()));
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.sync.set(
+            {
+              hasConnectedCalendar: true,
+              recipientProfiles: {
+                maya: { tags: ['Peonies', 'Matcha'], notes: 'Pastel roses' },
+              },
+            },
+            () => resolve()
+          )
+        );
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_cached_celebrations: celebrations,
+              autogifter_cache_updated_at: Date.now(),
+            },
+            () => resolve()
+          )
+        );
+      }, seededCelebrations);
+
+      await popupPage.reload({ waitUntil: 'domcontentloaded' });
+      await expect(popupPage.locator('.celebration-card').first()).toBeVisible({
+        timeout: 10000,
+      });
+
+      // Verify no horizontal overflow at 380px popup width
+      const scrollWidth = await popupPage.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollWidth).toBeLessThanOrEqual(380);
+
+      // Open filter drawer and expand first celebration card once
+      await popupPage.locator('.btn-filter-toggle').click();
+      await popupPage.locator('.celebration-card').first().click();
+      await expect(popupPage.locator('.popup-gift-notes-input').first()).toBeVisible();
+
+      // Add two tags via the UI so multiple .popup-tag-remove buttons are rendered
+      const popupAddTagBtn = popupPage.locator('.popup-add-tag-btn').first();
+      const popupTagInput = popupPage.locator('.popup-tag-input').first();
+      for (const label of ['Peonies', 'Matcha']) {
+        await popupAddTagBtn.click();
+        await popupTagInput.fill(label);
+        await popupTagInput.press('Enter');
+      }
+
+      // Expand claim-link disclosure
+      await popupPage.locator('.btn-claim-link-disclosure').first().click();
+      await expect(popupPage.locator('.popup-claim-link-input').first()).toBeVisible();
+
+      // Target-size checks for filter chips, tag remove buttons, add-tag button, and claim-link disclosure
+      await assertTargetsAtLeast24pxNoOverlap(popupPage.locator('.occasion-filter-chip'));
+      await assertTargetsAtLeast24pxNoOverlap(popupPage.locator('.popup-tag-remove'));
+      await assertTargetsAtLeast24pxNoOverlap(popupAddTagBtn);
+      await assertTargetsAtLeast24pxNoOverlap(
+        popupPage.locator('.btn-claim-link-disclosure').first()
+      );
+
+      for (const scheme of ['light', 'dark'] as const) {
+        const expectedRing = scheme === 'light' ? 'rgb(190, 18, 60)' : 'rgb(251, 113, 133)';
+        const expectedInner = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)';
+        await popupPage.emulateMedia({ colorScheme: scheme });
+
+        await assertTwoColorFocusVisible(
+          popupPage,
+          popupPage.locator('.celebration-search-input'),
+          expectedRing,
+          expectedInner
+        );
+        await assertTwoColorFocusVisible(
+          popupPage,
+          popupPage.locator('.popup-gift-notes-input').first(),
+          expectedRing,
+          expectedInner
+        );
+        await popupAddTagBtn.click();
+        await assertTwoColorFocusVisible(popupPage, popupTagInput, expectedRing, expectedInner);
+        await popupTagInput.press('Escape');
+        await assertTwoColorFocusVisible(
+          popupPage,
+          popupPage.locator('.popup-claim-link-input').first(),
+          expectedRing,
+          expectedInner
+        );
+
+        await popupPage.locator('#toggleQuickAddBtn').click();
+        await expect(popupPage.locator('#celebrationCreatorCard')).toBeVisible();
+        await assertTwoColorFocusVisible(
+          popupPage,
+          popupPage.locator('#celebrationCreatorCard .creator-input').first(),
+          expectedRing,
+          expectedInner
+        );
+        await assertTwoColorFocusVisible(
+          popupPage,
+          popupPage.locator('#celebrationCreatorCard .creator-select').first(),
+          expectedRing,
+          expectedInner
+        );
+        await popupPage.locator('#toggleQuickAddBtn').click();
+        await expect(popupPage.locator('#celebrationCreatorCard')).toBeHidden();
+      }
+    } finally {
+      await popupPage.close();
+    }
+
+    // 2. Calendar Shadow DOM modal checks in both light and dark color schemes
+    const calPage = await context.newPage();
+    try {
+      await calPage.setViewportSize({ width: 1280, height: 800 });
+      await calPage.emulateMedia({ colorScheme: 'light' });
+      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+
+      const badge = calPage.locator('button.autogifter-badge').first();
+      await expect(badge).toBeVisible({ timeout: 10000 });
+
+      for (const scheme of ['light', 'dark'] as const) {
+        const expectedRing = scheme === 'light' ? 'rgb(190, 18, 60)' : 'rgb(255, 178, 183)';
+        const expectedInner = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)';
+        await calPage.emulateMedia({ colorScheme: scheme });
+        await badge.click();
+
+        const host = calPage.locator('#autogifter-modal-host');
+        await host.waitFor({ state: 'attached', timeout: 10000 });
+        const modalCard = host.locator('.autogifter-modal-card');
+        await expect(modalCard).toBeVisible({ timeout: 10000 });
+        await expect
+          .poll(() => modalCard.evaluate((el) => getComputedStyle(el).transform))
+          .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+
+        // Add two tags so multiple .autogifter-tag-remove buttons are rendered and verified
+        const addTagBtn = host.locator('.autogifter-add-tag-btn');
+        const tagInput = host.locator('.autogifter-tag-input');
+        if ((await host.locator('.autogifter-tag-remove').count()) < 2) {
+          for (const label of ['Tulips', 'Chocolates']) {
+            await addTagBtn.click();
+            await tagInput.fill(label);
+            await tagInput.press('Enter');
+          }
+        }
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-tag-remove'));
+
+        // Focus-visible checks for .autogifter-tag-input, .autogifter-gift-notes-input, and .autogifter-claim-link-input
+        await addTagBtn.click();
+        await assertTwoColorFocusVisible(calPage, tagInput, expectedRing, expectedInner);
+
+        await assertTwoColorFocusVisible(
+          calPage,
+          host.locator('.autogifter-gift-notes-input'),
+          expectedRing,
+          expectedInner
+        );
+
+        await assertTwoColorFocusVisible(
+          calPage,
+          host.locator('.autogifter-claim-link-input'),
+          expectedRing,
+          expectedInner
+        );
+
+        await calPage.keyboard.press('Escape');
+        await expect(host).toHaveCount(0);
+      }
+    } finally {
+      await calPage.close();
+    }
+  });
 });
