@@ -377,8 +377,19 @@
       }
 
       if (shouldScroll && targetScreen) {
+        const stickyHeader =
+          typeof document.querySelector === 'function' ? document.querySelector('header') : null;
+        const headerHeight =
+          stickyHeader && typeof stickyHeader.getBoundingClientRect === 'function'
+            ? Math.ceil(stickyHeader.getBoundingClientRect().height)
+            : 64;
+        const targetTop =
+          typeof targetScreen.getBoundingClientRect === 'function'
+            ? targetScreen.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0)
+            : targetScreen.offsetTop || 0;
+        const scrollGap = 16;
         window.scrollTo({
-          top: Math.max(0, targetScreen.offsetTop - 120),
+          top: Math.max(0, Math.round(targetTop - headerHeight - scrollGap)),
           behavior: getScrollBehavior(),
         });
       }

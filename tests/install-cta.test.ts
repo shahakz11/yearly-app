@@ -1022,5 +1022,92 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(quizJs).toContain('detected_platform: deviceContext.platform');
       expect(quizJs).toContain('device_type: deviceContext.platform');
     });
+
+    it('renders clean, non-redundant bouquet card accessible labels with zero nested parentheses across all 4 SEO guides and platform modes', () => {
+      const seoGuidePaths = [
+        'docs/google-calendar-birthday-reminders/index.html',
+        'docs/how-to-never-forget-birthdays/index.html',
+        'docs/send-flowers-from-google-calendar/index.html',
+        'docs/yearly-vs-calendar-reminders-and-florists/index.html',
+      ];
+
+      let totalBouquetLinks = 0;
+
+      for (const relPath of seoGuidePaths) {
+        const html = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+        expect(html).not.toContain('(<span data-install-label>');
+
+        const slotMatches = [
+          ...html.matchAll(
+            /<div\s+data-install-slot="(bouquet_card_[^"]+)">\s*<a\b([^>]*)>([\s\S]*?)<\/a>\s*<\/div>/gi
+          ),
+        ];
+        expect(slotMatches).toHaveLength(4);
+
+        for (const match of slotMatches) {
+          totalBouquetLinks += 1;
+          const slotName = match[1];
+          const innerHtml = match[3];
+          expect(innerHtml).toContain('Install Yearly to Send');
+          expect(innerHtml).toMatch(/<span\s+class="sr-only"\s+data-install-label>/i);
+
+          const slotEl = new MockElement('div', { 'data-install-slot': slotName });
+          const anchor = slotEl.append(
+            new MockElement('a', {
+              href: CHROME_STORE_URL,
+              'data-install-role': 'primary',
+              'data-cta-location': slotName,
+              'data-cta-target': 'chrome_web_store',
+            })
+          );
+          const srLabel = anchor.append(
+            new MockElement(
+              'span',
+              { 'data-install-label': '' },
+              ['sr-only'],
+              'via Chrome Web Store'
+            )
+          );
+
+          const { YearlyInstallCta } = runInstallCtaSandbox({ slots: [slotEl] });
+
+          const expectedByPlatform: Record<string, { suffix: string; href: string }> = {
+            desktop_chrome: { suffix: 'via Chrome Web Store', href: CHROME_STORE_URL },
+            desktop_edge: { suffix: 'on Edge via Chrome Web Store', href: CHROME_STORE_URL },
+            desktop_non_chromium: {
+              suffix: 'via Google Workspace Add-on',
+              href: WORKSPACE_URL,
+            },
+            mobile: { suffix: 'via Google Workspace Add-on', href: WORKSPACE_URL },
+          };
+
+          for (const [platform, expected] of Object.entries(expectedByPlatform)) {
+            YearlyInstallCta.applyAdaptiveCtas(platform);
+            expect(anchor.getAttribute('href')).toBe(expected.href);
+            expect(srLabel.textContent).toBe(expected.suffix);
+
+            const fullAccessibleName = `Install Yearly to Send ${srLabel.textContent}`;
+            const installCount = (fullAccessibleName.match(/\bInstall\b/gi) || []).length;
+            expect(installCount).toBe(1);
+            expect(fullAccessibleName).not.toMatch(/\([^)]*\(/);
+            expect(fullAccessibleName).not.toContain('(');
+            expect(fullAccessibleName).not.toContain(')');
+          }
+        }
+      }
+
+      expect(totalBouquetLinks).toBe(16);
+
+      // Quiz header secondary CTA uses compact label on desktop_non_chromium
+      const quizHeaderSlot = createInstallSlot('quiz_header');
+      runInstallCtaSandbox({
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+        slots: [quizHeaderSlot.slot],
+      });
+      expect(quizHeaderSlot.primary.getAttribute('href')).toBe(WORKSPACE_URL);
+      expect(quizHeaderSlot.secondary?.getAttribute('href')).toBe(CHROME_STORE_URL);
+      expect(quizHeaderSlot.secondaryLabel?.textContent).toBe('Chrome Extension');
+    });
   });
 });
