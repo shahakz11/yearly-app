@@ -360,13 +360,49 @@ test('All 5 MCP endpoints expose their expected tool sets', async () => {
     const srv = await startTestServer();
     const auth = { Authorization: 'Bearer test-secret-token' };
     const expected = {
-      '/analytics/mcp': ['ga4_get_property_summary', 'ga4_run_report', 'ga4_get_realtime_report', 'ga4_get_yearly_funnel', 'audit_yearly_site', 'gsc_list_sites', 'gsc_query_analytics', 'gsc_inspect_url'],
-      '/gas/mcp': ['gas_get_project_info', 'gas_list_deployments', 'gas_list_versions', 'gas_read_cloud_logs', 'gas_create_version_and_deploy', 'gas_trigger_gated_deploy'],
-      '/cws/mcp': ['cws_get_live_store_listing', 'cws_get_item_status', 'cws_upload_from_github_artifact', 'cws_publish_item', 'cws_trigger_gated_deploy'],
-      '/gwm/mcp': ['gwm_check_live_listing', 'gwm_audit_listing_readiness', 'gwm_sync_addon_deployment', 'gwm_get_marketplace_analytics'],
-      '/ops/mcp': ['github_list_workflow_runs', 'github_get_run_jobs', 'github_check_deploy_secrets', 'github_trigger_deploy_workflow', 'check_external_urls'],
+      '/analytics/mcp': [
+        'ga4_get_property_summary',
+        'ga4_run_report',
+        'ga4_get_realtime_report',
+        'ga4_get_yearly_funnel',
+        'ga4_list_key_events_and_dimensions',
+        'audit_yearly_site',
+        'gsc_list_sites',
+        'gsc_query_analytics',
+        'gsc_inspect_url',
+      ],
+      '/gas/mcp': [
+        'gas_get_project_info',
+        'gas_list_deployments',
+        'gas_list_versions',
+        'gas_list_processes',
+        'gas_read_cloud_logs',
+        'gas_create_version_and_deploy',
+        'gas_trigger_gated_deploy',
+      ],
+      '/cws/mcp': [
+        'cws_get_live_store_listing',
+        'cws_get_item_status',
+        'cws_upload_from_github_artifact',
+        'cws_publish_item',
+        'cws_trigger_gated_deploy',
+      ],
+      '/gwm/mcp': [
+        'gwm_check_live_listing',
+        'gwm_audit_listing_readiness',
+        'gwm_sync_addon_deployment',
+        'gwm_get_marketplace_analytics',
+      ],
+      '/ops/mcp': [
+        'github_list_workflow_runs',
+        'github_get_run_jobs',
+        'github_check_deploy_secrets',
+        'github_trigger_deploy_workflow',
+        'check_external_urls',
+      ],
     };
     try {
+      let totalTools = 0;
       for (const [endpoint, expectedTools] of Object.entries(expected)) {
         const res = await mcpPost(
           srv.baseUrl,
@@ -375,11 +411,42 @@ test('All 5 MCP endpoints expose their expected tool sets', async () => {
           auth,
         );
         assert.equal(res.status, 200, `${endpoint} returned ${res.status}`);
-        const names = (res.json.result?.tools || []).map((t) => t.name);
-        for (const toolName of expectedTools) {
-          assert.ok(names.includes(toolName), `Expected ${toolName} on ${endpoint}, got: ${names.join(', ')}`);
+        const tools = res.json.result?.tools || [];
+        totalTools += tools.length;
+        const names = tools.map((t) => t.name);
+        assert.deepEqual(
+          [...names].sort(),
+          [...expectedTools].sort(),
+          `Unexpected tool inventory on ${endpoint}: ${names.join(', ')}`,
+        );
+        for (const tool of tools) {
+          assert.equal(
+            typeof tool.description,
+            'string',
+            `${endpoint}:${tool.name} should have a string description`,
+          );
+          assert.ok(
+            tool.description.trim().length > 0,
+            `${endpoint}:${tool.name} should have a non-empty description`,
+          );
+          assert.equal(
+            typeof tool.inputSchema,
+            'object',
+            `${endpoint}:${tool.name} should have an object inputSchema`,
+          );
+          assert.notEqual(
+            tool.inputSchema,
+            null,
+            `${endpoint}:${tool.name} should have a non-null inputSchema`,
+          );
+          assert.equal(
+            tool.inputSchema.type,
+            'object',
+            `${endpoint}:${tool.name} inputSchema.type should be 'object'`,
+          );
         }
       }
+      assert.equal(totalTools, 30, `Expected 30 total tools across all 5 endpoints, got ${totalTools}`);
     } finally {
       await srv.close();
     }
