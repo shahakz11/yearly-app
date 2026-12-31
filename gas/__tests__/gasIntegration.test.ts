@@ -7501,4 +7501,134 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(diffDays).toBeLessThanOrEqual(8.5);
     });
   });
+
+  describe('Consolidated reminder argument parsing, normalizeAlertHour, and UTF-8 delegation', () => {
+    it('supports polymorphic (reminders, prefs, timeZone) arguments across buildPopupRemindersPayload, remindersAlreadyMatch, and applyPopupReminders', () => {
+      // Timed event at 15:00 UTC (11:00 AM America/New_York in EDT, 08:00 AM America/Los_Angeles in PDT)
+      const baseEvent = {
+        id: 'evt_poly_1',
+        summary: "Jordan's Birthday",
+        start: { dateTime: '2026-07-15T15:00:00Z' },
+        end: { dateTime: '2026-07-15T16:00:00Z' },
+      };
+
+      // 1. String timezone passed in 3rd (prefs) slot
+      const payloadFromStringTz = AddOn.buildPopupRemindersPayload(
+        baseEvent,
+        [1],
+        'America/New_York'
+      );
+      expect(payloadFromStringTz).toEqual({
+        useDefault: false,
+        overrides: [{ method: 'popup', minutes: 1440 }],
+      });
+      expect(
+        AddOn.remindersAlreadyMatch(
+          { ...baseEvent, reminders: payloadFromStringTz },
+          [1],
+          'America/New_York'
+        )
+      ).toBe(true);
+
+      // 2. Object prefs with embedded timeZone vs explicit 4th timeZone override
+      const prefsWithTz = {
+        reminders: [1],
+        alertHour: 11,
+        reminderChannel: 'email',
+        remindersMuted: false,
+        timeZone: 'America/New_York',
+      };
+      const payloadFromPrefsTz = AddOn.buildPopupRemindersPayload(baseEvent, [1], prefsWithTz);
+      expect(payloadFromPrefsTz).toEqual({
+        useDefault: false,
+        overrides: [{ method: 'email', minutes: 1440 }],
+      });
+
+      // Explicit timeZone parameter overrides prefs.timeZone when event.start.timeZone is absent
+      // 15:00Z is 08:00 PDT -> 1 day before at 11:00 PDT is 1440 + (8*60) - (11*60) = 1260 min
+      const payloadFromExplicitTz = AddOn.buildPopupRemindersPayload(
+        baseEvent,
+        [1],
+        prefsWithTz,
+        'America/Los_Angeles'
+      );
+      expect(payloadFromExplicitTz).toEqual({
+        useDefault: false,
+        overrides: [{ method: 'email', minutes: 1260 }],
+      });
+      expect(
+        AddOn.remindersAlreadyMatch(
+          { ...baseEvent, reminders: payloadFromExplicitTz },
+          [1],
+          prefsWithTz,
+          'America/Los_Angeles'
+        )
+      ).toBe(true);
+
+      // 3. applyPopupReminders handles string timezone in 4th (prefs) slot and object prefs + explicit 5th timeZone
+      const eventInCal = MockCalendarAdvancedService.addEvent('primary', {
+        ...baseEvent,
+        id: 'evt_poly_apply',
+      });
+      AddOn.applyPopupReminders(eventInCal, [1], 'primary', prefsWithTz, 'America/Los_Angeles');
+      expect(eventInCal.reminders).toEqual({
+        useDefault: false,
+        overrides: [{ method: 'email', minutes: 1260 }],
+      });
+    });
+
+    it('applyPopupReminders returns early on Gift Sent events before reading UserProperties reminder preferences', () => {
+      const sentEvent = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_sent_early_exit',
+        summary: "Taylor's Birthday",
+        start: { date: '2026-09-10' },
+        end: { date: '2026-09-11' },
+      });
+      const preloadedHistory = [
+        {
+          eventId: 'evt_sent_early_exit',
+          recipientName: 'Taylor',
+          celebrationType: 'birthday',
+          eventDate: '2026-09-10',
+          year: 2026,
+          status: 'ordered',
+        },
+      ];
+
+      const userProps = MockPropertiesService.getUserProperties();
+      const getPropSpy = jest.spyOn(userProps, 'getProperty');
+      const getPropsSpy = jest.spyOn(userProps, 'getProperties');
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      getPropSpy.mockClear();
+      getPropsSpy.mockClear();
+      patchSpy.mockClear();
+
+      try {
+        AddOn.applyPopupReminders(sentEvent, [7, 1], 'primary', {
+          giftHistory: preloadedHistory,
+        });
+        expect(patchSpy).not.toHaveBeenCalled();
+        expect(getPropSpy).not.toHaveBeenCalled();
+        expect(getPropsSpy).not.toHaveBeenCalled();
+      } finally {
+        getPropSpy.mockRestore();
+        getPropsSpy.mockRestore();
+        patchSpy.mockRestore();
+      }
+    });
+
+    it('delegates UTF-8 byte counting in saveGasRecipientProfile to Observability.utf8ByteLength', () => {
+      const utf8Spy = jest.spyOn(Observability, 'utf8ByteLength');
+      try {
+        AddOn.saveGasRecipientProfile('Élodie 🎂', {
+          tone: 'warm',
+          relationship: 'friend',
+          notes: 'Loves 誕生日 bouquets 🌸',
+        });
+        expect(utf8Spy).toHaveBeenCalled();
+      } finally {
+        utf8Spy.mockRestore();
+      }
+    });
+  });
 });
