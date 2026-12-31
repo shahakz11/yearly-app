@@ -3088,8 +3088,10 @@ function onCalendarHomepage(_e) {
           if (entry.timestamp) subParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
           homeSentSection.addWidget(
             CardService.newDecoratedText()
-              .setText('<b>✅ ' + recipientLabel + '</b> · ' + giftDetail)
-              .setBottomLabel(subParts.join(' • ') || 'Gift Sent')
+              .setText(
+                '<b>✅ ' + escapeCardHtml(recipientLabel) + '</b> · ' + escapeCardHtml(giftDetail)
+              )
+              .setBottomLabel(escapeCardHtml(subParts.join(' • ') || 'Gift Sent'))
               .setWrapText(true)
           );
           if (entry.eventId) {
@@ -3136,7 +3138,7 @@ function onCalendarHomepage(_e) {
           var dismissedLabel = entry.title || entry.id || 'Dismissed event';
           homeDismissedSection.addWidget(
             CardService.newDecoratedText()
-              .setText('<b>' + dismissedLabel + '</b>')
+              .setText('<b>' + escapeCardHtml(dismissedLabel) + '</b>')
               .setBottomLabel('Dismissed from celebration reminders')
               .setWrapText(true)
           );
@@ -4605,7 +4607,7 @@ function buildCelebrationCard(
     statusSection.addWidget(
       CardService.newDecoratedText()
         .setText('<b>✅ Gift Sent</b>')
-        .setBottomLabel(sentBottomLabel)
+        .setBottomLabel(escapeCardHtml(sentBottomLabel))
         .setWrapText(true)
     );
     statusSection.addWidget(
@@ -5222,8 +5224,13 @@ function buildCelebrationCard(
       if (entry.timestamp) histSubParts.push('Sent ' + String(entry.timestamp).slice(0, 10));
       historySection.addWidget(
         CardService.newDecoratedText()
-          .setText('<b>' + (entry.recipientName || 'Friend') + '</b> · ' + histLabel)
-          .setBottomLabel(histSubParts.join(' • ') || 'Gift Sent')
+          .setText(
+            '<b>' +
+              escapeCardHtml(entry.recipientName || 'Friend') +
+              '</b> · ' +
+              escapeCardHtml(histLabel)
+          )
+          .setBottomLabel(escapeCardHtml(histSubParts.join(' • ') || 'Gift Sent'))
           .setWrapText(true)
       );
     });
