@@ -234,30 +234,31 @@ export async function gasCreateVersionAndDeploy({
     resolvedVersion = created.versionNumber;
   }
 
-  const updated = [];
-  for (const t of targets) {
-    const res = await googleAuthedFetch(
-      `https://script.googleapis.com/v1/projects/${encodeURIComponent(sid)}/deployments/${encodeURIComponent(t.deploymentId)}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify({
-          deploymentConfig: {
-            scriptId: sid,
-            versionNumber: resolvedVersion,
-            manifestFileName: 'appsscript',
-            description: `${description} (${t.role})`,
-          },
-        }),
-      },
-    );
-    updated.push({
-      role: t.role,
-      deploymentId: res.deploymentId || t.deploymentId,
-      versionNumber: res.deploymentConfig?.versionNumber ?? resolvedVersion,
-      description: res.deploymentConfig?.description ?? description,
-      updateTime: res.updateTime || null,
-    });
-  }
+  const updated = await Promise.all(
+    targets.map(async (t) => {
+      const res = await googleAuthedFetch(
+        `https://script.googleapis.com/v1/projects/${encodeURIComponent(sid)}/deployments/${encodeURIComponent(t.deploymentId)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            deploymentConfig: {
+              scriptId: sid,
+              versionNumber: resolvedVersion,
+              manifestFileName: 'appsscript',
+              description: `${description} (${t.role})`,
+            },
+          }),
+        },
+      );
+      return {
+        role: t.role,
+        deploymentId: res.deploymentId || t.deploymentId,
+        versionNumber: res.deploymentConfig?.versionNumber ?? resolvedVersion,
+        description: res.deploymentConfig?.description ?? description,
+        updateTime: res.updateTime || null,
+      };
+    }),
+  );
 
   return {
     dryRun: false,
