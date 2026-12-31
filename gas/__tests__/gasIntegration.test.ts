@@ -361,8 +361,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       });
     });
 
-    it('configures collapsible sections, single FILLED primary CTA per section, OUTLINED secondary buttons, and zero TEXT buttons across NA, en-GB, enriched, and digital-partner celebration cards', () => {
+    it('configures collapsible sections, single FILLED primary CTA per Celebration Card, OUTLINED/BORDERLESS secondary buttons, and zero TEXT buttons across NA, en-GB, enriched, and digital-partner celebration cards', () => {
       const assertCardButtonInvariants = (card: any) => {
+        const allButtons: any[] = [];
         card.sections.forEach((sec: any) => {
           const buttons = sec.widgets
             .filter((w: any) => w.type === 'ButtonSet')
@@ -371,7 +372,10 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           const textButtons = buttons.filter((b: any) => b.style === 'TEXT');
           expect(filledButtons.length).toBeLessThanOrEqual(1);
           expect(textButtons).toHaveLength(0);
+          allButtons.push(...buttons);
         });
+        const totalFilledButtons = allButtons.filter((b: any) => b.style === 'FILLED');
+        expect(totalFilledButtons.length).toBeLessThanOrEqual(1);
       };
 
       const countInitialVisibleWidgets = (card: any) =>
@@ -392,11 +396,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'en-US'
       );
       assertCardButtonInvariants(naCard);
-      expect(countInitialVisibleWidgets(naCard)).toBe(11);
+      expect(countInitialVisibleWidgets(naCard)).toBe(12);
 
       const statusSection = naCard.sections[0];
       expect(statusSection.collapsible).toBe(false);
-      expect(statusSection.widgets[1].buttons[0].style).toBe('FILLED');
+      expect(statusSection.widgets[1].buttons[0].style).toBe('BORDERLESS');
 
       const greetingSection = naCard.sections[1];
       expect(greetingSection.header).toContain('Suggested Greeting');
@@ -414,14 +418,18 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'ButtonSet',
       ]);
       const greetingBtns = greetingSection.widgets[1].buttons;
-      expect(greetingBtns.find((b: any) => b.text.includes('Regenerate')).style).toBe('OUTLINED');
-      expect(greetingBtns.find((b: any) => b.text.includes('WhatsApp')).style).toBe('FILLED');
-      expect(greetingBtns.find((b: any) => b.text.includes('Email')).style).toBe('OUTLINED');
+      expect(greetingBtns.find((b: any) => b.text.includes('Regenerate')).style).toBe('BORDERLESS');
+      expect(greetingBtns.find((b: any) => b.text.includes('WhatsApp')).style).toBe('OUTLINED');
+      expect(greetingBtns.find((b: any) => b.text.includes('Email')).style).toBe('BORDERLESS');
+      const saveProfileBtn = greetingSection.widgets[8].buttons[0];
+      expect(saveProfileBtn.style).toBe('BORDERLESS');
 
       const floristSection = naCard.sections[2];
       expect(floristSection.header).toContain('FloristOne');
       expect(floristSection.collapsible).toBe(true);
-      expect(floristSection.numUncollapsibleWidgets).toBe(4);
+      expect(floristSection.numUncollapsibleWidgets).toBe(5);
+      // Bouquet #1's order ButtonSet is widget index 4, visible above the Show more fold
+      expect(floristSection.widgets[4].type).toBe('ButtonSet');
       const floristBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(floristBtnSets.map((bs: any) => bs.buttons[0].style)).toEqual([
         'FILLED',
@@ -441,7 +449,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const reminderBtnSet = reminderSection.widgets.find((w: any) => w.type === 'ButtonSet');
       expect(
         reminderBtnSet.buttons.find((b: any) => b.text === 'Save Reminder Settings').style
-      ).toBe('FILLED');
+      ).toBe('OUTLINED');
       expect(reminderBtnSet.buttons.find((b: any) => b.text === 'Scan Calendar').style).toBe(
         'OUTLINED'
       );
@@ -495,7 +503,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(homepageDisclosureSection).toBeDefined();
       expect(homepageDisclosureSection.collapsible).toBe(false);
 
-      // 2. Enriched NA card styles Undo Enrichment as OUTLINED
+      // 2. Enriched NA card styles Undo Enrichment as BORDERLESS
       const enrichedCard = AddOn.buildCelebrationCard(
         { id: 'evt_na_enriched', summary: "Sarah's Birthday 🎂" },
         { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
@@ -509,7 +517,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       assertCardButtonInvariants(enrichedCard);
       expect(enrichedCard.sections[0].collapsible).toBe(false);
       expect(enrichedCard.sections[0].widgets[1].buttons[0].text).toBe('Undo Enrichment');
-      expect(enrichedCard.sections[0].widgets[1].buttons[0].style).toBe('OUTLINED');
+      expect(enrichedCard.sections[0].widgets[1].buttons[0].style).toBe('BORDERLESS');
 
       // 3. Non-North American (en-GB) celebration card collapses florist to policy banner and uses OUTLINED for all 3 bouquets
       const ukCard = AddOn.buildCelebrationCard(
@@ -548,23 +556,36 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           'en-US'
         );
         assertCardButtonInvariants(naGcCard);
+        const naFloristSec = naGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        expect(
+          naFloristSec.widgets.some(
+            (w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter'
+          )
+        ).toBe(true);
         const naGcSection = naGcCard.sections.find(
           (s: any) => s.header && s.header.includes('Digital Gift Cards')
         );
         expect(naGcSection.collapsible).toBe(true);
         expect(naGcSection.numUncollapsibleWidgets).toBe(3);
+        expect(
+          naGcSection.widgets.some(
+            (w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter'
+          )
+        ).toBe(false);
         const naGcBtnSets = naGcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
         expect(naGcBtnSets[0].buttons.map((b: any) => b.style)).toEqual([
+          'BORDERLESS',
           'OUTLINED',
-          'FILLED',
-          'OUTLINED',
-          'OUTLINED',
+          'BORDERLESS',
+          'BORDERLESS',
         ]);
         expect(naGcBtnSets[1].buttons.map((b: any) => b.style)).toEqual([
-          'OUTLINED',
-          'OUTLINED',
-          'OUTLINED',
-          'OUTLINED',
+          'BORDERLESS',
+          'BORDERLESS',
+          'BORDERLESS',
+          'BORDERLESS',
         ]);
 
         const naMoreSection = naGcCard.sections.find(
@@ -589,6 +610,25 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         );
         expect(ukGcSection.collapsible).toBe(true);
         expect(ukGcSection.numUncollapsibleWidgets).toBe(5);
+        // Budget Filter attaches to giftCardSection when digital gifts render first
+        expect(ukGcSection.widgets[0].type).toBe('SelectionInput');
+        expect(ukGcSection.widgets[0].fieldName).toBe('budgetFilter');
+        const ukGcBtnSets = ukGcSection.widgets.filter((w: any) => w.type === 'ButtonSet');
+        expect(ukGcBtnSets[0].buttons.map((b: any) => b.style)).toEqual([
+          'BORDERLESS',
+          'FILLED',
+          'BORDERLESS',
+          'BORDERLESS',
+        ]);
+        const ukGcFloristSec = ukGcCard.sections.find(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        expect(ukGcFloristSec.numUncollapsibleWidgets).toBe(1);
+        expect(
+          ukGcFloristSec.widgets.some(
+            (w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter'
+          )
+        ).toBe(false);
       } finally {
         AutoGifterCore.resetPartnerCredentials();
       }
@@ -629,6 +669,173 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         expect(compatCard.sections.length).toBe(7);
       } finally {
         (global as any).CardService.newCardSection = origNewCardSection;
+      }
+    });
+
+    it('enforces single FILLED CTA, dynamic Bouquet #1 fold count (with and without digital fallback CTA), and first-gift-section Budget Filter across NA, past-cutoff, international, and addressless-only states', () => {
+      const getAllCardButtons = (card: any) =>
+        card.sections.flatMap((sec: any) =>
+          sec.widgets.filter((w: any) => w.type === 'ButtonSet').flatMap((w: any) => w.buttons)
+        );
+
+      const assertSingleOrZeroFilled = (card: any) => {
+        const buttons = getAllCardButtons(card);
+        const filled = buttons.filter((b: any) => b.style === 'FILLED');
+        const deprecatedText = buttons.filter((b: any) => b.style === 'TEXT');
+        expect(deprecatedText).toHaveLength(0);
+        expect(filled.length).toBeLessThanOrEqual(1);
+        return filled;
+      };
+
+      // A. North America before cutoff (floral-first): Bouquet #1 order button is widget #5 (index 4) and above fold
+      const naFutureCard = AddOn.buildCelebrationCard(
+        {
+          id: 'evt_a5_na_future',
+          summary: "Sarah's 30th Birthday",
+          start: { date: '2027-06-15' },
+          end: { date: '2027-06-16' },
+        },
+        { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        AutoGifterCore,
+        'primary',
+        'evt_a5_na_future',
+        'en-US'
+      );
+      const naFilled = assertSingleOrZeroFilled(naFutureCard);
+      expect(naFilled).toHaveLength(1);
+      expect(naFilled[0].text).toContain('Order on FloristOne');
+      const naFlorist = naFutureCard.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(naFlorist.numUncollapsibleWidgets).toBe(5);
+      expect(naFlorist.widgets[0].type).toBe('SelectionInput');
+      expect(naFlorist.widgets[0].fieldName).toBe('budgetFilter');
+      expect(naFlorist.widgets[naFlorist.numUncollapsibleWidgets - 1].type).toBe('ButtonSet');
+      expect(naFlorist.widgets[naFlorist.numUncollapsibleWidgets - 1].buttons[0].style).toBe(
+        'FILLED'
+      );
+
+      // B. North America with optional digital fallback CTA rendered inside floristSection (not demoted) -> numUncollapsibleWidgets = 6
+      const fallbackCore = {
+        ...AutoGifterCore,
+        evaluateDeliveryPolicy: () => ({
+          isNorthAmerica: true,
+          scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
+          eventDate: '2027-06-14',
+          cutoffStatus: 'sunday_closed',
+          cutoffNotice: 'Sunday florist delivery is closed — switch to digital gift cards.',
+          isPastCutoff: true,
+          recommendDigitalGiftCard: true,
+          digitalFallbackCta: 'Need a gift today? Switch to instant digital gift cards',
+        }),
+        getPartnersForSurface: () => ({
+          region: 'US',
+          isNorthAmerica: true,
+          prioritizeDigitalGiftCards: false,
+          digitalGiftCards: [{ id: 'giftcards_com', name: 'Giftcards.com' }],
+          floralAvailableInRegion: true,
+        }),
+        queryUnifiedCatalog: (opts: any) => {
+          if (opts && opts.category === 'gift_card') return [];
+          return AutoGifterCore.queryUnifiedCatalog(opts);
+        },
+        buildPartnerUrl: () => 'https://www.giftcards.com/?utm_source=gas_addon',
+      };
+      const naFallbackCard = AddOn.buildCelebrationCard(
+        {
+          id: 'evt_a5_na_fallback',
+          summary: "Sarah's Sunday Birthday",
+          start: { date: '2027-06-14' },
+          end: { date: '2027-06-15' },
+        },
+        { recipientName: 'Sarah', celebrationType: 'birthday', occasionCategory: 'birthday' },
+        fallbackCore,
+        'primary',
+        'evt_a5_na_fallback',
+        'en-US'
+      );
+      assertSingleOrZeroFilled(naFallbackCard);
+      const fallbackFlorist = naFallbackCard.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(fallbackFlorist.numUncollapsibleWidgets).toBe(6);
+      // Widget 5 (index 5) is Bouquet #1's order ButtonSet, right after the fallback CTA + image + title
+      expect(fallbackFlorist.widgets[2].type).toBe('ButtonSet');
+      expect(fallbackFlorist.widgets[2].buttons[0].text).toContain('Switch to instant digital');
+      expect(fallbackFlorist.widgets[5].type).toBe('ButtonSet');
+      expect(fallbackFlorist.widgets[5].buttons[0].text).toContain('Order on FloristOne');
+
+      // C. Past-cutoff NA with verified digital gift cards + addressless partner: digital renders first with Budget Filter and single FILLED $25 CTA; florist collapses to 1 at bottom
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'prod_gc_123',
+        AMAZON_ASSOCIATES_TAG: 'prod_amz-20',
+        GOODY_PARTNER_ID: 'prod_goody_123',
+      });
+      try {
+        const pastCutoffCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_a5_past_cutoff',
+            summary: "Maya's Anniversary",
+            start: { date: '2020-01-10' },
+            end: { date: '2020-01-11' },
+          },
+          {
+            recipientName: 'Maya',
+            celebrationType: 'anniversary',
+            occasionCategory: 'anniversary',
+          },
+          AutoGifterCore,
+          'primary',
+          'evt_a5_past_cutoff',
+          'en-US'
+        );
+        const pastFilled = assertSingleOrZeroFilled(pastCutoffCard);
+        expect(pastFilled).toHaveLength(1);
+        expect(pastFilled[0].text).toContain('$25');
+        const gcIdx = pastCutoffCard.sections.findIndex(
+          (s: any) => s.header && s.header.includes('Digital Gift Cards')
+        );
+        const floristIdx = pastCutoffCard.sections.findIndex(
+          (s: any) => s.header && s.header.includes('FloristOne')
+        );
+        expect(gcIdx).toBeGreaterThan(-1);
+        expect(floristIdx).toBeGreaterThan(gcIdx);
+        expect(pastCutoffCard.sections[gcIdx].widgets[0].type).toBe('SelectionInput');
+        expect(pastCutoffCard.sections[gcIdx].widgets[0].fieldName).toBe('budgetFilter');
+        expect(pastCutoffCard.sections[floristIdx].numUncollapsibleWidgets).toBe(1);
+        expect(
+          pastCutoffCard.sections[floristIdx].widgets.some(
+            (w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter'
+          )
+        ).toBe(false);
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+
+      // D. Addressless-only fallback (global manual mode with Goody enabled and no gift cards) -> single FILLED on default addressless tier
+      AutoGifterCore.configurePartnerCredentials({
+        GOODY_PARTNER_ID: 'prod_goody_only',
+      });
+      try {
+        const addrOnlyCard = AddOn.buildCelebrationCard(
+          {
+            id: 'evt_a5_addr_only',
+            summary: "Liam's Birthday",
+            start: { date: '2027-06-15' },
+            end: { date: '2027-06-16' },
+          },
+          { recipientName: 'Liam', celebrationType: 'birthday', occasionCategory: 'birthday' },
+          AutoGifterCore,
+          'primary',
+          'evt_a5_addr_only',
+          'en-US',
+          { recipientRegion: 'GLOBAL' }
+        );
+        const addrFilled = assertSingleOrZeroFilled(addrOnlyCard);
+        expect(addrFilled).toHaveLength(1);
+        expect(addrFilled[0].text).toContain('Gift Link');
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
       }
     });
 

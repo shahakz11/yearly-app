@@ -4591,9 +4591,14 @@ function createReminderSettingsSection(currentReminders, options) {
       saveAction.setParameters(saveActionParams);
     }
 
+    var saveBtnStyle =
+      opts.saveButtonStyle ||
+      (opts.sourceCard === 'celebration'
+        ? CardService.TextButtonStyle.OUTLINED
+        : CardService.TextButtonStyle.FILLED);
     var saveBtn = CardService.newTextButton()
       .setText('Save Reminder Settings')
-      .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+      .setTextButtonStyle(saveBtnStyle)
       .setOnClickAction(saveAction);
 
     var buttonSet = CardService.newButtonSet().addButton(saveBtn);
@@ -5919,7 +5924,7 @@ function buildCelebrationCard(
   var statusSection = CardService.newCardSection().setHeader('📅 Calendar Reminders & Gift Links');
   var dismissCelebrationButton = CardService.newTextButton()
     .setText('Not a celebration')
-    .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+    .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
     .setOnClickAction(
       CardService.newAction()
         .setFunctionName('onDismissCelebration')
@@ -5946,7 +5951,7 @@ function buildCelebrationCard(
       statusBtnSet.addButton(
         CardService.newTextButton()
           .setText('Undo Enrichment')
-          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
           .setOnClickAction(
             CardService.newAction()
               .setFunctionName('onUndoEnrichCalendarEvent')
@@ -5956,7 +5961,7 @@ function buildCelebrationCard(
       statusBtnSet.addButton(
         CardService.newTextButton()
           .setText('Edit Reminder Copy')
-          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
           .setOnClickAction(
             CardService.newAction()
               .setFunctionName('onOpenEditCelebration')
@@ -5982,7 +5987,7 @@ function buildCelebrationCard(
       statusBtnSet.addButton(
         CardService.newTextButton()
           .setText('Create Editable Reminder Copy')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
           .setOnClickAction(
             CardService.newAction()
               .setFunctionName('onCreateEditableReminderCopy')
@@ -5992,7 +5997,7 @@ function buildCelebrationCard(
       statusBtnSet.addButton(
         CardService.newTextButton()
           .setText('Open Google Contacts')
-          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
           .setOpenLink(CardService.newOpenLink().setUrl('https://contacts.google.com/'))
       );
     }
@@ -6018,7 +6023,7 @@ function buildCelebrationCard(
     statusBtnSet.addButton(
       CardService.newTextButton()
         .setText('Undo Enrichment')
-        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onUndoEnrichCalendarEvent')
@@ -6038,7 +6043,7 @@ function buildCelebrationCard(
     statusBtnSet.addButton(
       CardService.newTextButton()
         .setText('Enrich Event')
-        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onEnrichCalendarEvent')
@@ -6053,7 +6058,7 @@ function buildCelebrationCard(
     statusBtnSet.addButton(
       CardService.newTextButton()
         .setText('Edit Event')
-        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onOpenEditCelebration')
@@ -6063,7 +6068,7 @@ function buildCelebrationCard(
     statusBtnSet.addButton(
       CardService.newTextButton()
         .setText('Delete Event')
-        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onDeleteCelebration')
@@ -6096,7 +6101,7 @@ function buildCelebrationCard(
       CardService.newButtonSet().addButton(
         CardService.newTextButton()
           .setText('Undo Gift Sent')
-          .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+          .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
           .setOnClickAction(
             CardService.newAction()
               .setFunctionName('onUndoMarkSent')
@@ -6109,7 +6114,7 @@ function buildCelebrationCard(
     statusBtnSet.addButton(
       CardService.newTextButton()
         .setText('✓ Mark Gift as Sent')
-        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
         .setOnClickAction(
           CardService.newAction().setFunctionName('onManualMarkSent').setParameters(markSentParams)
         )
@@ -6233,7 +6238,7 @@ function buildCelebrationCard(
     .addButton(
       CardService.newTextButton()
         .setText('🔄 Regenerate')
-        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onRegenerateGreeting')
@@ -6243,7 +6248,7 @@ function buildCelebrationCard(
     .addButton(
       CardService.newTextButton()
         .setText('💬 WhatsApp')
-        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onShareGreetingWhatsApp')
@@ -6253,7 +6258,7 @@ function buildCelebrationCard(
     .addButton(
       CardService.newTextButton()
         .setText('✉️ Email')
-        .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+        .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
         .setOnClickAction(
           CardService.newAction()
             .setFunctionName('onShareGreetingEmail')
@@ -6351,7 +6356,7 @@ function buildCelebrationCard(
   var saveProfileBtnSet = CardService.newButtonSet().addButton(
     CardService.newTextButton()
       .setText('Save Recipient Profile')
-      .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+      .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
       .setOnClickAction(
         CardService.newAction()
           .setFunctionName('onSaveRecipientProfile')
@@ -6404,18 +6409,47 @@ function buildCelebrationCard(
     return budgetDropdown;
   }
 
+  var addresslessPartners =
+    core && typeof core.getAddresslessPartners === 'function'
+      ? core.getAddresslessPartners({ region: surfaceInfo.region })
+      : [];
+  var hasAddresslessSection =
+    addresslessPartners.length > 0 && core && typeof core.buildAddresslessGiftUrl === 'function';
+  var showFloristSection =
+    !isGlobalManualMode &&
+    (bestsellers.length > 0 || activeFloralCount > 0 || Boolean(activeDeliveryZip));
+  var floralDemotedToBottom = Boolean(shouldPrioritizeDigital && unifiedGiftCards.length > 0);
+  var primaryGiftCategory = 'none';
+  if (!shouldPrioritizeDigital && !isGlobalManualMode && bestsellers.length > 0) {
+    primaryGiftCategory = 'florist';
+  } else if (unifiedGiftCards.length > 0) {
+    primaryGiftCategory = 'gift_card';
+  } else if (hasAddresslessSection) {
+    primaryGiftCategory = 'addressless';
+  }
+  var budgetFilterTargetSection = 'empty';
+  if (floralDemotedToBottom) {
+    budgetFilterTargetSection = 'gift_card';
+  } else if (showFloristSection) {
+    budgetFilterTargetSection = 'florist';
+  } else if (unifiedGiftCards.length > 0) {
+    budgetFilterTargetSection = 'gift_card';
+  }
   var budgetDropdownAdded = false;
 
   // --- SECTION 1: TOP FLORISTONE BOUQUETS ($79.95+, US & CANADA) ---
   var floristSection = null;
-  var showFloristSection =
-    !isGlobalManualMode &&
-    (bestsellers.length > 0 || activeFloralCount > 0 || Boolean(activeDeliveryZip));
   if (showFloristSection) {
     var floristHeader = surfaceInfo.isNorthAmerica
       ? '🌸 Top 3 FloristOne Flower Bouquets'
       : '🌸 FloristOne Flower Bouquets (US & Canada Only)';
     floristSection = CardService.newCardSection().setHeader(floristHeader);
+    var floristWidgetCount = 0;
+    var visibleCountThroughBouquet1 = 0;
+    var addFloristWidget = function (widget) {
+      floristSection.addWidget(widget);
+      floristWidgetCount += 1;
+    };
 
     var policyTopLabel = !surfaceInfo.isNorthAmerica
       ? '⚠️ US & Canada Delivery Only'
@@ -6427,13 +6461,15 @@ function buildCelebrationCard(
             : '⚠️ Same-Day Cutoff Passed'
         : '🇺🇸🇨🇦 US & Canada Delivery Policy';
 
-    var floristBudgetWidget = buildBudgetFilterDropdownWidget();
-    if (floristBudgetWidget) {
-      floristSection.addWidget(floristBudgetWidget);
-      budgetDropdownAdded = true;
+    if (!budgetDropdownAdded && budgetFilterTargetSection === 'florist') {
+      var floristBudgetWidget = buildBudgetFilterDropdownWidget();
+      if (floristBudgetWidget) {
+        addFloristWidget(floristBudgetWidget);
+        budgetDropdownAdded = true;
+      }
     }
 
-    floristSection.addWidget(
+    addFloristWidget(
       CardService.newDecoratedText()
         .setTopLabel(policyTopLabel)
         .setText('<b>' + deliveryPolicy.scopeAndFeeNotice + '</b>')
@@ -6455,7 +6491,7 @@ function buildCelebrationCard(
         policyFallbackUrl = buildGasGiftCardUrl(unifiedGiftCards[0], 25);
       }
       if (policyFallbackUrl) {
-        floristSection.addWidget(
+        addFloristWidget(
           CardService.newButtonSet().addButton(
             CardService.newTextButton()
               .setText(deliveryPolicy.digitalFallbackCta)
@@ -6471,17 +6507,17 @@ function buildCelebrationCard(
     }
 
     if (bestsellers.length === 0) {
-      floristSection.addWidget(
+      addFloristWidget(
         CardService.newDecoratedText()
           .setText('<b>No bouquets match your active filters.</b>')
           .setBottomLabel('Reset floral or budget filters to see all curated bouquets.')
           .setWrapText(true)
       );
-      floristSection.addWidget(
+      addFloristWidget(
         CardService.newButtonSet().addButton(
           CardService.newTextButton()
             .setText('Clear all filters')
-            .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOnClickAction(
               CardService.newAction()
                 .setFunctionName('onClearFloralFilters')
@@ -6495,7 +6531,7 @@ function buildCelebrationCard(
       // 1. Bouquet Thumbnail Image
       if (typeof CardService.newImage === 'function' && (item.thumbnailImage || item.detailImage)) {
         try {
-          floristSection.addWidget(
+          addFloristWidget(
             CardService.newImage()
               .setImageUrl(item.thumbnailImage || item.detailImage)
               .setAltText(item.name || 'Bouquet')
@@ -6516,7 +6552,7 @@ function buildCelebrationCard(
         .setText('<b>' + (index + 1) + '. ' + (item.name || 'Bouquet') + '</b>')
         .setBottomLabel(formattedPrice)
         .setWrapText(true);
-      floristSection.addWidget(titleDecor);
+      addFloristWidget(titleDecor);
 
       // 3. 1-Click Order Button (HTTPS + gas_addon surface attribution, validated ZIP forwarded)
       var slot = 'slot' + (index + 1);
@@ -6544,7 +6580,7 @@ function buildCelebrationCard(
         ? '🛒 Order on FloristOne: ' + bouquetName
         : '🛒 Order on FloristOne';
       var orderButtonStyle =
-        surfaceInfo.isNorthAmerica && index === 0
+        primaryGiftCategory === 'florist' && index === 0
           ? CardService.TextButtonStyle.FILLED
           : CardService.TextButtonStyle.OUTLINED;
       var orderBtnSet = CardService.newButtonSet().addButton(
@@ -6556,11 +6592,19 @@ function buildCelebrationCard(
           )
       );
 
-      floristSection.addWidget(orderBtnSet);
+      addFloristWidget(orderBtnSet);
+      if (index === 0) {
+        visibleCountThroughBouquet1 = floristWidgetCount;
+      }
     });
 
-    if (bestsellers.length > 1 || !surfaceInfo.isNorthAmerica) {
-      configureCollapsibleSection(floristSection, surfaceInfo.isNorthAmerica ? 4 : 1);
+    var shouldExpandBouquet1AboveFold =
+      surfaceInfo.isNorthAmerica && !floralDemotedToBottom && visibleCountThroughBouquet1 > 0;
+    if (bestsellers.length > 1 || !surfaceInfo.isNorthAmerica || floralDemotedToBottom) {
+      configureCollapsibleSection(
+        floristSection,
+        shouldExpandBouquet1AboveFold ? visibleCountThroughBouquet1 : 1
+      );
     }
   }
 
@@ -6572,7 +6616,7 @@ function buildCelebrationCard(
       : '🌍 Global Digital Gift Cards ($15–$100)';
     giftCardSection = CardService.newCardSection().setHeader(gcHeader);
 
-    if (!budgetDropdownAdded) {
+    if (!budgetDropdownAdded && budgetFilterTargetSection === 'gift_card') {
       var gcBudgetWidget = buildBudgetFilterDropdownWidget();
       if (gcBudgetWidget) {
         giftCardSection.addWidget(gcBudgetWidget);
@@ -6616,17 +6660,22 @@ function buildCelebrationCard(
         Array.isArray(gcItem.matchingAmounts) && gcItem.matchingAmounts.length > 0
           ? gcItem.matchingAmounts
           : fallbackAmounts;
+      var gcPreferredAmt = gcItem.defaultAmount || 25;
+      var gcPrimaryAmt =
+        itemAmounts.indexOf(gcPreferredAmt) !== -1 ? gcPreferredAmt : itemAmounts[0];
       var tierBtnSet = CardService.newButtonSet();
       itemAmounts.forEach(function (amt) {
         var gcUrl = buildGasGiftCardUrl(gcItem, amt);
         if (gcUrl) {
-          var btn = CardService.newTextButton()
-            .setText(formatGiftCardButtonLabel(gcItem, amt))
-            .setTextButtonStyle(
-              gcIndex === 0 && amt === (gcItem.defaultAmount || 25)
+          var gcBtnStyle =
+            gcIndex === 0 && amt === gcPrimaryAmt
+              ? primaryGiftCategory === 'gift_card'
                 ? CardService.TextButtonStyle.FILLED
                 : CardService.TextButtonStyle.OUTLINED
-            )
+              : CardService.TextButtonStyle.BORDERLESS;
+          var btn = CardService.newTextButton()
+            .setText(formatGiftCardButtonLabel(gcItem, amt))
+            .setTextButtonStyle(gcBtnStyle)
             .setOpenLink(
               CardService.newOpenLink().setUrl(gcUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
             );
@@ -6639,12 +6688,8 @@ function buildCelebrationCard(
     configureCollapsibleSection(giftCardSection, shouldPrioritizeDigital ? 5 : 3);
   }
 
-  var addresslessPartners =
-    core && typeof core.getAddresslessPartners === 'function'
-      ? core.getAddresslessPartners({ region: surfaceInfo.region })
-      : [];
   var addresslessSection = null;
-  if (addresslessPartners.length > 0 && typeof core.buildAddresslessGiftUrl === 'function') {
+  if (hasAddresslessSection) {
     var addrPartner = addresslessPartners[0];
     var addrAmounts =
       Array.isArray(addrPartner.supportedAmounts) && addrPartner.supportedAmounts.length > 0
@@ -6672,14 +6717,16 @@ function buildCelebrationCard(
         slot: 'addressless',
       });
       if (addrUrl) {
+        var addrBtnStyle =
+          amt === addrDefaultAmt
+            ? primaryGiftCategory === 'addressless'
+              ? CardService.TextButtonStyle.FILLED
+              : CardService.TextButtonStyle.OUTLINED
+            : CardService.TextButtonStyle.BORDERLESS;
         addrBtnSet.addButton(
           CardService.newTextButton()
             .setText('Send $' + amt + ' Gift Link')
-            .setTextButtonStyle(
-              amt === addrDefaultAmt
-                ? CardService.TextButtonStyle.FILLED
-                : CardService.TextButtonStyle.OUTLINED
-            )
+            .setTextButtonStyle(addrBtnStyle)
             .setOpenLink(
               CardService.newOpenLink().setUrl(addrUrl).setOpenAs(CardService.OpenAs.FULL_SIZE)
             )
@@ -6721,7 +6768,11 @@ function buildCelebrationCard(
       CardService.newButtonSet().addButton(
         CardService.newTextButton()
           .setText('Show All Budgets')
-          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setTextButtonStyle(
+            primaryGiftCategory === 'none'
+              ? CardService.TextButtonStyle.FILLED
+              : CardService.TextButtonStyle.OUTLINED
+          )
           .setOnClickAction(
             CardService.newAction()
               .setFunctionName('onSelectBudgetFilter')
@@ -6946,7 +6997,7 @@ function buildCelebrationCard(
             CardService.newButtonSet().addButton(
               CardService.newTextButton()
                 .setText('🎁 Send a Global Digital Gift Card Instead')
-                .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+                .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
                 .setOpenLink(
                   CardService.newOpenLink()
                     .setUrl(zipFallbackUrl)
