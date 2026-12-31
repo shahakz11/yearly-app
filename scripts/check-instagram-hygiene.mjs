@@ -41,7 +41,7 @@ function normalizeCell(cell) {
     .trim();
 }
 
-function normalizeCaptionText(text) {
+export function normalizeCaptionText(text) {
   return text.replace(/\r\n/g, '\n').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
@@ -69,14 +69,14 @@ function parseBaselineCutoffMs(baselineDate) {
   return parseIsoDateMs(trimmed);
 }
 
-function hasShareOrSaveCta(caption) {
+export function hasShareOrSaveCta(caption) {
   if (!caption || typeof caption !== 'string') return false;
   return /\b(share|save|bookmark|send\s+(?:this|it|to)|forward\s+(?:this|it|to)|tag\s+(?:a|your|someone))\b/i.test(
     caption
   );
 }
 
-function hasHttpsQuizUtm(caption) {
+export function hasHttpsQuizUtm(caption) {
   if (!caption || typeof caption !== 'string') return false;
   const urlMatches = caption.match(/https:\/\/[^\s<>)"'`]+/gi);
   if (!urlMatches) return false;

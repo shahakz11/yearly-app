@@ -30,6 +30,7 @@
     "lint:fix": "eslint . --fix",
     "check:git-ignore": "node scripts/check-git-ignore.mjs",
     "verify:instagram": "node scripts/check-instagram-hygiene.mjs",
+    "validate:instagram:draft": "node scripts/validate-instagram-draft.mjs",
     "lint:hygiene": "node scripts/verify-repo-hygiene.mjs",
     "sync:repo-metadata": "node scripts/sync-repo-metadata.mjs",
     "bootstrap:governance": "node scripts/bootstrap-governance.mjs",

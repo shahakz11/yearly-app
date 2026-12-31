@@ -7,6 +7,7 @@ on:
     paths:
       - 'marketing-kit/**'
       - 'scripts/check-instagram-hygiene.mjs'
+      - 'scripts/validate-instagram-draft.mjs'
       - '.github/workflows/instagram-hygiene.yml'
   workflow_dispatch:
 
