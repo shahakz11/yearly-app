@@ -172,17 +172,26 @@ After submitting updates to both consoles and waiting for Google review approval
 
 ---
 
-## 6. GitHub Repository Metadata Sync & CLI Fallback
+## 6. GitHub Repository Governance, Metadata Sync & CLI Fallback
 
-GitHub repository discovery metadata (`homepage` and `topics`) is declared in `.github/repository-metadata.json` so it stays in sync with `docs/index.html` (`SoftwareApplication.sameAs`).
+GitHub repository discovery metadata (`homepage` and `topics`) is declared in `.github/repository-metadata.json` so it stays in sync with `docs/index.html` (`SoftwareApplication.sameAs`), and `main` branch protection is declared in `.github/rulesets/main-branch-protection.json`.
 
-- **Automated sync:** `.github/workflows/sync-repo-metadata.yml` applies changes on merges to `main` touching `.github/repository-metadata.json`, runs a daily read-only drift `audit`, and supports manual `workflow_dispatch` (`mode=audit|apply`, `dry_run=true|false`) using `secrets.ADMIN_RULESET_TOKEN` (Repository Administration: Read and write).
+- **Unified Governance GitHub App auth:** All three governance workflows (`.github/workflows/sync_branch_protection.yml`, `.github/workflows/sync-repo-metadata.yml`, and `.github/workflows/auto-update-prs.yml`) authenticate with short-lived GitHub App installation tokens minted from `vars.GOVERNANCE_APP_ID` and `secrets.GOVERNANCE_APP_PRIVATE_KEY` (with least-privilege `permission-administration: read` for `audit` and `write` for `apply`) and fail fast if credentials are missing.
+- **One-command governance bootstrap** (creates/updates the live `main-branch-protection` ruleset, sets `GOVERNANCE_APP_ID` and `GOVERNANCE_APP_PRIVATE_KEY`, and dispatches dry-run checks for all three workflows):
+  ```bash
+  # Preview and validate .github/rulesets/main-branch-protection.json without mutating GitHub
+  npm run bootstrap:governance -- --dry-run
+
+  # Apply ruleset, store Governance GitHub App credentials, and dispatch dry-run verification workflows
+  npm run bootstrap:governance -- --app-id <GITHUB_APP_ID> --private-key-file <PATH_TO_PEM>
+  ```
+- **Automated metadata sync:** `.github/workflows/sync-repo-metadata.yml` applies changes on merges to `main` touching `.github/repository-metadata.json`, runs a daily read-only drift `audit`, and supports manual `workflow_dispatch` (`mode=audit|apply`, `dry_run=true|false`).
 - **Local audit / dry-run:**
   ```bash
   npm run sync:repo-metadata -- --mode audit
   npm run sync:repo-metadata -- --mode apply --dry-run
   ```
-- **Manual one-step `gh` CLI fallback** (use when `ADMIN_RULESET_TOKEN` is unset or lacks Repository Administration write permission):
+- **Manual one-step `gh` CLI fallback** (use if Governance GitHub App credentials are not yet provisioned or need immediate reconciliation):
   ```bash
   gh repo edit shahakz11/yearly-app \
     --homepage https://yearly.click \

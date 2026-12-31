@@ -449,21 +449,181 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(ga4ConfigIdx).toBeGreaterThan(jsIdx);
   });
 
-  it('includes static gtag.js markup for G-2KK154DBE3 after analytics.js in <head> across all 9 docs/ HTML pages', () => {
+  it('includes identical inline Consent Mode v2 bootstrap immediately before async gtag.js in <head> across all 9 docs/ HTML pages', () => {
     const staticGtagTag =
       '<script async src="https://www.googletagmanager.com/gtag/js?id=G-2KK154DBE3"></script>';
+    const bootstrapSnippets = new Set<string>();
+
     for (const relPath of ALL_PUBLIC_HTML_PAGES) {
       const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
       const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
       expect(headMatch).not.toBeNull();
       const headHtml = headMatch![1];
+
+      const stylesheetMatches = [
+        ...headHtml.matchAll(/<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*>/gi),
+      ];
+      expect(stylesheetMatches.length).toBeGreaterThan(0);
+      const lastStylesheet = stylesheetMatches[stylesheetMatches.length - 1];
+      const lastStylesheetEnd = (lastStylesheet.index ?? 0) + lastStylesheet[0].length;
+
       const analyticsIdx = headHtml.search(
         /<script\b[^>]*\bsrc\s*=\s*["'](?:\.\.\/)?assets\/analytics\.js["'][^>]*>\s*<\/script>/i
       );
+      const inlineScripts = [
+        ...headHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
+      ].filter((m) => !/\bsrc\s*=/i.test(m[1]) && !/application\/ld\+json/i.test(m[1]));
+      const consentBootstrap = inlineScripts.find((m) =>
+        m[2].includes('__yearlyConsentBootstrapped')
+      );
       const gtagIdx = headHtml.indexOf(staticGtagTag);
-      expect(analyticsIdx).toBeGreaterThan(-1);
-      expect(gtagIdx).toBeGreaterThan(analyticsIdx);
+
+      expect(analyticsIdx).toBeGreaterThan(lastStylesheetEnd);
+      expect(consentBootstrap).toBeDefined();
+      const bootstrapStart = consentBootstrap!.index ?? -1;
+      const bootstrapEnd = bootstrapStart + consentBootstrap![0].length;
+      expect(bootstrapStart).toBeGreaterThan(lastStylesheetEnd);
+      expect(gtagIdx).toBeGreaterThan(bootstrapEnd);
+      expect(
+        headHtml
+          .slice(bootstrapEnd, gtagIdx)
+          .replace(/<!--[\s\S]*?-->/g, '')
+          .trim()
+      ).toBe('');
+
+      bootstrapSnippets.add(consentBootstrap![2].trim());
     }
+
+    expect(bootstrapSnippets.size).toBe(1);
+  });
+
+  it('queues Consent Mode v2 defaults in inline bootstrap and prevents duplicate consent defaults when deferred analytics.js executes', () => {
+    const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+    const headHtml = indexHtml.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)![1];
+    const bootstrapCode = [...headHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].find(
+      (m) =>
+        !/\bsrc\s*=/i.test(m[1]) &&
+        !/application\/ld\+json/i.test(m[1]) &&
+        m[2].includes('__yearlyConsentBootstrapped')
+    )![2];
+
+    const localMap = new Map<string, string>([['yearly_consent_choice', 'denied']]);
+    const sessionMap = new Map<string, string>();
+    const urlObj = new URL('https://yearly.click/?utm_source=google&utm_medium=cpc');
+    const windowObj: Record<string, unknown> = {
+      location: {
+        href: urlObj.href,
+        origin: urlObj.origin,
+        pathname: urlObj.pathname,
+        search: urlObj.search,
+        hash: urlObj.hash,
+        hostname: urlObj.hostname,
+      },
+      localStorage: {
+        getItem: (k: string) => (localMap.has(k) ? localMap.get(k)! : null),
+        setItem: (k: string, v: string) => {
+          localMap.set(k, String(v));
+        },
+        removeItem: (k: string) => {
+          localMap.delete(k);
+        },
+      },
+      sessionStorage: {
+        getItem: (k: string) => (sessionMap.has(k) ? sessionMap.get(k)! : null),
+        setItem: (k: string, v: string) => {
+          sessionMap.set(k, String(v));
+        },
+      },
+      addEventListener: () => undefined,
+      URL,
+      URLSearchParams,
+    };
+    windowObj.window = windowObj;
+    windowObj.self = windowObj;
+
+    const documentMock = {
+      readyState: 'complete',
+      cookie: '',
+      head: { appendChild: () => undefined },
+      getElementsByTagName: () => [{ appendChild: () => undefined }],
+      createElement: () => ({ async: false, src: '' }),
+      querySelector: (selector: string) =>
+        selector.includes('googletagmanager.com/gtag/js') ? { src: 'existing' } : null,
+      querySelectorAll: () => [],
+      addEventListener: () => undefined,
+    };
+
+    const ctx = vm.createContext({
+      window: windowObj,
+      self: windowObj,
+      document: documentMock,
+      URL,
+      URLSearchParams,
+      console,
+    });
+
+    // 1. Run inline <head> consent bootstrap synchronously (before gtag.js)
+    vm.runInContext(bootstrapCode, ctx, { filename: 'inline-consent-bootstrap.js' });
+    expect(windowObj.__yearlyConsentBootstrapped).toBe(true);
+    expect(typeof windowObj.gtag).toBe('function');
+
+    const afterBootstrap = ((windowObj.dataLayer as unknown[]) || []).map((args) =>
+      Array.from(args as ArrayLike<unknown>)
+    );
+    expect(afterBootstrap).toEqual([
+      [
+        'consent',
+        'default',
+        {
+          ad_storage: 'denied',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          analytics_storage: 'denied',
+          region: EXPECTED_CONSENT_REQUIRED_REGIONS,
+          wait_for_update: 500,
+        },
+      ],
+      [
+        'consent',
+        'default',
+        {
+          ad_storage: 'granted',
+          ad_user_data: 'granted',
+          ad_personalization: 'denied',
+          analytics_storage: 'granted',
+        },
+      ],
+      ['set', 'url_passthrough', true],
+      [
+        'consent',
+        'update',
+        {
+          ad_storage: 'denied',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          analytics_storage: 'denied',
+        },
+      ],
+    ]);
+
+    // 2. Run deferred docs/assets/analytics.js afterwards — must NOT emit duplicate consent defaults or updates
+    const analyticsCode = fs.readFileSync(ANALYTICS_PATH, 'utf8');
+    vm.runInContext(analyticsCode, ctx, { filename: 'analytics.js' });
+
+    const afterAnalytics = ((windowObj.dataLayer as unknown[]) || []).map((args) =>
+      Array.from(args as ArrayLike<unknown>)
+    );
+    const consentDefaults = afterAnalytics.filter((e) => e[0] === 'consent' && e[1] === 'default');
+    const consentUpdates = afterAnalytics.filter((e) => e[0] === 'consent' && e[1] === 'update');
+    const urlPassthroughs = afterAnalytics.filter(
+      (e) => e[0] === 'set' && e[1] === 'url_passthrough'
+    );
+    expect(consentDefaults).toHaveLength(2);
+    expect(consentUpdates).toHaveLength(1);
+    expect(urlPassthroughs).toHaveLength(1);
+    expect(afterAnalytics.some((e) => e[0] === 'js')).toBe(true);
+    expect(afterAnalytics.some((e) => e[0] === 'config' && e[1] === 'AW-18531225974')).toBe(true);
+    expect(afterAnalytics.some((e) => e[0] === 'config' && e[1] === 'G-2KK154DBE3')).toBe(true);
   });
 
   it('auto-opens consent banner in EEA/UK/CH timezones and shows opt-out preference toggle in non-EEA timezones', () => {
@@ -841,7 +1001,8 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(indexHtml).toContain('id="desktop-quiz-band"');
     expect(indexHtml).toContain('class="hidden sm:block');
     expect(indexHtml).toContain('id="hero-mobile-quiz-cta" href="quiz/"');
-    expect(indexHtml).toContain('<script src="assets/gwm-release-flag.js"></script>');
+    expect(indexHtml).toContain('<script src="assets/gwm-release-flag.js" defer></script>');
+    expect(indexHtml).toContain('<script src="assets/install-cta.js" defer></script>');
     expect(indexHtml).not.toContain('YEARLY_GWM_MARKETPLACE_APPROVED = false');
     expect(indexHtml).toContain('<script src="assets/analytics.js" defer></script>');
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('mobile_quiz_handoff_click'");

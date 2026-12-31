@@ -132,30 +132,38 @@
   function gtag() {
     window.dataLayer.push(arguments);
   }
-  window.gtag = gtag;
+  if (typeof window.gtag !== 'function') {
+    window.gtag = gtag;
+  }
 
-  // Must execute BEFORE loading gtag.js and before gtag('js', ...) / gtag('config', ...)
-  // 1) Strict opt-in default for EEA, UK (GB), and Switzerland (CH)
-  gtag('consent', 'default', {
-    ad_storage: 'denied',
-    ad_user_data: 'denied',
-    ad_personalization: 'denied',
-    analytics_storage: 'denied',
-    region: CONSENT_REQUIRED_REGIONS.slice(),
-    wait_for_update: 500,
-  });
-  // 2) Global default (non-EEA/UK/CH): aggregate analytics and ad conversion measurement enabled with one-click opt-out; ad_personalization stays denied
-  gtag('consent', 'default', {
-    ad_storage: 'granted',
-    ad_user_data: 'granted',
-    ad_personalization: 'denied',
-    analytics_storage: 'granted',
-  });
-  gtag('set', 'url_passthrough', true);
+  if (!window.__yearlyConsentBootstrapped) {
+    // Must execute BEFORE loading gtag.js and before gtag('js', ...) / gtag('config', ...)
+    // 1) Strict opt-in default for EEA, UK (GB), and Switzerland (CH)
+    gtag('consent', 'default', {
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+      analytics_storage: 'denied',
+      region: CONSENT_REQUIRED_REGIONS.slice(),
+      wait_for_update: 500,
+    });
+    // 2) Global default (non-EEA/UK/CH): aggregate analytics and ad conversion measurement enabled with one-click opt-out; ad_personalization stays denied
+    gtag('consent', 'default', {
+      ad_storage: 'granted',
+      ad_user_data: 'granted',
+      ad_personalization: 'denied',
+      analytics_storage: 'granted',
+    });
+    gtag('set', 'url_passthrough', true);
 
-  var savedConsent = readStoredConsent();
-  if (savedConsent) {
-    gtag('consent', 'update', buildConsentSignals(savedConsent));
+    var savedConsent = readStoredConsent();
+    if (savedConsent) {
+      gtag('consent', 'update', buildConsentSignals(savedConsent));
+    }
+    window.__yearlyConsentBootstrapped = true;
+  } else {
+    // Hydrate in-memory consent state when the inline <head> bootstrap already queued consent commands.
+    readStoredConsent();
   }
 
   function loadGtagScript() {
