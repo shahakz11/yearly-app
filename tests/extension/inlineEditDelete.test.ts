@@ -215,6 +215,73 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
       expect(revertedCache[0].recipientName).toBe('Sarah');
     });
 
+    it('clears recurringEventId to null when recurrence is cleared to [] and restores it on undo', async () => {
+      const cached = [
+        {
+          id: 'master-2_20260514',
+          recurringEventId: 'master-2',
+          calendarId: 'primary',
+          rawTitle: "Sarah's Birthday",
+          summary: "Sarah's Birthday",
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'everyday',
+          date: '2026-05-14',
+          dateISO: '2026-05-14',
+          recurrence: ['RRULE:FREQ=YEARLY'],
+          isReadOnly: false,
+        },
+      ];
+      storage.saveCachedCelebrations(cached);
+
+      const fetchMock = jest.fn().mockImplementation((_url: string, opts?: any) => {
+        if (opts && opts.method === 'PATCH') {
+          const body = JSON.parse(opts.body);
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: 'master-2',
+              summary: body.summary,
+              start: body.start,
+              end: body.end,
+              recurrence: body.recurrence,
+              description: body.description,
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      });
+      (global as any).fetch = fetchMock;
+
+      const res = await storage.updateCelebrationEvent(cached[0], {
+        recipientName: 'Sarah',
+        occasionType: 'birthday',
+        month: 5,
+        day: 14,
+        repeatYearly: false,
+        notes: 'Prefers peonies',
+        notesModified: true,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.celebration.recurrence).toEqual([]);
+      expect(res.celebration.recurringEventId).toBeNull();
+      expect(res.celebration.description).toBe('Prefers peonies');
+
+      const afterCache = storage.getCachedCelebrations();
+      expect(afterCache[0].recurrence).toEqual([]);
+      expect(afterCache[0].recurringEventId).toBeNull();
+      expect(afterCache[0].description).toBe('Prefers peonies');
+
+      const undoRes = await storage.undoCelebrationEdit(res.undoSnapshot);
+      expect(undoRes.ok).toBe(true);
+      const revertedCache = storage.getCachedCelebrations();
+      expect(revertedCache[0].recurringEventId).toBe('master-2');
+      expect(revertedCache[0].recurrence).toEqual(['RRULE:FREQ=YEARLY']);
+      expect(revertedCache[0].description).toBe('');
+    });
+
     it('deletes a recurring series via master ID DELETE, removes instances from cache, and restores via POST on undo', async () => {
       const cached = [
         {
@@ -444,6 +511,7 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
         ['div', 'syncProgressFill'],
         ['section', 'upcomingSection'],
         ['div', 'celebrationList'],
+        ['div', 'celebrationsList'],
         ['div', 'emptyState'],
         ['div', 'onboardingTip'],
         ['button', 'dismissTipBtn'],
@@ -623,6 +691,244 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
       const dismissBtn = card.querySelector('.card-dismiss-btn');
       expect(dismissBtn).toBeTruthy();
       expect(dismissBtn.title).toContain('Hide in Yearly');
+    });
+
+    it('updates buildCelebrationsRenderSignature for description, recurrence, recurringEventId, rawTitle, occasionCategory, and isReadOnly', () => {
+      const baseItem = {
+        id: 'evt-sig-1',
+        calendarId: 'primary',
+        rawTitle: "Sarah's Birthday",
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        occasionCategory: 'everyday',
+        date: '2026-05-14',
+        daysUntil: 5,
+        hasYearlyLinks: false,
+        companionEventId: null,
+        isReadOnly: false,
+        description: 'Prefers jasmine tea',
+        recurrence: ['RRULE:FREQ=YEARLY'],
+        recurringEventId: 'evt-sig-master',
+      };
+
+      const baseSig = popup.buildCelebrationsRenderSignature([baseItem], true, false);
+      // Deterministic for distinct array instances with identical recurrence rules
+      const sameSig = popup.buildCelebrationsRenderSignature(
+        [{ ...baseItem, recurrence: ['RRULE:FREQ=YEARLY'] }],
+        true,
+        false
+      );
+      expect(sameSig).toBe(baseSig);
+
+      expect(
+        popup.buildCelebrationsRenderSignature(
+          [{ ...baseItem, description: 'Loves dark chocolate' }],
+          true,
+          false
+        )
+      ).not.toBe(baseSig);
+
+      expect(
+        popup.buildCelebrationsRenderSignature([{ ...baseItem, recurrence: [] }], true, false)
+      ).not.toBe(baseSig);
+
+      expect(
+        popup.buildCelebrationsRenderSignature(
+          [{ ...baseItem, recurringEventId: null }],
+          true,
+          false
+        )
+      ).not.toBe(baseSig);
+
+      expect(
+        popup.buildCelebrationsRenderSignature(
+          [{ ...baseItem, rawTitle: "Sarah Chen's Birthday" }],
+          true,
+          false
+        )
+      ).not.toBe(baseSig);
+
+      expect(
+        popup.buildCelebrationsRenderSignature(
+          [{ ...baseItem, occasionCategory: 'milestone' }],
+          true,
+          false
+        )
+      ).not.toBe(baseSig);
+
+      expect(
+        popup.buildCelebrationsRenderSignature([{ ...baseItem, isReadOnly: true }], true, false)
+      ).not.toBe(baseSig);
+    });
+
+    it('skips DOM rebuilds on unchanged renderCelebrationsPage calls and re-renders when isReadOnly changes', async () => {
+      const baseEvent = {
+        id: 'evt-ro-toggle',
+        calendarId: 'shared-cal',
+        rawTitle: "Taylor's Birthday",
+        recipientName: 'Taylor',
+        celebrationType: 'birthday',
+        occasionCategory: 'everyday',
+        date: '2026-06-10',
+        daysUntil: 12,
+        isReadOnly: false,
+        description: 'Likes orchids',
+        recurrence: ['RRULE:FREQ=YEARLY'],
+      };
+
+      jest.spyOn(storage, 'loadCelebrations').mockResolvedValueOnce({
+        ok: true,
+        source: 'cache',
+        celebrations: [baseEvent],
+      });
+      await popup.refreshCelebrations();
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const initialCard = listEl.querySelector('.celebration-card')!;
+      expect(initialCard).toBeTruthy();
+      expect(initialCard.querySelector('.card-edit-btn')).toBeTruthy();
+
+      // Consecutive render with unchanged data skips DOM rebuild
+      expect(popup.renderCelebrationsPage()).toBe(false);
+      expect(listEl.querySelector('.celebration-card')).toBe(initialCard);
+
+      // Switching isReadOnly to true triggers signature change and re-renders card actions
+      jest.spyOn(storage, 'loadCelebrations').mockResolvedValueOnce({
+        ok: true,
+        source: 'sync',
+        celebrations: [{ ...baseEvent, isReadOnly: true }],
+      });
+      await popup.refreshCelebrations();
+
+      const updatedCard = listEl.querySelector('.celebration-card')!;
+      expect(updatedCard).toBeTruthy();
+      expect(updatedCard).not.toBe(initialCard);
+      expect(updatedCard.querySelector('.card-edit-btn')).toBeNull();
+    });
+
+    it('updates reopened Edit form after saving notes-only or unchecking Repeat yearly, and restores values on Undo', async () => {
+      const initialEvent = {
+        id: 'evt-sarah-1_20260514',
+        recurringEventId: 'evt-sarah-1',
+        calendarId: 'primary',
+        rawTitle: "Sarah Chen's Birthday",
+        recipientName: 'Sarah Chen',
+        celebrationType: 'birthday',
+        occasionCategory: 'everyday',
+        date: '2026-05-14',
+        daysUntil: 5,
+        isReadOnly: false,
+        description: 'Prefers jasmine tea',
+        recurrence: ['RRULE:FREQ=YEARLY'],
+      };
+
+      jest.spyOn(storage, 'loadCelebrations').mockResolvedValueOnce({
+        ok: true,
+        source: 'cache',
+        celebrations: [initialEvent],
+      });
+      await popup.refreshCelebrations();
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const undoSnapshot = {
+        kind: 'edit',
+        eventId: initialEvent.id,
+        targetEventId: 'evt-sarah-1',
+        previousCelebration: { ...initialEvent },
+      };
+
+      const getNotesInput = () =>
+        listEl
+          .querySelectorAll('.inline-edit-input')
+          .find((el: any) => String(el.id || '').endsWith('-edit-notes'))!;
+
+      // 1. Notes-only edit -> save -> reopen Edit shows updated notes
+      const notesOnlyUpdated = {
+        ...initialEvent,
+        description: 'Loves oolong tea',
+      };
+      jest.spyOn(storage, 'updateCelebrationEvent').mockResolvedValueOnce({
+        ok: true,
+        eventId: initialEvent.id,
+        targetEventId: 'evt-sarah-1',
+        celebration: notesOnlyUpdated,
+        undoSnapshot,
+      });
+
+      listEl
+        .querySelector('.card-edit-btn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      let notesInput = getNotesInput();
+      expect(notesInput).toBeTruthy();
+      expect(notesInput.value).toBe('Prefers jasmine tea');
+      notesInput.value = 'Loves oolong tea';
+      listEl
+        .querySelector('.inline-edit-form')!
+        .dispatchEvent(new MockEvent('submit', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      listEl
+        .querySelector('.card-edit-btn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      notesInput = getNotesInput();
+      let repeatCheckbox = listEl.querySelector('.inline-edit-repeat-checkbox')!;
+      expect(notesInput.value).toBe('Loves oolong tea');
+      expect(repeatCheckbox.checked).toBe(true);
+
+      // 2. Uncheck Repeat yearly & update notes -> save -> reopen Edit shows unchecked repeat & new notes
+      const nonRecurringUpdated = {
+        ...notesOnlyUpdated,
+        description: 'Loves dark chocolate',
+        recurrence: [],
+        recurringEventId: null,
+      };
+      jest.spyOn(storage, 'updateCelebrationEvent').mockResolvedValueOnce({
+        ok: true,
+        eventId: initialEvent.id,
+        targetEventId: 'evt-sarah-1',
+        celebration: nonRecurringUpdated,
+        undoSnapshot: {
+          kind: 'edit',
+          eventId: initialEvent.id,
+          targetEventId: 'evt-sarah-1',
+          previousCelebration: { ...notesOnlyUpdated },
+        },
+      });
+      jest.spyOn(storage, 'undoCelebrationEdit').mockResolvedValueOnce({
+        ok: true,
+        eventId: initialEvent.id,
+        targetEventId: 'evt-sarah-1',
+        celebration: { ...notesOnlyUpdated },
+      });
+
+      notesInput.value = 'Loves dark chocolate';
+      repeatCheckbox.checked = false;
+      listEl
+        .querySelector('.inline-edit-form')!
+        .dispatchEvent(new MockEvent('submit', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      listEl
+        .querySelector('.card-edit-btn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      notesInput = getNotesInput();
+      repeatCheckbox = listEl.querySelector('.inline-edit-repeat-checkbox')!;
+      expect(notesInput.value).toBe('Loves dark chocolate');
+      expect(repeatCheckbox.checked).toBe(false);
+
+      // 3. Click Undo on toast -> reopen Edit shows pre-edit notes & Repeat yearly checked
+      env.document
+        .getElementById('undoDismissBtn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      listEl
+        .querySelector('.card-edit-btn')!
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      notesInput = getNotesInput();
+      repeatCheckbox = listEl.querySelector('.inline-edit-repeat-checkbox')!;
+      expect(notesInput.value).toBe('Loves oolong tea');
+      expect(repeatCheckbox.checked).toBe(true);
     });
 
     it('mounts standalone footer delete confirmation without edit form, handles focus/Escape/Keep Event, and deletes with Undo', async () => {

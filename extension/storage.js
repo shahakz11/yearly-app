@@ -7086,7 +7086,11 @@
         eventId: eventItem.id || targetEventId,
         targetEventId: targetEventId,
         previousPatch: previousPatch,
-        previousCelebration: Object.assign({}, eventItem),
+        previousCelebration: Object.assign({}, eventItem, {
+          description: typeof eventItem.description === 'string' ? eventItem.description : '',
+          recurrence: Array.isArray(eventItem.recurrence) ? eventItem.recurrence.slice() : null,
+          recurringEventId: eventItem.recurringEventId || null,
+        }),
       };
 
       try {
@@ -7110,6 +7114,16 @@
         var nextDaysUntil = nextStartDate
           ? computeDaysUntilLocalDate(nextStartDate, opts.referenceDate)
           : eventItem.daysUntil;
+        var nextRecurrence =
+          updatedRemote.recurrence !== undefined
+            ? updatedRemote.recurrence
+            : built.payload.recurrence !== undefined
+              ? built.payload.recurrence
+              : eventItem.recurrence || null;
+        var clearedRecurrence =
+          Array.isArray(built.payload.recurrence) &&
+          built.payload.recurrence.length === 0 &&
+          (!Array.isArray(nextRecurrence) || nextRecurrence.length === 0);
         var updatedCelebration = Object.assign({}, eventItem, {
           rawTitle: updatedRemote.summary || built.payload.summary,
           recipientName: built.meta.recipientName,
@@ -7119,13 +7133,11 @@
           daysUntil: nextDaysUntil,
           start: updatedRemote.start || built.payload.start || eventItem.start || null,
           end: updatedRemote.end || built.payload.end || eventItem.end || null,
-          recurrence:
-            updatedRemote.recurrence !== undefined
-              ? updatedRemote.recurrence
-              : built.payload.recurrence !== undefined
-                ? built.payload.recurrence
-                : eventItem.recurrence || null,
+          recurrence: nextRecurrence,
         });
+        if (clearedRecurrence) {
+          updatedCelebration.recurringEventId = null;
+        }
         if (built.meta.notesModified) {
           updatedCelebration.description =
             typeof built.meta.cleanNotes === 'string'
