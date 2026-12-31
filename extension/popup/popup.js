@@ -213,6 +213,19 @@
       }
     }
 
+    function capturePopupError(action, errOrMessage, meta) {
+      var telemetry = getTelemetry();
+      if (!telemetry || typeof telemetry.captureError !== 'function') return;
+      try {
+        var err =
+          errOrMessage instanceof Error
+            ? errOrMessage
+            : new Error(String(errOrMessage || 'Popup action failed'));
+        var details = Object.assign({ action: action }, meta || {});
+        telemetry.captureError('Popup', err, details, 'extension_popup');
+      } catch (_) {}
+    }
+
     function getConfiguredAffiliateId(core) {
       if (
         currentSettings &&
@@ -2293,15 +2306,20 @@
         undoBtn.textContent = 'Undo';
         undoBtn.addEventListener('click', async function () {
           undoBtn.disabled = true;
-          var storage = getStorage();
-          if (storage && typeof storage.undoCelebrationSent === 'function') {
-            await storage.undoCelebrationSent(entry, { interactive: false });
-          } else if (storage && typeof storage.undoGiftSent === 'function') {
-            await storage.undoGiftSent(entry);
+          try {
+            var storage = getStorage();
+            if (storage && typeof storage.undoCelebrationSent === 'function') {
+              await storage.undoCelebrationSent(entry, { interactive: false });
+            } else if (storage && typeof storage.undoGiftSent === 'function') {
+              await storage.undoGiftSent(entry);
+            }
+            await refreshGiftHistory();
+            syncToolbarBadge(currentSettings);
+            renderCelebrationsPage();
+          } catch (err) {
+            capturePopupError('undoGiftSent', err);
+            undoBtn.disabled = false;
           }
-          await refreshGiftHistory();
-          syncToolbarBadge(currentSettings);
-          renderCelebrationsPage();
         });
         footerRow.appendChild(undoBtn);
 
@@ -2649,7 +2667,8 @@
             await refreshGiftHistory();
             syncToolbarBadge(currentSettings);
             renderCelebrationsPage();
-          } catch (_) {
+          } catch (err) {
+            capturePopupError('undoSentCard', err);
             undoBtn.disabled = false;
             undoBtn.textContent = 'Undo Sent';
           }
@@ -5347,6 +5366,7 @@
                     roUndoBtn.textContent = '↩ Undo Enrichment';
                   }
                 } catch (err) {
+                  capturePopupError('undoEnrichment', err);
                   showCardFeedback((err && err.message) || 'Could not undo reminder copy.', true);
                   roUndoBtn.disabled = false;
                   roUndoBtn.textContent = '↩ Undo Enrichment';
@@ -6889,12 +6909,13 @@
           );
           return res;
         }
-        showConnectionFeedback(
-          'error',
-          (res && res.error) || 'Could not load Google calendars. Connect Google Calendar first.'
-        );
+        var refreshErrMsg =
+          (res && res.error) || 'Could not load Google calendars. Connect Google Calendar first.';
+        capturePopupError('refreshCalendars', refreshErrMsg);
+        showConnectionFeedback('error', refreshErrMsg);
         return res || { ok: false, calendars: [] };
       } catch (err) {
+        capturePopupError('refreshCalendars', err);
         showConnectionFeedback(
           'error',
           'Could not load Google calendars: ' + ((err && err.message) || String(err))
@@ -7086,12 +7107,12 @@
         } else if (res && res.total === 0) {
           showConnectionFeedback('success', 'No recent Yearly calendar edits to undo.');
         } else {
-          showConnectionFeedback(
-            'error',
-            (res && res.error) || 'Could not undo recent calendar edits.'
-          );
+          var undoAllErr = (res && res.error) || 'Could not undo recent calendar edits.';
+          capturePopupError('undoAllRecentEdits', undoAllErr);
+          showConnectionFeedback('error', undoAllErr);
         }
       } catch (err) {
+        capturePopupError('undoAllRecentEdits', err);
         showConnectionFeedback('error', 'Undo failed: ' + ((err && err.message) || String(err)));
       } finally {
         await updateUndoAllButtonCount();
@@ -7118,10 +7139,15 @@
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        setTimeout(function () {
+          try {
+            URL.revokeObjectURL(url);
+          } catch (_) {}
+        }, 5);
         showConnectionFeedback('success', '✓ Diagnostics exported locally (PII-redacted JSON).');
       } catch (err) {
         console.warn('Diagnostics export error:', err);
+        capturePopupError('exportDiagnostics', err);
         showConnectionFeedback(
           'error',
           'Failed to export diagnostics: ' + ((err && err.message) || String(err))
@@ -7618,10 +7644,12 @@
         }
 
         var switchErrSummary = summarizeSyncError(res && res.error);
+        capturePopupError('switchAccount', (res && res.error) || switchErrSummary);
         showConnectionFeedback('error', switchErrSummary);
         return res || { ok: false, error: switchErrSummary };
       } catch (err) {
         hideSyncProgress();
+        capturePopupError('switchAccount', err);
         var caughtMsg = summarizeSyncError(err && err.message ? err.message : String(err));
         showConnectionFeedback('error', caughtMsg);
         return { ok: false, error: caughtMsg };
@@ -7675,6 +7703,7 @@
         );
         return res;
       } catch (err) {
+        capturePopupError('disconnectAccount', err);
         var errMsg = (err && err.message) || String(err);
         showConnectionFeedback('error', 'Could not disconnect: ' + errMsg);
         return { ok: false, error: errMsg };
