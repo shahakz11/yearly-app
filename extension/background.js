@@ -50,6 +50,9 @@ var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
 var CACHED_CELEBRATIONS_KEY = 'autogifter_cached_celebrations';
 var GIFT_HISTORY_KEY = 'autogifter_gift_history';
 var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
+var SNOOZED_EVENTS_KEY = 'autogifter_snoozed_events';
+var SNOOZE_ALARM_PREFIX = 'yearly_snooze_wake_';
+var OVERDUE_LOOKBACK_DAYS = 7;
 var SETTINGS_KEY = 'autogifter_settings';
 var SYNC_COOLDOWN_MS = 15 * 60 * 1000;
 var SYNC_PROGRESS_BROADCAST_INTERVAL_MS = 100;
@@ -195,6 +198,55 @@ function isEventDismissedForBadge(ev, ignoredEvents, storage) {
   });
 }
 
+function isEventSnoozedForBadge(ev, snoozedEvents, storage, nowMs) {
+  if (!ev || !snoozedEvents || typeof snoozedEvents !== 'object') return false;
+  var ts = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
+  if (storage && typeof storage.isEventSnoozed === 'function') {
+    return Boolean(storage.isEventSnoozed(ev, snoozedEvents, ts));
+  }
+  var evId = String(ev.id || ev.eventId || '').trim();
+  var calId = String(ev.calendarId || '').trim();
+  var compositeKey = calId && evId ? calId + '::' + evId : '';
+  var record =
+    (compositeKey && snoozedEvents[compositeKey]) || (evId && snoozedEvents[evId]) || null;
+  if (record && typeof record.wakeAt === 'number') {
+    return record.wakeAt > ts;
+  }
+  return false;
+}
+
+function getSnoozedEventsFromLocal(storage) {
+  if (storage && typeof storage.getSnoozedEvents === 'function') {
+    try {
+      return Promise.resolve(storage.getSnoozedEvents()).catch(function () {
+        return {};
+      });
+    } catch (_) {}
+  }
+  if (
+    typeof chrome !== 'undefined' &&
+    chrome.storage &&
+    chrome.storage.local &&
+    typeof chrome.storage.local.get === 'function'
+  ) {
+    return new Promise(function (resolve) {
+      try {
+        chrome.storage.local.get([SNOOZED_EVENTS_KEY], function (res) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            resolve({});
+            return;
+          }
+          var raw = res && res[SNOOZED_EVENTS_KEY];
+          resolve(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+        });
+      } catch (_) {
+        resolve({});
+      }
+    });
+  }
+  return Promise.resolve({});
+}
+
 function updateToolbarBadge(events, settings, options) {
   if (typeof chrome === 'undefined' || !chrome.action || !chrome.action.setBadgeText) {
     return;
@@ -206,14 +258,20 @@ function updateToolbarBadge(events, settings, options) {
   var opts = options || {};
   var giftHistory = Array.isArray(opts.giftHistory) ? opts.giftHistory : null;
   var ignoredEvents = Array.isArray(opts.ignoredEvents) ? opts.ignoredEvents : null;
+  var snoozedEvents =
+    opts.snoozedEvents && typeof opts.snoozedEvents === 'object' ? opts.snoozedEvents : null;
+  var nowMs = typeof opts.now === 'number' && isFinite(opts.now) ? opts.now : Date.now();
   var storage = opts.storage || resolveBackgroundStorage();
   var list = Array.isArray(events) ? events : [];
   var upcomingCount = list.filter(function (e) {
     return (
       e &&
+      typeof e.daysUntil === 'number' &&
+      e.daysUntil >= -OVERDUE_LOOKBACK_DAYS &&
       e.daysUntil <= 7 &&
       !isEventSentForBadge(e, giftHistory, storage) &&
-      !isEventDismissedForBadge(e, ignoredEvents, storage)
+      !isEventDismissedForBadge(e, ignoredEvents, storage) &&
+      !isEventSnoozedForBadge(e, snoozedEvents, storage, nowMs)
     );
   }).length;
 
@@ -229,6 +287,7 @@ async function recalculateToolbarBadge(storageOverride) {
   var settings = null;
   var giftHistory = [];
   var ignoredEvents = [];
+  var snoozedEvents = {};
   if (storage && typeof storage.getSettings === 'function') {
     try {
       settings = await storage.getSettings();
@@ -244,11 +303,61 @@ async function recalculateToolbarBadge(storageOverride) {
       ignoredEvents = await storage.getIgnoredEvents();
     } catch (_) {}
   }
+  if (storage && typeof storage.clearExpiredSnoozes === 'function') {
+    try {
+      var pruned = await storage.clearExpiredSnoozes(Date.now());
+      snoozedEvents = (pruned && pruned.remaining) || {};
+    } catch (_) {
+      snoozedEvents = await getSnoozedEventsFromLocal(storage);
+    }
+  } else {
+    snoozedEvents = await getSnoozedEventsFromLocal(storage);
+  }
   updateToolbarBadge(events, settings, {
     giftHistory: giftHistory,
     ignoredEvents: ignoredEvents,
+    snoozedEvents: snoozedEvents,
     storage: storage,
   });
+}
+
+async function handleSnoozeWakeAlarm(alarmName, storageOverride) {
+  var storage = resolveBackgroundStorage(storageOverride);
+  if (storage && typeof storage.clearExpiredSnoozes === 'function') {
+    try {
+      await storage.clearExpiredSnoozes(Date.now(), alarmName);
+    } catch (_) {}
+  } else if (
+    typeof chrome !== 'undefined' &&
+    chrome.storage &&
+    chrome.storage.local &&
+    typeof chrome.storage.local.get === 'function' &&
+    typeof chrome.storage.local.set === 'function'
+  ) {
+    try {
+      var currentMap = await getSnoozedEventsFromLocal(null);
+      var nowMs = Date.now();
+      var keys = Object.keys(currentMap);
+      var changed = false;
+      for (var i = 0; i < keys.length; i++) {
+        var rec = currentMap[keys[i]];
+        if (!rec || rec.wakeAt <= nowMs || (alarmName && rec.alarmName === alarmName)) {
+          delete currentMap[keys[i]];
+          changed = true;
+        }
+      }
+      if (changed) {
+        await new Promise(function (resolve) {
+          var payload = {};
+          payload[SNOOZED_EVENTS_KEY] = currentMap;
+          chrome.storage.local.set(payload, function () {
+            resolve();
+          });
+        });
+      }
+    } catch (_) {}
+  }
+  await recalculateToolbarBadge(storageOverride);
 }
 
 function isAuthError(errMsg) {
@@ -913,6 +1022,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       }
       if (alarm && alarm.name === ALARM_NAME) {
         performBackgroundSync();
+      } else if (alarm && alarm.name && alarm.name.indexOf(SNOOZE_ALARM_PREFIX) === 0) {
+        handleSnoozeWakeAlarm(alarm.name);
       }
     });
   }
@@ -928,6 +1039,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         changes &&
         (changes[GIFT_HISTORY_KEY] ||
           changes[IGNORED_EVENTS_KEY] ||
+          changes[SNOOZED_EVENTS_KEY] ||
           changes[CACHED_CELEBRATIONS_KEY] ||
           changes[SETTINGS_KEY])
       ) {
@@ -1028,7 +1140,10 @@ if (typeof module !== 'undefined' && module.exports) {
     openOrFocusGoogleCalendar: openOrFocusGoogleCalendar,
     updateToolbarBadge: updateToolbarBadge,
     recalculateToolbarBadge: recalculateToolbarBadge,
+    handleSnoozeWakeAlarm: handleSnoozeWakeAlarm,
     ALARM_NAME: ALARM_NAME,
+    SNOOZE_ALARM_PREFIX: SNOOZE_ALARM_PREFIX,
+    SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
     SYNC_LOCK_KEY: SYNC_LOCK_KEY,
     SYNC_LOCK_STALE_MS: SYNC_LOCK_STALE_MS,
     LAST_SYNC_AT_KEY: LAST_SYNC_AT_KEY,
