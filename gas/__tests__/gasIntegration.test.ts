@@ -6610,6 +6610,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           .filter((w: any) => w.type === 'ButtonSet')
           .flatMap((bs: any) => bs.buttons)
           .find((b: any) => b.onClickAction && b.onClickAction.functionName === 'onUndoMarkSent');
+        expect(undoBtn.text).toBe('Undo Sent for Maya');
         expect(undoBtn.onClickAction.parameters.calendarId).toBe(secondaryCalId);
         expect(undoBtn.onClickAction.parameters.source).toBe('homepage');
 
@@ -6657,6 +6658,137 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       } finally {
         patchSpy.mockRestore();
       }
+    });
+
+    it('qualifies Sent Gifts and Dismissed Events action button labels with item context, truncates long names, and falls back safely on empty targets', () => {
+      // Seed multiple Sent Gifts: distinct recipients, a long name, and a whitespace-only name
+      Observability.recordGiftHistory({
+        eventId: 'evt_ctx_sent_1',
+        calendarId: 'primary',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        eventDate: '2026-09-10',
+        giftName: 'Roses',
+      });
+      Observability.recordGiftHistory({
+        eventId: 'evt_ctx_sent_2',
+        calendarId: 'primary',
+        recipientName: 'Bartholomew\tAlexander\nMontgomery-Fitzwilliam III',
+        celebrationType: 'anniversary',
+        eventDate: '2026-09-12',
+        giftName: 'Orchid',
+      });
+      Observability.recordGiftHistory({
+        eventId: 'evt_ctx_sent_3',
+        calendarId: 'primary',
+        recipientName: '   \u0007  ',
+        celebrationType: 'birthday',
+        eventDate: '2026-09-15',
+        giftName: 'Gift card',
+      });
+
+      // Seed multiple Dismissed Events: distinct titles, a long title, and a whitespace-only title
+      MockPropertiesService.getUserProperties().setProperty(
+        'autogifter_ignored_events',
+        JSON.stringify([
+          { id: 'evt_ctx_dis_1', title: 'Quarterly Planning Review' },
+          {
+            id: 'evt_ctx_dis_2',
+            title: 'Annual\nEngineering   All-Hands Summit & Retrospective 2026',
+          },
+          { id: 'evt_ctx_dis_3', title: '   \u001b  ' },
+        ])
+      );
+
+      const homeCard = AddOn.onCalendarHomepage({});
+
+      const sentSection = homeCard.sections.find(
+        (s: any) => s.header && s.header.includes('Sent Gifts')
+      );
+      expect(sentSection).toBeDefined();
+      const undoButtons = sentSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .filter((b: any) => b.onClickAction && b.onClickAction.functionName === 'onUndoMarkSent');
+      expect(undoButtons).toHaveLength(3);
+
+      const undoLabels = undoButtons.map((b: any) => b.text);
+      expect(new Set(undoLabels).size).toBe(3);
+      expect(undoLabels).toContain('Undo Sent for Elena');
+      expect(undoLabels).toContain('Undo Sent for Friend');
+      const longUndoLabel = undoLabels.find((l: string) => l.includes('Bartholomew'));
+      expect(longUndoLabel).toBeDefined();
+      expect(longUndoLabel.startsWith('Undo Sent for ')).toBe(true);
+      expect(longUndoLabel.endsWith('…')).toBe(true);
+      expect(longUndoLabel.length).toBeLessThanOrEqual('Undo Sent for '.length + 28);
+      expect(longUndoLabel).not.toMatch(/[\r\n\t]/);
+
+      const dismissedSection = homeCard.sections.find(
+        (s: any) => s.header && s.header.includes('Dismissed Events')
+      );
+      expect(dismissedSection).toBeDefined();
+      const restoreButtons = dismissedSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .filter(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+        );
+      expect(restoreButtons).toHaveLength(3);
+
+      const restoreLabels = restoreButtons.map((b: any) => b.text);
+      expect(new Set(restoreLabels).size).toBe(3);
+      expect(restoreLabels).toContain('Restore Quarterly Planning Review');
+      expect(restoreLabels).toContain('Restore event');
+      const longRestoreLabel = restoreLabels.find((l: string) => l.includes('Annual Engineering'));
+      expect(longRestoreLabel).toBeDefined();
+      expect(longRestoreLabel.startsWith('Restore ')).toBe(true);
+      expect(longRestoreLabel.endsWith('…')).toBe(true);
+      expect(longRestoreLabel.length).toBeLessThanOrEqual('Restore '.length + 28);
+      expect(longRestoreLabel).not.toMatch(/[\r\n\t]/);
+
+      // Dismissed event card (buildNonCelebrationCard) also uses qualified Restore label & fallbacks
+      const dismissedCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_ctx_card_1', summary: 'Team Offsite Lunch' },
+        { dismissed: true, calendarId: 'primary', eventId: 'evt_ctx_card_1' }
+      );
+      const cardRestoreBtn = dismissedCard.sections
+        .flatMap((s: any) => s.widgets || [])
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+        );
+      expect(cardRestoreBtn).toBeDefined();
+      expect(cardRestoreBtn.text).toBe('Restore Team Offsite Lunch');
+
+      const whitespaceDismissedCard = AddOn.buildNonCelebrationCard(
+        { id: 'evt_ctx_card_2', summary: '   \u0000  ' },
+        { dismissed: true, calendarId: 'primary', eventId: 'evt_ctx_card_2' }
+      );
+      const fallbackCardBtn = whitespaceDismissedCard.sections
+        .flatMap((s: any) => s.widgets || [])
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find(
+          (b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+        );
+      expect(fallbackCardBtn).toBeDefined();
+      expect(fallbackCardBtn.text).toBe('Restore event');
+
+      // Direct helper edge-case checks (null/undefined, emoji surrogate safety, custom limit)
+      expect(AddOn.formatContextualActionLabel('Restore', null, 'Restore event')).toBe(
+        'Restore event'
+      );
+      expect(AddOn.formatContextualActionLabel('Restore', undefined, 'Restore event')).toBe(
+        'Restore event'
+      );
+      const emojiTruncated = AddOn.formatContextualActionLabel(
+        'Restore',
+        '1234567890🎂Extra',
+        'Restore event',
+        12
+      );
+      expect(emojiTruncated).toBe('Restore 1234567890…');
     });
 
     it('onUndoEnrichCalendarEvent and onCreateEditableReminderCopy preserve en-GB locale prioritization and userReminders arg 9', () => {

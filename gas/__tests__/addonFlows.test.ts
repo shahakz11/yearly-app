@@ -718,14 +718,17 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     expect(updatedEvent.description).not.toContain('floristone.com');
     expect(updatedEvent.reminders.overrides).toEqual([{ method: 'email', minutes: 1440 }]);
 
-    // Dismissed card offers Restore button
+    // Dismissed card offers Restore button with event title context
     const dismissedCard = dismissResp.navigation.updateCard;
     expect(dismissedCard.header.subtitle).toBe('Dismissed Event');
     const dismissedButtons = dismissedCard.sections.flatMap((s: any) =>
       (s.widgets || []).flatMap((w: any) => (w.type === 'ButtonSet' ? w.buttons || [] : []))
     );
-    const restoreBtn = dismissedButtons.find((b: any) => b.text === 'Restore');
+    const restoreBtn = dismissedButtons.find(
+      (b: any) => b.onClickAction && b.onClickAction.functionName === 'onRestoreCelebration'
+    );
     expect(restoreBtn).toBeDefined();
+    expect(restoreBtn.text).toBe("Restore Taylor's Birthday 🎂");
     expect(restoreBtn.onClickAction.functionName).toBe('onRestoreCelebration');
 
     // Re-opening event renders dismissed card
