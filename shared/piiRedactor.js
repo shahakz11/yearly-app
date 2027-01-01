@@ -99,6 +99,12 @@
       recipientprofile: true,
       recipientprofiles: true,
       autogifter_recipient_profiles: true,
+      deliveryzip: true,
+      zip: true,
+      zipcode: true,
+      floralpreferences: true,
+      thankyounote: true,
+      giftname: true,
     };
 
     var EMAIL_KEYS = {
@@ -139,6 +145,12 @@
       href: true,
       pageurl: true,
       location: true,
+    };
+
+    var REDACTED_URL_KEYS = {
+      trackingurl: true,
+      reorderurl: true,
+      htmllink: true,
     };
 
     function escapeRegExp(str) {
@@ -273,7 +285,8 @@
             PROFILE_KEYS[lower] ||
             EMAIL_KEYS[lower] ||
             PHONE_KEYS[lower] ||
-            SECRET_KEYS[lower]
+            SECRET_KEYS[lower] ||
+            REDACTED_URL_KEYS[lower]
           ) {
             if (val.indexOf('[REDACTED_') !== 0) {
               acc.push(val.trim());
@@ -308,6 +321,20 @@
       }
     }
 
+    function resolveRedactedKey(targetObj, rawKey, extraValues) {
+      var baseKey = redactString(rawKey, extraValues);
+      if (!Object.prototype.hasOwnProperty.call(targetObj, baseKey)) {
+        return baseKey;
+      }
+      var suffix = 2;
+      var candidate = baseKey + '#' + suffix;
+      while (Object.prototype.hasOwnProperty.call(targetObj, candidate)) {
+        suffix += 1;
+        candidate = baseKey + '#' + suffix;
+      }
+      return candidate;
+    }
+
     function redactValueInternal(value, keyLower, extraValues, depth, seen) {
       if (value === null || value === undefined) {
         return value;
@@ -331,6 +358,9 @@
         }
         if (PROFILE_KEYS[keyLower]) {
           return '[REDACTED_PROFILE]';
+        }
+        if (REDACTED_URL_KEYS[keyLower]) {
+          return '[REDACTED_URL]';
         }
         if (URL_KEYS[keyLower] && typeof value === 'string') {
           return sanitizeUrl(value);
@@ -371,7 +401,8 @@
         var keys = Object.keys(value);
         for (var k = 0; k < keys.length; k++) {
           var prop = keys[k];
-          objOut[prop] = redactValueInternal(
+          var redactedProp = resolveRedactedKey(objOut, prop, extraValues);
+          objOut[redactedProp] = redactValueInternal(
             value[prop],
             prop.toLowerCase(),
             extraValues,
@@ -441,7 +472,8 @@
             stack: entry[k].stack ? redactString(String(entry[k].stack), extraValues) : null,
           };
         } else {
-          out[k] = redactValueInternal(entry[k], k.toLowerCase(), extraValues, 0, []);
+          var redactedKey = resolveRedactedKey(out, k, extraValues);
+          out[redactedKey] = redactValueInternal(entry[k], k.toLowerCase(), extraValues, 0, []);
         }
       }
 

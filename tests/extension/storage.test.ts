@@ -3586,6 +3586,64 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(saved.map((e: any) => e.id)).toEqual(['evt-shared-dup-id', 'sec-keep']);
     });
 
+    it('logs safe primary/secondary calendar scope instead of raw targetCalId to console.warn on fetch error', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('warn-scope-token')
+      );
+
+      const primaryEmail = 'owner.private@gmail.com';
+      const secondaryEmail = 'family.private@group.calendar.google.com';
+      const calendars = [
+        {
+          id: primaryEmail,
+          summary: 'Personal',
+          primary: true,
+          selected: true,
+          accessRole: 'owner',
+        },
+        {
+          id: secondaryEmail,
+          summary: 'Family',
+          selected: true,
+          accessRole: 'reader',
+        },
+      ];
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        if (url.includes(encodeURIComponent(primaryEmail))) {
+          throw new Error('Primary network timeout');
+        }
+        if (url.includes(encodeURIComponent(secondaryEmail))) {
+          throw new Error('Secondary network timeout');
+        }
+        return makeResponse(404, {});
+      });
+
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await storage.fetchCalendarEventsViaOAuth(30, false, {
+          selectedCalendarIds: [primaryEmail, secondaryEmail],
+        });
+
+        const fetchWarnMessages = warnSpy.mock.calls
+          .map((args) => String(args[0] || ''))
+          .filter((msg) => msg.includes('[Yearly] Fetch events error for'));
+
+        expect(fetchWarnMessages).toContain('[Yearly] Fetch events error for primary calendar:');
+        expect(fetchWarnMessages).toContain('[Yearly] Fetch events error for secondary calendar:');
+        for (const args of warnSpy.mock.calls) {
+          const joined = args.map((a) => String(a)).join(' ');
+          expect(joined).not.toContain(primaryEmail);
+          expect(joined).not.toContain(secondaryEmail);
+        }
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
     it('aborts and preserves cache when any calendar returns HTTP 401 or all selected calendars fail', async () => {
       mockChrome.identity.getAuthToken.mockImplementation(
         (_opts: any, cb: (token: string | null) => void) => cb('auth-abort-token')
