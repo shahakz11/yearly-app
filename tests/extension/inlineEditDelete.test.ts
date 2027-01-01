@@ -542,6 +542,10 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
         source: 'cache',
         events: [],
       });
+      jest.spyOn(storage, 'fetchActiveAccountEmail').mockResolvedValue({
+        ok: false,
+        email: null,
+      });
       popup = require('../../extension/popup/popup.js');
       if (typeof popup.init === 'function') {
         await popup.init();

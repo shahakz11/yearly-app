@@ -329,12 +329,17 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       seedMixedCalendars();
 
       // Seed an existing birthday in Family Shared to verify deduplication
-      const nextYear = new Date().getFullYear() + 1;
+      // Use the next upcoming May 14 so the event always falls within onPreviewBulkImport's 366-day scan window
+      const now = new Date();
+      const targetYear =
+        now.getMonth() > 4 || (now.getMonth() === 4 && now.getDate() > 14)
+          ? now.getFullYear() + 1
+          : now.getFullYear();
       MockCalendarAdvancedService.addEvent('family-shared@group.calendar.google.com', {
         id: 'existing_sarah',
         summary: "Sarah Chen's Birthday 🎂",
-        start: { date: `${nextYear}-05-14` },
-        end: { date: `${nextYear}-05-15` },
+        start: { date: `${targetYear}-05-14` },
+        end: { date: `${targetYear}-05-15` },
       });
 
       const csvText = [
