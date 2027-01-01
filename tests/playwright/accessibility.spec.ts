@@ -1114,6 +1114,7 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
       expect(activeTagAfterSave).not.toBe('');
     } finally {
       harness.clearCalendarApiMock();
+      await harness.stubServiceWorkerAuthToken('');
       await popup.close();
     }
   });
@@ -1205,6 +1206,14 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
       await card.locator('.gift-tracker-note-editor .gift-tracker-cancel-btn').click();
       await expect(card.locator('.gift-tracker-edit-note-btn')).toBeFocused();
     } finally {
+      await popup
+        .evaluate(async () => {
+          const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+          await new Promise<void>((resolve) =>
+            chromeApi.storage.local.set({ autogifter_gift_history: [] }, () => resolve())
+          );
+        })
+        .catch(() => {});
       await popup.close();
     }
   });
@@ -1390,6 +1399,7 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
       await expect(modalEditBtn).toBeFocused();
     } finally {
       harness.clearCalendarApiMock();
+      await harness.stubServiceWorkerAuthToken('');
       await page.close();
     }
   });
