@@ -3,6 +3,7 @@ import {
   getCwsAccessToken,
   getCwsConfig,
   getServiceAccountAccessToken,
+  getServiceAccountConfig,
   getYearlyConstants,
   googleAuthedJsonFetch,
 } from './google_auth.mjs';
@@ -16,6 +17,44 @@ import {
 const GA4_SCOPE = ['https://www.googleapis.com/auth/analytics.readonly'];
 const GSC_SCOPE = ['https://www.googleapis.com/auth/webmasters.readonly'];
 const AUDIT_YEARLY_SITE_CONCURRENCY = 4;
+const GSC_SITE_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const gscSiteCache = new Map();
+const inFlightGscSiteRequests = new Map();
+
+function getGscSiteCacheKey() {
+  const cws = getCwsConfig();
+  if (cws.configured) {
+    return `cws:${cws.clientId}`;
+  }
+  const sa = getServiceAccountConfig();
+  if (sa?.client_email) {
+    return `sa:${sa.client_email}`;
+  }
+  return 'unconfigured';
+}
+
+function getCachedGscSiteUrl(cacheKey) {
+  const entry = gscSiteCache.get(cacheKey);
+  if (!entry) return null;
+  if (Date.now() < entry.expiresAt) {
+    return entry.siteUrl;
+  }
+  gscSiteCache.delete(cacheKey);
+  return null;
+}
+
+function setCachedGscSiteUrl(cacheKey, siteUrl, ttlMs = GSC_SITE_CACHE_TTL_MS) {
+  gscSiteCache.set(cacheKey, {
+    siteUrl,
+    expiresAt: Date.now() + ttlMs,
+  });
+}
+
+export function clearGscSiteCache() {
+  gscSiteCache.clear();
+  inFlightGscSiteRequests.clear();
+}
 
 async function getGscBearerToken() {
   if (getCwsConfig().configured) {
@@ -34,15 +73,40 @@ function gscFetch(url, options = {}) {
 async function resolveGscSiteUrl(siteUrl) {
   const trimmed = (siteUrl || '').trim();
   if (trimmed) return trimmed;
-  const listed = await gscListSites();
-  const match =
-    listed.sites.find((s) => s.siteUrl.includes('yearly.click')) || listed.sites[0];
-  if (!match) {
-    throw new Error(
-      'No verified Google Search Console properties found for the authenticated account. Re-run `python3 scripts/connect_cws.py --sync` to grant Search Console read access.',
-    );
-  }
-  return match.siteUrl;
+
+  const cacheKey = getGscSiteCacheKey();
+  const cached = getCachedGscSiteUrl(cacheKey);
+  if (cached) return cached;
+
+  const existing = inFlightGscSiteRequests.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = Promise.resolve()
+    .then(async () => {
+      const listed = await gscListSites();
+      const match =
+        listed.sites.find((s) => s.siteUrl.includes('yearly.click')) || listed.sites[0];
+      if (!match) {
+        throw new Error(
+          'No verified Google Search Console properties found for the authenticated account. Re-run `python3 scripts/connect_cws.py --sync` to grant Search Console read access.',
+        );
+      }
+      return match.siteUrl;
+    })
+    .then((resolvedSiteUrl) => {
+      if (inFlightGscSiteRequests.get(cacheKey) === promise) {
+        setCachedGscSiteUrl(cacheKey, resolvedSiteUrl);
+      }
+      return resolvedSiteUrl;
+    })
+    .finally(() => {
+      if (inFlightGscSiteRequests.get(cacheKey) === promise) {
+        inFlightGscSiteRequests.delete(cacheKey);
+      }
+    });
+
+  inFlightGscSiteRequests.set(cacheKey, promise);
+  return promise;
 }
 
 export async function gscListSites() {
