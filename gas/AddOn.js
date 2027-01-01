@@ -19,6 +19,8 @@ var WEEKLY_SYNC_BUDGET_MS = 270000;
 var EVENTS_LIST_MAX_RESULTS = 2500;
 var EVENTS_LIST_FIELDS =
   'nextPageToken,items(id,summary,description,start,end,reminders,recurringEventId)';
+var EVENT_GET_FIELDS =
+  'id,summary,description,start,end,reminders,recurringEventId,recurrence,location';
 var CALENDAR_LIST_MAX_RESULTS = 250;
 var CALENDAR_LIST_FIELDS =
   'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,timeZone,hidden,deleted,selected)';
@@ -1658,7 +1660,7 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
       var candidateId = idsToTry[j];
       try {
         var event = callCalendarApiWithRetry('Events.get', function () {
-          return Calendar.Events.get(calId, candidateId);
+          return Calendar.Events.get(calId, candidateId, { fields: EVENT_GET_FIELDS });
         });
         if (event) {
           logAddOnInfo(
@@ -11604,7 +11606,9 @@ function onUndoEnrichCalendarEvent(e) {
             var masterEvent =
               typeof Calendar.Events.get === 'function'
                 ? callCalendarApiWithRetry('Events.get', function () {
-                    return Calendar.Events.get(resolvedCalId, masterId);
+                    return Calendar.Events.get(resolvedCalId, masterId, {
+                      fields: 'description',
+                    });
                   })
                 : null;
             masterPatch.description =
@@ -11892,7 +11896,7 @@ function fetchGasMasterEvent(calendarId, targetMasterId, fallbackEvent) {
   ) {
     try {
       var fetched = callCalendarApiWithRetry('Events.get', function () {
-        return Calendar.Events.get(calendarId, targetMasterId);
+        return Calendar.Events.get(calendarId, targetMasterId, { fields: EVENT_GET_FIELDS });
       });
       if (fetched && typeof fetched === 'object') {
         return fetched;
@@ -20191,6 +20195,7 @@ if (typeof module !== 'undefined' && module.exports) {
     MAX_EVENTS_PAGES_PER_CALENDAR: MAX_EVENTS_PAGES_PER_CALENDAR,
     EVENTS_LIST_MAX_RESULTS: EVENTS_LIST_MAX_RESULTS,
     EVENTS_LIST_FIELDS: EVENTS_LIST_FIELDS,
+    EVENT_GET_FIELDS: EVENT_GET_FIELDS,
     CALENDAR_LIST_MAX_RESULTS: CALENDAR_LIST_MAX_RESULTS,
     CALENDAR_LIST_FIELDS: CALENDAR_LIST_FIELDS,
     hydratePartnerCredentialsFromScriptProperties: hydratePartnerCredentialsFromScriptProperties,

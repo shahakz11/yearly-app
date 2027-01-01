@@ -4281,4 +4281,198 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(AddOn.getRecipientReminderDays('Theo')).toEqual([7, 1]);
     });
   });
+
+  describe('Calendar.Events.get partial-response fields masks', () => {
+    it('exports EVENT_GET_FIELDS with only valid Calendar v3 Event properties (no top-level timeZone)', () => {
+      expect(AddOn.EVENT_GET_FIELDS).toBe(
+        'id,summary,description,start,end,reminders,recurringEventId,recurrence,location'
+      );
+      expect(AddOn.EVENT_GET_FIELDS.split(',')).not.toContain('timeZone');
+    });
+
+    it('findCalendarEvent passes { fields: EVENT_GET_FIELDS } to Calendar.Events.get', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_fields_mask_find',
+        summary: "Elena's Birthday",
+        description: 'Loves lilies',
+        start: { date: '2026-09-10' },
+        end: { date: '2026-09-11' },
+        recurrence: ['RRULE:FREQ=YEARLY'],
+        location: 'Boston, MA',
+      });
+
+      const eventsGetSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+      try {
+        const found = AddOn.findCalendarEvent('primary', 'evt_fields_mask_find');
+        expect(found).not.toBeNull();
+        expect(found.id).toBe('evt_fields_mask_find');
+        expect(eventsGetSpy).toHaveBeenCalledWith('primary', 'evt_fields_mask_find', {
+          fields: AddOn.EVENT_GET_FIELDS,
+        });
+      } finally {
+        eventsGetSpy.mockRestore();
+      }
+    });
+
+    it('onUndoEnrichCalendarEvent passes { fields: "description" } when fetching recurring master fallback', () => {
+      const masterId = 'evt_undo_mask_master';
+      const instanceId = 'evt_undo_mask_master_20260910';
+      const enrichedDesc = AutoGifterCore.buildEnrichedEventDescription({
+        existingNotes: 'Original master notes',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+      });
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: masterId,
+        summary: "Elena's Birthday",
+        description: enrichedDesc,
+        start: { date: '2026-09-10' },
+        end: { date: '2026-09-11' },
+        recurrence: ['RRULE:FREQ=YEARLY'],
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: instanceId,
+        recurringEventId: masterId,
+        summary: "Elena's Birthday",
+        description: enrichedDesc,
+        start: { date: '2026-09-10' },
+        end: { date: '2026-09-11' },
+      });
+
+      // Seed a legacy snapshot without masterOriginalDescription to exercise the fallback Calendar.Events.get(resolvedCalId, masterId) path
+      AddOn.saveEnrichmentSnapshot('primary', instanceId, {
+        calendarId: 'primary',
+        eventId: instanceId,
+        originalDescription: 'Original instance notes',
+        recurringEventId: masterId,
+      });
+
+      const eventsGetSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+      const eventsPatchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        const resp = AddOn.onUndoEnrichCalendarEvent({
+          parameters: {
+            calendarId: 'primary',
+            eventId: instanceId,
+          },
+        });
+        expect(resp.type).toBe('ActionResponse');
+
+        const instanceGetCall = eventsGetSpy.mock.calls.find((c) => c[1] === instanceId);
+        expect(instanceGetCall).toBeDefined();
+        expect(instanceGetCall![2]).toEqual({ fields: AddOn.EVENT_GET_FIELDS });
+
+        const masterGetCall = eventsGetSpy.mock.calls.find((c) => c[1] === masterId);
+        expect(masterGetCall).toBeDefined();
+        expect(masterGetCall![2]).toEqual({ fields: 'description' });
+
+        const masterPatchCall = eventsPatchSpy.mock.calls.find((c) => c[2] === masterId);
+        expect(masterPatchCall).toBeDefined();
+        expect(masterPatchCall![0].description).toBe('Original master notes');
+      } finally {
+        eventsGetSpy.mockRestore();
+        eventsPatchSpy.mockRestore();
+      }
+    });
+
+    it('reduces shared event payload from multi-KB unmasked response to under 1 KB with EVENT_GET_FIELDS and description masks', () => {
+      const attendees = Array.from({ length: 100 }, (_, i) => ({
+        email: `guest${i + 1}@example.com`,
+        displayName: `Invited Guest ${i + 1}`,
+        responseStatus: i % 3 === 0 ? 'accepted' : 'needsAction',
+        optional: i % 2 === 0,
+        comment: `Looking forward to celebrating with everyone (#${i + 1})!`,
+      }));
+
+      const fullSharedEvent: Record<string, any> = {
+        kind: 'calendar#event',
+        etag: '"3412345678900000"',
+        id: 'evt_shared_party_100',
+        status: 'confirmed',
+        htmlLink: 'https://www.google.com/calendar/event?eid=evt_shared_party_100',
+        created: '2026-01-15T10:00:00.000Z',
+        updated: '2026-06-01T12:00:00.000Z',
+        summary: "Elena's 30th Birthday Dinner",
+        description: 'Bring cards and flowers! Surprise starts at 7pm.',
+        location: '123 Beacon St, Boston, MA',
+        creator: { email: 'host@example.com', displayName: 'Party Host' },
+        organizer: { email: 'host@example.com', displayName: 'Party Host' },
+        start: { dateTime: '2026-09-10T19:00:00-04:00', timeZone: 'America/New_York' },
+        end: { dateTime: '2026-09-10T22:00:00-04:00', timeZone: 'America/New_York' },
+        recurringEventId: 'evt_shared_party_master',
+        recurrence: ['RRULE:FREQ=YEARLY'],
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: 10080 },
+            { method: 'popup', minutes: 4320 },
+          ],
+        },
+        attendees,
+        conferenceData: {
+          conferenceId: 'abc-defg-hij',
+          conferenceSolution: {
+            key: { type: 'hangoutsMeet' },
+            name: 'Google Meet',
+            iconUri: 'https://fonts.gstatic.com/s/i/productlogos/meet_2020q4/v6/web-512dp/logo.png',
+          },
+          entryPoints: [
+            {
+              entryPointType: 'video',
+              uri: 'https://meet.google.com/abc-defg-hij',
+              label: 'meet.google.com/abc-defg-hij',
+            },
+            {
+              entryPointType: 'phone',
+              uri: 'tel:+1-555-010-9999',
+              label: '+1 555-010-9999',
+              pin: '123456789',
+            },
+          ],
+        },
+        attachments: [
+          {
+            fileUrl: 'https://drive.google.com/file/d/party-menu-pdf/view',
+            title: 'Birthday Dinner Menu & Seating Chart.pdf',
+            mimeType: 'application/pdf',
+            iconLink: 'https://drive-thirdparty.googleusercontent.com/16/type/application/pdf',
+            fileId: 'party-menu-pdf',
+          },
+          {
+            fileUrl: 'https://drive.google.com/file/d/gift-registry-sheet/view',
+            title: 'Group Gift Ideas Spreadsheet.xlsx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            iconLink: 'https://drive-thirdparty.googleusercontent.com/16/type/application/sheet',
+            fileId: 'gift-registry-sheet',
+          },
+        ],
+      };
+
+      const projectByFields = (obj: Record<string, any>, fieldsCsv: string) => {
+        const projected: Record<string, any> = {};
+        for (const key of fieldsCsv.split(',')) {
+          if (Object.prototype.hasOwnProperty.call(obj, key)) {
+            projected[key] = obj[key];
+          }
+        }
+        return projected;
+      };
+
+      const unmaskedBytes = Buffer.byteLength(JSON.stringify(fullSharedEvent), 'utf8');
+      const eventGetProjected = projectByFields(fullSharedEvent, AddOn.EVENT_GET_FIELDS);
+      const eventGetBytes = Buffer.byteLength(JSON.stringify(eventGetProjected), 'utf8');
+      const descProjected = projectByFields(fullSharedEvent, 'description');
+      const descBytes = Buffer.byteLength(JSON.stringify(descProjected), 'utf8');
+
+      expect(unmaskedBytes).toBeGreaterThan(15 * 1024);
+      expect(eventGetBytes).toBeLessThan(1024);
+      expect(descBytes).toBeLessThan(1024);
+      expect(eventGetProjected.attendees).toBeUndefined();
+      expect(eventGetProjected.conferenceData).toBeUndefined();
+      expect(eventGetProjected.attachments).toBeUndefined();
+      expect(descProjected).toEqual({ description: fullSharedEvent.description });
+    });
+  });
 });
