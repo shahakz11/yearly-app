@@ -184,6 +184,8 @@ var SYNC_LOCK_STALE_MS = 30 * 1000;
 var SYNC_LOCK_HEARTBEAT_INTERVAL_MS = 5 * 1000;
 var BULK_IMPORT_LOCK_STALE_MS = 30 * 1000;
 var BULK_IMPORT_LOCK_HEARTBEAT_INTERVAL_MS = 5 * 1000;
+var BULK_IMPORT_CHECKPOINT_BATCH_SIZE = 15;
+var BULK_IMPORT_CHECKPOINT_INTERVAL_MS = 750;
 var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
 var CACHED_CELEBRATIONS_KEY = 'autogifter_cached_celebrations';
 var GIFT_HISTORY_KEY = 'autogifter_gift_history';
@@ -1909,11 +1911,21 @@ function runBulkImportJob(jobId, options) {
       };
     }
 
+    var job = null;
+    var checkpointTimer = null;
+    var inFlightCheckpointPromise = Promise.resolve();
+    var clearCheckpointTimer = function () {
+      if (checkpointTimer !== null) {
+        clearTimeout(checkpointTimer);
+        checkpointTimer = null;
+      }
+    };
+
     try {
       if (!storage || typeof storage.createCelebrationEventsBatch !== 'function') {
         throw new Error('Calendar storage unavailable.');
       }
-      var job = await getBulkImportJob();
+      job = await getBulkImportJob();
       if (!job || (jobId && job.jobId !== jobId)) {
         return { ok: false, error: 'Bulk import job not found.' };
       }
@@ -1962,31 +1974,99 @@ function runBulkImportJob(jobId, options) {
       recomputeBulkImportJobCounts(job);
       await saveBulkImportJob(job);
 
-      var batchRes = await storage.createCelebrationEventsBatch(batchInputs, {
-        interactive: opts.interactive !== false,
-        recipientProfiles: opts.recipientProfiles,
-        referenceDate: opts.referenceDate,
-        skipCacheUpdate: false,
-        incrementalCacheUpdate: true,
-        onRowResult: async function (batchIdx, rowRes) {
-          var originalIdx = pendingIndices[batchIdx];
-          var targetRow = job.rows[originalIdx];
-          if (!targetRow) return;
-          if (rowRes && rowRes.ok) {
-            targetRow.status = 'created';
-            targetRow.eventId =
-              rowRes.eventId || (rowRes.celebration && rowRes.celebration.id) || null;
-            targetRow.error = null;
-          } else {
-            targetRow.status = 'failed';
-            targetRow.error = (rowRes && rowRes.error) || 'Failed to create celebration.';
+      var checkpointBatchSize =
+        typeof opts.checkpointBatchSize === 'number' &&
+        isFinite(opts.checkpointBatchSize) &&
+        opts.checkpointBatchSize >= 1
+          ? Math.floor(opts.checkpointBatchSize)
+          : BULK_IMPORT_CHECKPOINT_BATCH_SIZE;
+      var checkpointIntervalMs =
+        typeof opts.checkpointIntervalMs === 'number' &&
+        isFinite(opts.checkpointIntervalMs) &&
+        opts.checkpointIntervalMs >= 1
+          ? Math.floor(opts.checkpointIntervalMs)
+          : BULK_IMPORT_CHECKPOINT_INTERVAL_MS;
+
+      var dirtyRowsSinceCheckpoint = 0;
+      var completedBatchRows = 0;
+      var lastCheckpointAt = Date.now();
+
+      var flushJobCheckpoint = function () {
+        clearCheckpointTimer();
+        if (dirtyRowsSinceCheckpoint === 0) {
+          return inFlightCheckpointPromise;
+        }
+        dirtyRowsSinceCheckpoint = 0;
+        lastCheckpointAt = Date.now();
+        recomputeBulkImportJobCounts(job);
+        job.updatedAt = lastCheckpointAt;
+        var checkpointPromise = saveBulkImportJob(job).catch(function () {});
+        inFlightCheckpointPromise = inFlightCheckpointPromise.then(
+          function () {
+            return checkpointPromise;
+          },
+          function () {
+            return checkpointPromise;
           }
-          recomputeBulkImportJobCounts(job);
-          job.updatedAt = Date.now();
-          refreshBulkImportLockHeartbeat(false);
-          await saveBulkImportJob(job);
-        },
-      });
+        );
+        return checkpointPromise;
+      };
+
+      var batchRes;
+      try {
+        batchRes = await storage.createCelebrationEventsBatch(batchInputs, {
+          interactive: opts.interactive !== false,
+          recipientProfiles: opts.recipientProfiles,
+          referenceDate: opts.referenceDate,
+          skipCacheUpdate: false,
+          incrementalCacheUpdate: true,
+          onRowResult: function (batchIdx, rowRes) {
+            var originalIdx = pendingIndices[batchIdx];
+            var targetRow = job.rows[originalIdx];
+            if (!targetRow) return;
+            var wasPending = targetRow.status === 'pending';
+            if (rowRes && rowRes.ok) {
+              targetRow.status = 'created';
+              targetRow.eventId =
+                rowRes.eventId || (rowRes.celebration && rowRes.celebration.id) || null;
+              targetRow.error = null;
+              if (wasPending) {
+                job.importedCount = (job.importedCount || 0) + 1;
+                job.pendingCount = Math.max(0, (job.pendingCount || 0) - 1);
+              }
+            } else {
+              targetRow.status = 'failed';
+              targetRow.error = (rowRes && rowRes.error) || 'Failed to create celebration.';
+              if (wasPending) {
+                job.failedCount = (job.failedCount || 0) + 1;
+                job.pendingCount = Math.max(0, (job.pendingCount || 0) - 1);
+              }
+            }
+            job.updatedAt = Date.now();
+            refreshBulkImportLockHeartbeat(false);
+            completedBatchRows += 1;
+            dirtyRowsSinceCheckpoint += 1;
+            if (completedBatchRows < pendingIndices.length) {
+              if (
+                dirtyRowsSinceCheckpoint >= checkpointBatchSize ||
+                Date.now() - lastCheckpointAt >= checkpointIntervalMs
+              ) {
+                flushJobCheckpoint();
+              } else if (checkpointTimer === null) {
+                checkpointTimer = setTimeout(function () {
+                  checkpointTimer = null;
+                  flushJobCheckpoint();
+                }, checkpointIntervalMs);
+              }
+            } else {
+              clearCheckpointTimer();
+            }
+          },
+        });
+      } finally {
+        clearCheckpointTimer();
+        await inFlightCheckpointPromise;
+      }
 
       if (batchRes && batchRes.authFailed) {
         var authErr = batchRes.error || 'Google authorization was not completed.';
@@ -2055,7 +2135,9 @@ function runBulkImportJob(jobId, options) {
         err
       );
       try {
-        var failedJob = await getBulkImportJob();
+        clearCheckpointTimer();
+        await inFlightCheckpointPromise.catch(function () {});
+        var failedJob = job || (await getBulkImportJob());
         if (failedJob && (!jobId || failedJob.jobId === jobId)) {
           for (var j = 0; j < failedJob.rows.length; j++) {
             if (failedJob.rows[j] && failedJob.rows[j].status === 'pending') {
@@ -3316,6 +3398,8 @@ if (typeof module !== 'undefined' && module.exports) {
     BULK_IMPORT_LOCK_KEY: BULK_IMPORT_LOCK_KEY,
     BULK_IMPORT_LOCK_STALE_MS: BULK_IMPORT_LOCK_STALE_MS,
     BULK_IMPORT_LOCK_HEARTBEAT_INTERVAL_MS: BULK_IMPORT_LOCK_HEARTBEAT_INTERVAL_MS,
+    BULK_IMPORT_CHECKPOINT_BATCH_SIZE: BULK_IMPORT_CHECKPOINT_BATCH_SIZE,
+    BULK_IMPORT_CHECKPOINT_INTERVAL_MS: BULK_IMPORT_CHECKPOINT_INTERVAL_MS,
     OAUTH_CONSENTED_KEY: OAUTH_CONSENTED_KEY,
     SYNC_LOCK_STALE_MS: SYNC_LOCK_STALE_MS,
     SYNC_LOCK_HEARTBEAT_INTERVAL_MS: SYNC_LOCK_HEARTBEAT_INTERVAL_MS,

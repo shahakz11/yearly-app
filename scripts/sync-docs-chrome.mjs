@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Synchronizes the shared <header> and <footer> chrome across all nine public
+ * Synchronizes the shared <header> and <footer> chrome across all public
  * static HTML pages under docs/ (yearly.click).
  *
  * Usage:
@@ -35,6 +35,13 @@ const DOCS_CHROME_METADATA_BY_FILE = {
     homeAnchorPrefix: '#',
     activeNav: 'home',
     ctaVariant: 'landing',
+  },
+  'about.html': {
+    assetPrefix: 'assets/',
+    pagePrefix: '',
+    homeAnchorPrefix: '/#',
+    activeNav: 'about',
+    ctaVariant: 'trust',
   },
   'support.html': {
     assetPrefix: 'assets/',
@@ -386,6 +393,10 @@ export function renderFooter(page) {
     })
     .join('\n');
 
+  const isAboutActive = page.activeNav === 'about';
+  const aboutCls = isAboutActive ? 'text-white font-semibold' : 'hover:text-white transition';
+  const aboutAria = isAboutActive ? ' aria-current="page"' : '';
+
   return `${FOOTER_START_MARKER}
   <footer class="bg-slate-950 text-slate-300 yearly-text-muted-on-dark py-12 md:py-16 border-t border-slate-800">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -444,6 +455,7 @@ ${guideItems}
         <div>
           <h3 class="text-xs font-semibold text-white uppercase tracking-wider mb-3">Support &amp; Trust</h3>
           <ul class="space-y-2 text-xs">
+            <li><a href="${pagePrefix}about.html" class="${aboutCls}"${aboutAria}>About</a></li>
             <li><a href="${homeAnchorPrefix}faq" class="hover:text-white transition">Quick FAQ</a></li>
             <li><a href="${pagePrefix}support.html" class="hover:text-white transition">Support &amp; FAQ</a></li>
             <li><a href="${pagePrefix}support.html#contact" class="hover:text-white transition">Contact Support</a></li>
