@@ -2126,7 +2126,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       const allButtons = listSection.widgets
         .filter((w: any) => w.type === 'ButtonSet')
         .flatMap((w: any) => w.buttons);
-      const sendAgainBtns = allButtons.filter((b: any) => b.text === 'Send Again');
+      const sendAgainBtns = allButtons.filter(
+        (b: any) => typeof b.text === 'string' && b.text.startsWith('Send Again to ')
+      );
       expect(sendAgainBtns).toHaveLength(7);
       const mayaSendAgain = sendAgainBtns.find((b: any) =>
         String(b.openLink?.url || '').includes('dcode=T152-1A')
