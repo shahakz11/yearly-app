@@ -4355,7 +4355,7 @@
         core && typeof core.getFloristOneBrowseUrl === 'function'
           ? core.getFloristOneBrowseUrl({
               surface: 'ext_modal',
-              occasion: celebrationType,
+              occasion: occasionCategory || celebrationType,
               slot: 'browse',
               affiliateId: affiliateId,
             })
@@ -4375,12 +4375,13 @@
       function buildGiftCardHref(cardItem, amount) {
         if (!cardItem) return '';
         var partnerId = cardItem.partnerId || cardItem.id;
+        var modalOccasion = occasionCategory || celebrationType;
         var url = '';
         if (cardItem.isVerifiedAffiliate && core && typeof core.buildPartnerUrl === 'function') {
           url = core.buildPartnerUrl(partnerId, {
             amount: amount,
             surface: 'ext_modal',
-            occasion: celebrationType,
+            occasion: modalOccasion,
             recipientName: recipientName,
           });
         }
@@ -4388,7 +4389,7 @@
           url = core.buildGiftUrl(
             cardItem.id,
             amount,
-            'ext_modal__' + celebrationType,
+            'ext_modal__' + modalOccasion,
             recipientName
           );
         }
@@ -5160,12 +5161,13 @@
         var slot = 'slot' + (index + 1);
         var zipCheck = floralControlsUI.validateDeliveryZip(activeDeliveryZip, core);
         var validZip = zipCheck.isSupported ? zipCheck.normalized : undefined;
+        var cartOccasion = occasionCategory || celebrationType;
         var rawOrderUrl =
           core && typeof core.getFloristOneCartUrl === 'function'
             ? core.getFloristOneCartUrl(item.id, {
                 affiliateId: affiliateId,
                 surface: 'ext_modal',
-                occasion: celebrationType,
+                occasion: cartOccasion,
                 slot: slot,
                 deliveryDate: deliveryDateForUrls,
                 now: baseModalNowDate || undefined,
@@ -5176,13 +5178,14 @@
               ? core.buildGiftUrl(
                   item.id,
                   undefined,
-                  'ext_modal__' + celebrationType + '__' + slot,
+                  'ext_modal__' + cartOccasion + '__' + slot,
                   undefined,
                   affiliateId,
                   undefined,
-                  deliveryDateForUrls
+                  deliveryDateForUrls || validZip
                     ? {
                         deliveryDate: deliveryDateForUrls,
+                        deliveryZip: validZip,
                         now: baseModalNowDate || undefined,
                         region: activeRegion,
                       }

@@ -1288,7 +1288,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
 
   it('idempotently decorates FloristOne sub_id with sanitized, length-bounded UTM campaign tokens and enriches quiz affiliate clicks with quiz_tier and score via setContext', () => {
     const browseHref =
-      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__browse';
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__general__browse';
     const slotHref =
       'https://www.floristone.com/cart.cfm?dcode=F1-120&source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__slot1';
     const browseAnchor = createMockAnchor(browseHref, {
@@ -1320,7 +1320,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     const parsedBrowse = new URL(firstBrowseHref);
     const decoratedBrowseSubId = parsedBrowse.searchParams.get('sub_id') || '';
     expect(
-      decoratedBrowseSubId.startsWith('web_quiz__result__browse__src_instagram_reels__cmp_')
+      decoratedBrowseSubId.startsWith('web_quiz__general__browse__src_instagram_reels__cmp_')
     ).toBe(true);
     expect(decoratedBrowseSubId).toMatch(/^[a-zA-Z0-9_-]+$/);
     expect(decoratedBrowseSubId.length).toBeLessThanOrEqual(100);
@@ -1362,7 +1362,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
 
   it('omits dcode on FloristOne browse link clicks while preserving sub_id and beacon metadata', () => {
     const browseHref =
-      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__browse';
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__general__browse';
     const browseAnchor = createMockAnchor(browseHref);
 
     const { windowMock, dataLayer, dispatchClick } = runAnalyticsSandbox({
@@ -1389,7 +1389,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       link_url: browseHref,
       page_path: '/quiz/',
       transport_type: 'beacon',
-      sub_id: 'web_quiz__result__browse',
+      sub_id: 'web_quiz__general__browse',
     });
     expect(floristClicks[0][2]).not.toHaveProperty('dcode');
     expect(events.filter((e) => e[1] === 'conversion')).toHaveLength(0);

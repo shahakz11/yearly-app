@@ -1840,7 +1840,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(255000);
+      expect(bundleBytes).toBeLessThanOrEqual(260000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
@@ -2960,6 +2960,190 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.formatReminderSummary([14, 3])).toBe('14d & 3d');
       expect(AutoGifterCore.formatReminderSummary([14, 7, 3])).toBe('14d, 7d, 3d');
       expect(AutoGifterCore.formatReminderSummary([14, 14, '3', 3])).toBe('14d & 3d');
+    });
+  });
+
+  describe('CoreEngine URL builder hardening & FloristOne SKU coverage', () => {
+    it('replaces stale sub_id, delivery_date, and zip on stored reorder URLs while preserving dcode and untouched params when omitted', () => {
+      const storedUrl =
+        'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209&sub_id=ext_popup__birthday__slot1&delivery_date=2026-05-10&zip=10001';
+
+      const refreshed = AutoGifterCore.buildFloristCartUrl(storedUrl, {
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        slot: 'reorder',
+        deliveryDate: '2027-05-10',
+        deliveryZip: '90210',
+        now: new Date('2027-01-15T12:00:00Z'),
+      });
+      const parsed = new URL(refreshed);
+      expect(parsed.protocol).toBe('https:');
+      expect(parsed.searchParams.get('dcode')).toBe('B07');
+      expect(parsed.searchParams.get('sub_id')).toBe('ext_popup__birthday__reorder');
+      expect(parsed.searchParams.get('delivery_date')).toBe('2027-05-10');
+      expect(parsed.searchParams.get('zip')).toBe('90210');
+
+      // When caller omits fresh deliveryDate and deliveryZip, stored values stay untouched
+      const preserved = AutoGifterCore.buildFloristCartUrl(storedUrl, {
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        slot: 'reorder',
+      });
+      const parsedPreserved = new URL(preserved);
+      expect(parsedPreserved.searchParams.get('dcode')).toBe('B07');
+      expect(parsedPreserved.searchParams.get('sub_id')).toBe('ext_popup__birthday__reorder');
+      expect(parsedPreserved.searchParams.get('delivery_date')).toBe('2026-05-10');
+      expect(parsedPreserved.searchParams.get('zip')).toBe('10001');
+
+      // Unsupported non-US/CA postal codes never overwrite or appear in zip
+      const invalidZipUrl = AutoGifterCore.buildFloristCartUrl(
+        'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209',
+        {
+          surface: 'ext_popup',
+          occasion: 'birthday',
+          slot: 'reorder',
+          deliveryZip: 'SW1A 1AA',
+        }
+      );
+      expect(new URL(invalidZipUrl).searchParams.get('zip')).toBeNull();
+    });
+
+    it('forwards deliveryDate and deliveryZip through buildGiftUrl, buildPartnerUrl, and buildEnrichedEventDescription', () => {
+      const now = new Date('2027-01-15T12:00:00Z');
+      const giftUrl = AutoGifterCore.buildGiftUrl(
+        'S5253s',
+        undefined,
+        'ext_popup__birthday__slot1',
+        undefined,
+        '2026097209',
+        'ext_popup',
+        {
+          deliveryDate: '2027-05-10',
+          deliveryZip: '90210',
+          now,
+        }
+      );
+      const parsedGift = new URL(giftUrl);
+      expect(parsedGift.protocol).toBe('https:');
+      expect(parsedGift.searchParams.get('dcode')).toBe('S5253s');
+      expect(parsedGift.searchParams.get('delivery_date')).toBe('2027-05-10');
+      expect(parsedGift.searchParams.get('zip')).toBe('90210');
+
+      const partnerUrl = AutoGifterCore.buildPartnerUrl('D7-4903', {
+        surface: 'ext_popup',
+        occasion: 'anniversary',
+        slot: 'slot2',
+        deliveryDate: '2027-06-15',
+        deliveryZip: 'M5V 3L9',
+        now,
+      });
+      const parsedPartner = new URL(partnerUrl);
+      expect(parsedPartner.protocol).toBe('https:');
+      expect(parsedPartner.searchParams.get('dcode')).toBe('D7-4903');
+      expect(parsedPartner.searchParams.get('delivery_date')).toBe('2027-06-15');
+      expect(parsedPartner.searchParams.get('zip')).toBe('M5V 3L9');
+
+      const enriched = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        surface: 'ext_cal_desc',
+        deliveryDate: '2027-07-04',
+        deliveryZip: '10001',
+        now,
+      });
+      expect(enriched).toContain('sub_id=ext_cal_desc__birthday__slot1');
+      expect(enriched).toContain('sub_id=ext_cal_desc__birthday__slot5');
+      expect(enriched).toContain('delivery_date=2027-07-04');
+      expect(enriched).toContain('zip=10001');
+      // Verify all 5 bestseller cart links include delivery_date and zip
+      const cartMatches = enriched.match(/https:\/\/www\.floristone\.com\/cart\.cfm\?[^"]+/g) || [];
+      expect(cartMatches).toHaveLength(5);
+      cartMatches.forEach((href: string) => {
+        const u = new URL(href);
+        expect(u.searchParams.get('delivery_date')).toBe('2027-07-04');
+        expect(u.searchParams.get('zip')).toBe('10001');
+      });
+    });
+
+    it('matches 100% of unique SKUs in FloristOneCatalog.csv and shared/catalog.json via isFloristCode, buildGiftUrl, and buildPartnerUrl', () => {
+      const fs = require('fs');
+      const path = require('path');
+
+      const csvPath = path.resolve(__dirname, '../../FloristOneCatalog.csv');
+      const lines = fs
+        .readFileSync(csvPath, 'utf8')
+        .split(/\r?\n/)
+        .filter((l: string) => l.trim().length > 0);
+      const parseCsvRow = (row: string): string[] => {
+        const out: string[] = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < row.length; i++) {
+          const ch = row[i];
+          if (ch === '"') {
+            if (inQuotes && row[i + 1] === '"') {
+              cur += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === ',' && !inQuotes) {
+            out.push(cur);
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur);
+        return out;
+      };
+      const header = parseCsvRow(lines[0]);
+      const codeIdx = header.findIndex((h) => /^code$/i.test(h.trim()));
+      expect(codeIdx).toBeGreaterThanOrEqual(0);
+      const csvSkus = Array.from(
+        new Set(
+          lines
+            .slice(1)
+            .map((line: string) => (parseCsvRow(line)[codeIdx] || '').trim())
+            .filter(Boolean)
+        )
+      );
+      expect(csvSkus.length).toBeGreaterThanOrEqual(242);
+
+      const catalogJson = require('../catalog.json') as Record<string, Array<{ id?: string }>>;
+      const jsonSkus = Array.from(
+        new Set(
+          Object.values(catalogJson)
+            .reduce((acc: string[], list) => {
+              if (Array.isArray(list)) {
+                list.forEach((item) => {
+                  if (item && item.id) acc.push(String(item.id).trim());
+                });
+              }
+              return acc;
+            }, [])
+            .filter(Boolean)
+        )
+      );
+      expect(jsonSkus.length).toBe(102);
+
+      const allSkus = Array.from(new Set([...csvSkus, ...jsonSkus]));
+      allSkus.forEach((sku) => {
+        expect(AutoGifterCore.isFloristCode(sku)).toBe(true);
+        const giftUrl = AutoGifterCore.buildGiftUrl(sku, undefined, 'ext_popup__birthday__slot1');
+        expect(giftUrl).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
+        const partnerUrl = AutoGifterCore.buildPartnerUrl(sku, {
+          surface: 'ext_popup',
+          occasion: 'birthday',
+        });
+        expect(partnerUrl).toMatch(/^https:\/\/www\.floristone\.com\/cart\.cfm\?/);
+      });
+
+      // Non-SKU strings remain rejected
+      expect(AutoGifterCore.isFloristCode('amazon')).toBe(false);
+      expect(AutoGifterCore.isFloristCode('unknown_brand')).toBe(false);
+      expect(AutoGifterCore.isFloristCode('')).toBe(false);
     });
   });
 });

@@ -1088,7 +1088,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(orderCards[1].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot2');
 
       expect(topBrowseBtn?.getAttribute('href')).toBe(
-        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__all__browse'
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__general__browse'
       );
 
       const orderEvt = new MockEvent('click', { bubbles: true });
@@ -1111,7 +1111,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(loggedClicks[0].sku).toBeTruthy();
       expect(loggedClicks[1]).toEqual({
         surface: 'ext_popup',
-        occasion: 'all',
+        occasion: 'general',
         slot: 'browse',
         actionType: 'browse',
         sku: null,
