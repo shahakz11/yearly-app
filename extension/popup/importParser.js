@@ -11,35 +11,21 @@
 })(
   typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this,
   function () {
-    var MAX_DAYS_PER_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    var MONTH_NAMES = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-    var MONTH_SHORT = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
+    function getRuntimeHelpers() {
+      if (typeof AutoGifterRuntimeHelpers !== 'undefined') return AutoGifterRuntimeHelpers;
+      if (typeof window !== 'undefined' && window.AutoGifterRuntimeHelpers) {
+        return window.AutoGifterRuntimeHelpers;
+      }
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterRuntimeHelpers) {
+        return globalThis.AutoGifterRuntimeHelpers;
+      }
+      return require('../shared/runtimeHelpers.js');
+    }
+
+    var runtimeHelpers = getRuntimeHelpers();
+    var MAX_DAYS_PER_MONTH = runtimeHelpers.MAX_DAYS_PER_MONTH;
+    var MONTH_NAMES = runtimeHelpers.MONTH_NAMES;
+    var MONTH_SHORT = runtimeHelpers.MONTH_SHORT;
 
     var MONTH_LOOKUP = {};
     for (var mi = 0; mi < MONTH_NAMES.length; mi++) {
@@ -163,7 +149,7 @@
     }
 
     function isLeapYear(year) {
-      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+      return runtimeHelpers.isLeapYear(year);
     }
 
     function resolveNextEventYear(month, day, referenceDate) {

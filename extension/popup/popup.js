@@ -29,11 +29,33 @@
   function (root) {
     'use strict';
 
+    var cachedRuntimeHelpers = null;
+    try {
+      if (typeof require === 'function') {
+        cachedRuntimeHelpers = require('../shared/runtimeHelpers.js');
+      }
+    } catch (_e) {}
+
+    function getRuntimeHelpers() {
+      if (typeof AutoGifterRuntimeHelpers !== 'undefined') return AutoGifterRuntimeHelpers;
+      if (root && root.AutoGifterRuntimeHelpers) return root.AutoGifterRuntimeHelpers;
+      if (typeof window !== 'undefined' && window.AutoGifterRuntimeHelpers) {
+        return window.AutoGifterRuntimeHelpers;
+      }
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterRuntimeHelpers) {
+        return globalThis.AutoGifterRuntimeHelpers;
+      }
+      if (cachedRuntimeHelpers) return cachedRuntimeHelpers;
+      try {
+        cachedRuntimeHelpers = require('../shared/runtimeHelpers.js');
+        return cachedRuntimeHelpers;
+      } catch (_e) {
+        return null;
+      }
+    }
+
     function normalizeHttpsUrl(url) {
-      if (!url) return '';
-      return String(url)
-        .trim()
-        .replace(/^http:\/\//i, 'https://');
+      return getRuntimeHelpers().normalizeHttpsUrl(url);
     }
 
     function createIconText(icon, text) {
@@ -82,16 +104,7 @@
     }
 
     function getCoreEngine() {
-      if (root && root.AutoGifterCore) return root.AutoGifterCore;
-      try {
-        return require('../core/CoreEngine.js');
-      } catch (_e) {
-        try {
-          return require('../../shared/CoreEngine.js');
-        } catch (_err) {
-          throw new Error('AutoGifterCore not available');
-        }
-      }
+      return getRuntimeHelpers().getCoreEngine({ required: true, root: root });
     }
 
     function getPartnerConfig() {
@@ -130,17 +143,7 @@
     }
 
     function getA11yHelpers() {
-      if (typeof AutoGifterA11yHelpers !== 'undefined') return AutoGifterA11yHelpers;
-      if (root && root.AutoGifterA11yHelpers) return root.AutoGifterA11yHelpers;
-      if (typeof window !== 'undefined' && window.AutoGifterA11yHelpers)
-        return window.AutoGifterA11yHelpers;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterA11yHelpers)
-        return globalThis.AutoGifterA11yHelpers;
-      try {
-        return require('../shared/a11yHelpers.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getA11yHelpers({ root: root });
     }
 
     function formatLabelInName(visibleLabel, contextSuffix) {
@@ -198,35 +201,11 @@
     var pendingGiftTrackerFocus = null;
 
     function getAriaCompositeController() {
-      if (typeof AutoGifterAriaCompositeController !== 'undefined')
-        return AutoGifterAriaCompositeController;
-      if (root && root.AutoGifterAriaCompositeController)
-        return root.AutoGifterAriaCompositeController;
-      if (typeof window !== 'undefined' && window.AutoGifterAriaCompositeController)
-        return window.AutoGifterAriaCompositeController;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterAriaCompositeController)
-        return globalThis.AutoGifterAriaCompositeController;
-      try {
-        return require('../shared/ariaCompositeController.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getAriaCompositeController({ root: root });
     }
 
     function getGreetingShareProfileUI() {
-      if (typeof AutoGifterGreetingShareProfileUI !== 'undefined')
-        return AutoGifterGreetingShareProfileUI;
-      if (root && root.AutoGifterGreetingShareProfileUI)
-        return root.AutoGifterGreetingShareProfileUI;
-      if (typeof window !== 'undefined' && window.AutoGifterGreetingShareProfileUI)
-        return window.AutoGifterGreetingShareProfileUI;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterGreetingShareProfileUI)
-        return globalThis.AutoGifterGreetingShareProfileUI;
-      try {
-        return require('../shared/greetingShareProfileUI.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getGreetingShareProfileUI({ root: root });
     }
 
     function getFloralControlsUI() {
@@ -291,16 +270,7 @@
     }
 
     function getTelemetry() {
-      if (typeof AutoGifterTelemetry !== 'undefined') return AutoGifterTelemetry;
-      if (typeof window !== 'undefined' && window.AutoGifterTelemetry)
-        return window.AutoGifterTelemetry;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterTelemetry)
-        return globalThis.AutoGifterTelemetry;
-      try {
-        return require('../core/telemetry.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getTelemetry({ root: root });
     }
 
     function capturePopupError(action, errOrMessage, meta) {
@@ -360,14 +330,10 @@
     }
 
     function getConfiguredAffiliateId(core) {
-      if (
-        currentSettings &&
-        currentSettings.floristAffiliateId &&
-        String(currentSettings.floristAffiliateId).trim()
-      ) {
-        return String(currentSettings.floristAffiliateId).trim();
-      }
-      return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+      return getRuntimeHelpers().resolveConfiguredAffiliateId({
+        core: core,
+        settings: currentSettings,
+      });
     }
 
     var currentSettings = null;
@@ -1696,20 +1662,7 @@
       ) {
         return 'Tomorrow, ' + timeStr;
       }
-      var months = [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
+      var months = getRuntimeHelpers().MONTH_SHORT;
       return months[dt.getMonth()] + ' ' + dt.getDate() + ', ' + timeStr;
     }
 
@@ -2265,20 +2218,7 @@
       updateActiveFilterBadge();
     }
 
-    var SHORT_MONTH_NAMES = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
+    var SHORT_MONTH_NAMES = getRuntimeHelpers().MONTH_SHORT;
 
     function parseLocalDate(dateStr) {
       if (typeof dateStr !== 'string') return null;
@@ -7381,20 +7321,7 @@
           var monthSelect = document.createElement('select');
           monthSelect.id = monthId;
           monthSelect.className = 'creator-select inline-edit-select';
-          var monthNames = [
-            'January',
-            'February',
-            'March',
-            'April',
-            'May',
-            'June',
-            'July',
-            'August',
-            'September',
-            'October',
-            'November',
-            'December',
-          ];
+          var monthNames = getRuntimeHelpers().MONTH_NAMES;
           for (var mi = 1; mi <= 12; mi++) {
             var mOpt = document.createElement('option');
             mOpt.value = String(mi);

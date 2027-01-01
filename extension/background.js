@@ -14,6 +14,7 @@ try {
     'core/CoreEngine.js',
     'core/partnerConfig.js',
     'shared/chromeStorage.js',
+    'shared/runtimeHelpers.js',
     'storage.js'
   );
 } catch (_e) {
