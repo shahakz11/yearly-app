@@ -175,7 +175,7 @@ describe('Delivery Policy Evaluator & Date-Aware buildGiftUrl (shared/CoreEngine
         'Maya',
         '2026097209',
         'ext_modal',
-        { deliveryDate: '2026-12-12' }
+        { deliveryDate: '2026-12-12', now: new Date(2026, 11, 1, 10, 0, 0) }
       );
       expect(url).toContain('https://www.floristone.com/cart.cfm?dcode=B07');
       expect(url).toContain('delivery_date=2026-12-12');
@@ -189,7 +189,7 @@ describe('Delivery Policy Evaluator & Date-Aware buildGiftUrl (shared/CoreEngine
         'Maya',
         '2026097209',
         'gas_addon',
-        { deliveryDate: new Date(2026, 11, 12, 12, 0, 0) }
+        { deliveryDate: new Date(2026, 11, 12, 12, 0, 0), now: new Date(2026, 11, 1, 10, 0, 0) }
       );
       expect(url).toContain('delivery_date=2026-12-12');
     });
@@ -206,6 +206,132 @@ describe('Delivery Policy Evaluator & Date-Aware buildGiftUrl (shared/CoreEngine
       );
       expect(url).toContain('https://www.floristone.com/cart.cfm?dcode=B07');
       expect(url).not.toContain('delivery_date=');
+    });
+  });
+
+  describe('US & Canada floral holiday blackouts, shift suggestions, countdown & past-date guards', () => {
+    it('detects all 7 US and Canada floral holiday blackouts with region scoping', () => {
+      expect(AutoGifterCore.getFloralHolidayName('2026-01-01', 'US')).toBe("New Year's Day");
+      expect(AutoGifterCore.getFloralHolidayName('2026-01-01', 'CA')).toBe("New Year's Day");
+      expect(AutoGifterCore.getFloralHolidayName('2026-05-25', 'US')).toBe('Memorial Day');
+      expect(AutoGifterCore.getFloralHolidayName('2026-05-25', 'CA')).toBeNull();
+      expect(AutoGifterCore.getFloralHolidayName('2026-07-01', 'CA')).toBe('Canada Day');
+      expect(AutoGifterCore.getFloralHolidayName('2026-07-01', 'US')).toBeNull();
+      expect(AutoGifterCore.getFloralHolidayName('2026-07-04', 'US')).toBe('Independence Day');
+      expect(AutoGifterCore.getFloralHolidayName('2026-07-04', 'CA')).toBeNull();
+      expect(AutoGifterCore.getFloralHolidayName('2026-09-07', 'US')).toBe('Labor Day');
+      expect(AutoGifterCore.getFloralHolidayName('2026-09-07', 'CA')).toBe('Labor Day');
+      expect(AutoGifterCore.getFloralHolidayName('2026-11-26', 'US')).toBe('Thanksgiving');
+      expect(AutoGifterCore.getFloralHolidayName('2026-12-25', 'US')).toBe('Christmas Day');
+      expect(AutoGifterCore.getFloralHolidayName('2026-12-25', 'CA')).toBe('Christmas Day');
+    });
+
+    it('flags future Sunday events with Saturday and Monday shift alternatives', () => {
+      // Thu, May 14, 2026 -> Sun, May 17, 2026
+      const now = new Date(2026, 4, 14, 10, 0, 0);
+      const policy = AutoGifterCore.evaluateDeliveryPolicy({
+        eventDate: '2026-05-17',
+        region: 'US',
+        now,
+      });
+
+      expect(policy.isBlockedDate).toBe(true);
+      expect(policy.holidayName).toBeNull();
+      expect(policy.suggestedDeliveryDate).toBe('2026-05-16');
+      expect(policy.alternativeDates.map((d: any) => d.date)).toEqual(['2026-05-16', '2026-05-18']);
+    });
+
+    it('skips Memorial Day Monday when shifting a Sunday right before Memorial Day', () => {
+      // Thu, May 21, 2026 -> Sun, May 24, 2026 (Mon May 25 is Memorial Day in US)
+      const now = new Date(2026, 4, 21, 10, 0, 0);
+      const policy = AutoGifterCore.evaluateDeliveryPolicy({
+        eventDate: '2026-05-24',
+        region: 'US',
+        now,
+      });
+
+      expect(policy.isBlockedDate).toBe(true);
+      expect(policy.suggestedDeliveryDate).toBe('2026-05-23');
+      expect(policy.alternativeDates.map((d: any) => d.date)).toEqual(['2026-05-23', '2026-05-26']);
+    });
+
+    it('flags holiday events as holiday_closed (today) and scheduled_holiday (future)', () => {
+      const todayHoliday = AutoGifterCore.evaluateDeliveryPolicy({
+        eventDate: '2026-07-01',
+        region: 'CA',
+        now: new Date(2026, 6, 1, 9, 30, 0),
+      });
+      expect(todayHoliday.cutoffStatus).toBe('holiday_closed');
+      expect(todayHoliday.holidayName).toBe('Canada Day');
+      expect(todayHoliday.isBlockedDate).toBe(true);
+      expect(todayHoliday.suggestedDeliveryDate).toBe('2026-07-02');
+      expect(todayHoliday.alternativeDates[0].date).toBe('2026-07-02');
+
+      const futureHoliday = AutoGifterCore.evaluateDeliveryPolicy({
+        eventDate: '2026-12-25',
+        region: 'US',
+        now: new Date(2026, 11, 20, 10, 0, 0),
+      });
+      expect(futureHoliday.cutoffStatus).toBe('scheduled_holiday');
+      expect(futureHoliday.holidayName).toBe('Christmas Day');
+      expect(futureHoliday.isBlockedDate).toBe(true);
+      expect(futureHoliday.suggestedDeliveryDate).toBe('2026-12-24');
+      expect(futureHoliday.alternativeDates.map((d: any) => d.date)).toEqual([
+        '2026-12-24',
+        '2026-12-26',
+      ]);
+    });
+
+    it('computes minutesUntilCutoff and cutoffCountdownLabel for same-day open and missed', () => {
+      // Wednesday at 12:46 PM -> 2h 14m before 3:00 PM cutoff
+      const openPolicy = AutoGifterCore.evaluateDeliveryPolicy({
+        eventDate: '2026-12-09',
+        region: 'US',
+        now: new Date(2026, 11, 9, 12, 46, 0),
+      });
+      expect(openPolicy.cutoffStatus).toBe('same_day_open');
+      expect(openPolicy.minutesUntilCutoff).toBe(134);
+      expect(openPolicy.cutoffCountdownLabel).toBe('Order within 2h 14m for same-day delivery');
+      expect(openPolicy.isBlockedDate).toBe(false);
+
+      // Wednesday at 3:15 PM -> cutoff passed, suggests Thursday
+      const missedPolicy = AutoGifterCore.evaluateDeliveryPolicy({
+        eventDate: '2026-12-09',
+        region: 'US',
+        now: new Date(2026, 11, 9, 15, 15, 0),
+      });
+      expect(missedPolicy.cutoffStatus).toBe('same_day_missed');
+      expect(missedPolicy.minutesUntilCutoff).toBe(0);
+      expect(missedPolicy.cutoffCountdownLabel).toContain('Same-day cutoff passed');
+      expect(missedPolicy.isBlockedDate).toBe(true);
+      expect(missedPolicy.suggestedDeliveryDate).toBe('2026-12-10');
+    });
+
+    it('guards getFloristOneCartUrl and buildFloristCartUrl so past dates are never emitted verbatim', () => {
+      // Today is Wed, Dec 9, 2026 at 10:00 AM; event was yesterday (Dec 8)
+      const now = new Date(2026, 11, 9, 10, 0, 0);
+      const cartUrl = AutoGifterCore.getFloristOneCartUrl('B07', {
+        surface: 'ext_popup',
+        occasion: 'birthday',
+        deliveryDate: '2026-12-08',
+        now,
+      });
+      expect(cartUrl).not.toContain('delivery_date=2026-12-08');
+      expect(cartUrl).toContain('delivery_date=2026-12-09');
+
+      // After cutoff on Sat Dec 12 at 3:00 PM; past date shifts to Monday Dec 14 (skipping Sunday Dec 13)
+      const satLate = new Date(2026, 11, 12, 15, 0, 0);
+      const builtUrl = AutoGifterCore.buildFloristCartUrl(
+        'https://www.floristone.com/cart.cfm?dcode=B07',
+        {
+          surface: 'ext_modal',
+          occasion: 'birthday',
+          deliveryDate: '2026-12-10',
+          now: satLate,
+        }
+      );
+      expect(builtUrl).not.toContain('delivery_date=2026-12-10');
+      expect(builtUrl).toContain('delivery_date=2026-12-14');
     });
   });
 });

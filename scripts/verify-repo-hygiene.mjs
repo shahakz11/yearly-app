@@ -561,6 +561,68 @@ const QA_EXTENSION_VERSION_RE = /^\*\*Version:\*\*\s*([^\s]+)\s*$/m;
 const QA_WORKFLOW_REF_RE = /\.github\/workflows\/([a-z0-9._-]+\.ya?ml)\b/gi;
 const QA_WHATSAPP_FLORISTONE_EXPECTATION_RE =
   /(?:whatsapp[^\n]*(?:and\s+(?:the\s+)?(?:floristone|bouquet)[^\n]*link|includes?\s+(?:the\s+)?(?:floristone|bouquet)[^\n]*link)|floristone\s+gifting\s+link)/i;
+const QA_STALE_POPUP_IMPORT_DROP_RE =
+  /(?:#creatorTabImport[^\n]*(?:drop\s+or\s+browse|browse\s+or\s+drop)|(?:drop\s+or\s+browse|browse\s+or\s+drop)[^\n]*#creatorTabImport)/i;
+
+const QA_EXTENSION_REQUIRED_MARKERS = [
+  {
+    label: 'full-tab CSV/ICS import handoff (?view=import-csv)',
+    test: (text) => text.includes('?view=import-csv'),
+  },
+  {
+    label: 'full-tab backup restore handoff (?view=restore-backup)',
+    test: (text) => text.includes('?view=restore-backup'),
+  },
+  {
+    label: 'inline edit / delete / undo flow',
+    test: (text) => /inline\s+edit/i.test(text) && /\bundo\b/i.test(text),
+  },
+  {
+    label: 'JSON/CSV backup & restore flow',
+    test: (text) => /\bbackup\b/i.test(text) && /\brestore\b/i.test(text),
+  },
+  {
+    label: 'bulk import summary & retry flow',
+    test: (text) => /\bretry\b/i.test(text),
+  },
+  {
+    label: 'recipient profiles flow',
+    test: (text) => /recipient\s+profile/i.test(text),
+  },
+  {
+    label: 'gift tracker flow',
+    test: (text) => /gift\s+tracker/i.test(text),
+  },
+  {
+    label: 'overdue & snooze queue flow',
+    test: (text) => /\boverdue\b/i.test(text) && /\bsnooze/i.test(text),
+  },
+];
+
+const QA_ADDON_REQUIRED_MARKERS = [
+  {
+    label: 'Calendar Picker & Bulk Import (CSV / ICS) flow',
+    test: (text) => /calendar\s+picker/i.test(text) && /bulk\s+import/i.test(text),
+  },
+  {
+    label: 'Optional-Year Quick-Add flow',
+    test: (text) =>
+      /quick[\s-]+add/i.test(text) && /optional[\s-]+year|origin\s+year|quickAddYear/i.test(text),
+  },
+  {
+    label: 'Inline Edit / Delete & Safe Undo flow',
+    test: (text) =>
+      /edit\s+event/i.test(text) && /delete\s+event/i.test(text) && /undo\s+delete/i.test(text),
+  },
+  {
+    label: 'Recipient Profiles & JSON Backup flow',
+    test: (text) => /recipient\s+profile/i.test(text) && /backup/i.test(text),
+  },
+  {
+    label: 'Contacts / OpenLink URL allowlist guard flow',
+    test: (text) => /openlink/i.test(text) && /allowlist/i.test(text),
+  },
+];
 
 export function verifyManualQaChecklistHygiene(rootDir = DEFAULT_ROOT_DIR) {
   const localFailures = [];
@@ -623,6 +685,29 @@ export function verifyManualQaChecklistHygiene(rootDir = DEFAULT_ROOT_DIR) {
         );
       } else {
         recordPass(`${extChecklistRel} does not expect FloristOne links in WhatsApp shares`);
+      }
+
+      if (QA_STALE_POPUP_IMPORT_DROP_RE.test(extChecklist)) {
+        recordFail(
+          `${extChecklistRel} contains stale popup file-drop wording inside #creatorTabImport — document the full-tab upload handoff (?view=import-csv)`
+        );
+      } else {
+        recordPass(
+          `${extChecklistRel} contains no stale popup file-drop wording in #creatorTabImport`
+        );
+      }
+
+      const missingExtMarkers = [];
+      for (const marker of QA_EXTENSION_REQUIRED_MARKERS) {
+        if (!marker.test(extChecklist)) {
+          missingExtMarkers.push(marker.label);
+          recordFail(`${extChecklistRel} is missing required workflow coverage: ${marker.label}`);
+        }
+      }
+      if (missingExtMarkers.length === 0) {
+        recordPass(
+          `${extChecklistRel} includes all ${QA_EXTENSION_REQUIRED_MARKERS.length} required workflow markers`
+        );
       }
     }
   }
@@ -738,6 +823,19 @@ export function verifyManualQaChecklistHygiene(rootDir = DEFAULT_ROOT_DIR) {
         );
       } else {
         recordPass(`${addonChecklistRel} does not expect FloristOne links in WhatsApp shares`);
+      }
+
+      const missingAddonMarkers = [];
+      for (const marker of QA_ADDON_REQUIRED_MARKERS) {
+        if (!marker.test(addonChecklist)) {
+          missingAddonMarkers.push(marker.label);
+          recordFail(`${addonChecklistRel} is missing required workflow coverage: ${marker.label}`);
+        }
+      }
+      if (missingAddonMarkers.length === 0) {
+        recordPass(
+          `${addonChecklistRel} includes all ${QA_ADDON_REQUIRED_MARKERS.length} required workflow markers`
+        );
       }
     }
   }

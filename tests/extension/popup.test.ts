@@ -1921,6 +1921,109 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('supports inline delivery date picker, Saturday/Monday quick-shift chips, overdue default shifting, and live 60s countdown in popup cards', () => {
+    jest.useFakeTimers();
+    try {
+      const container = env.document.createElement('div');
+      // Sunday, May 17, 2026 (now = Thu, May 14, 2026 at 10:00 AM)
+      const sundayCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-sunday-shift',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            date: '2026-05-17',
+            daysUntil: 3,
+            now: new Date(2026, 4, 14, 10, 0, 0),
+          },
+          container
+        )
+      );
+
+      const flowerSection = sundayCard.querySelector('.flowers-section');
+      const dateInput = flowerSection?.querySelector('.popup-delivery-date-input') as any;
+      const shiftChips = flowerSection?.querySelectorAll('.popup-delivery-shift-chip') || [];
+      expect(dateInput).not.toBeNull();
+      expect(dateInput.getAttribute('aria-label')).toBe('Delivery date');
+      expect(dateInput.value).toBe('2026-05-16');
+      expect(shiftChips.length).toBe(2);
+      expect(shiftChips[0].dataset.deliveryDate).toBe('2026-05-16');
+      expect(shiftChips[0].getAttribute('aria-pressed')).toBe('true');
+      expect(shiftChips[1].dataset.deliveryDate).toBe('2026-05-18');
+      expect(shiftChips[1].getAttribute('aria-pressed')).toBe('false');
+
+      // Initial FloristOne links default to shifted Saturday instead of Sunday
+      const initialLinks = flowerSection?.querySelectorAll('.bouquet-card') || [];
+      expect(initialLinks.length).toBeGreaterThan(0);
+      initialLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-16');
+      });
+
+      // Click Monday shift chip -> updates input and all FloristOne links immediately
+      shiftChips[1].dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(dateInput.value).toBe('2026-05-18');
+      const shiftedLinks = flowerSection?.querySelectorAll('.bouquet-card') || [];
+      shiftedLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-18');
+      });
+
+      // Change inline date input directly -> updates all FloristOne links immediately
+      dateInput.value = '2026-05-19';
+      dateInput.dispatchEvent(new MockEvent('change', { bubbles: true }));
+      const pickedLinks = flowerSection?.querySelectorAll('.bouquet-card') || [];
+      pickedLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-19');
+      });
+
+      // Overdue/past event defaults to next valid business day instead of expired event date
+      const overdueCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-overdue-shift',
+            recipientName: 'Alex',
+            celebrationType: 'birthday',
+            date: '2026-05-13',
+            daysUntil: -1,
+            now: new Date(2026, 4, 14, 10, 0, 0),
+          },
+          container
+        )
+      );
+      const overdueLinks =
+        overdueCard.querySelector('.flowers-section')?.querySelectorAll('.bouquet-card') || [];
+      expect(overdueLinks.length).toBeGreaterThan(0);
+      overdueLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).not.toContain('delivery_date=2026-05-13');
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-14');
+      });
+
+      // Same-day open event shows live countdown and cleans up timer on pagehide
+      const sameDayCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-same-day-timer',
+            recipientName: 'Nina',
+            celebrationType: 'birthday',
+            date: '2026-05-14',
+            daysUntil: 0,
+            now: new Date(2026, 4, 14, 12, 46, 0),
+          },
+          container
+        )
+      );
+      const countdownEl = sameDayCard
+        .querySelector('.flowers-section')
+        ?.querySelector('.popup-policy-countdown');
+      expect(countdownEl?.textContent).toBe('Order within 2h 14m for same-day delivery');
+      expect(jest.getTimerCount()).toBeGreaterThan(0);
+
+      popup.renderCelebrationsPage();
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('omits popup digital fallback tab-switch button and gift card section without affiliate credentials and includes dark-mode rules in popup.css', () => {
     core.resetPartnerCredentials();
     const container = env.document.createElement('div');
