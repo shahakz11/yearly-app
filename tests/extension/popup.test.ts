@@ -7509,6 +7509,100 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     });
   });
 
+  describe('recipient wishlist and saved target budget integration', () => {
+    it('auto-selects matching catalog budget chip from saved targetBudget and allows per-session override without overwriting saved budget', async () => {
+      await storage.saveRecipientProfile('Maya Lin', {
+        tone: 'warm',
+        relationship: 'friend',
+        targetBudget: 'under_60',
+        giftIdeas: [
+          {
+            id: 'idea-1',
+            name: 'Ceramic Pour-Over Set',
+            url: 'https://fellowproducts.com/products/stagg-xf',
+            estimatedPrice: 48,
+            status: 'planned',
+            updatedAt: Date.now(),
+          },
+        ],
+      });
+
+      const container = env.document.createElement('div');
+      const item = {
+        id: 'evt-maya-budget',
+        calendarId: 'primary',
+        recipientName: 'Maya Lin',
+        rawTitle: "Maya Lin's Birthday",
+        celebrationType: 'birthday',
+        date: '2027-01-15',
+        daysUntil: 14,
+      };
+
+      await popup.init();
+      const card = expandCard(popup.renderCelebrationCard(item, container));
+      const budgetChips = card.querySelectorAll('.popup-budget-chip');
+      const under60Chip = budgetChips.find((c: any) => c.dataset.budget === 'under_60');
+      const under30Chip = budgetChips.find((c: any) => c.dataset.budget === 'under_30');
+
+      expect(under60Chip).toBeDefined();
+      expect(under60Chip.classList.contains('active')).toBe(true);
+
+      // Per-session override changes active chip without overwriting saved targetBudget
+      expect(under30Chip).toBeDefined();
+      under30Chip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const updatedProfile = await storage.getRecipientProfile('Maya Lin');
+      expect(updatedProfile.targetBudget).toBe('under_60');
+    });
+
+    it('logs a Gift Tracker record with prefilled name and HTTPS URL when clicking Mark Ordered on a wishlist item', async () => {
+      await storage.saveRecipientProfile('Maya Lin', {
+        tone: 'warm',
+        relationship: 'friend',
+        giftIdeas: [
+          {
+            id: 'idea-order-1',
+            name: 'Linen Recipe Journal',
+            url: 'https://papier.com/us/linen-recipe-journal',
+            estimatedPrice: 34,
+            status: 'planned',
+            updatedAt: Date.now(),
+          },
+        ],
+      });
+
+      const container = env.document.createElement('div');
+      const item = {
+        id: 'evt-maya-order',
+        calendarId: 'primary',
+        recipientName: 'Maya Lin',
+        rawTitle: "Maya Lin's Birthday",
+        celebrationType: 'birthday',
+        date: '2027-01-15',
+        daysUntil: 14,
+      };
+
+      await popup.init();
+      const card = expandCard(popup.renderCelebrationCard(item, container));
+      const markOrderedBtn = card
+        .querySelectorAll('button')
+        .find((b: any) => b.textContent === 'Mark Ordered');
+      expect(markOrderedBtn).toBeDefined();
+      markOrderedBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      // Allow async storage.logGiftSent promise to settle
+      await new Promise((r) => setTimeout(r, 20));
+
+      const history = await storage.getCelebrationHistory();
+      expect(history).toHaveLength(1);
+      expect(history[0].recipientName).toBe('Maya Lin');
+      expect(history[0].giftName).toBe('Linen Recipe Journal');
+      expect(history[0].reorderUrl).toBe('https://papier.com/us/linen-recipe-journal');
+
+      const profile = await storage.getRecipientProfile('Maya Lin');
+      expect(profile.giftIdeas[0].status).toBe('ordered');
+    });
+  });
+
   describe('Popup Delivery Details & Checkout Copy Bar', () => {
     it('renders Delivery Details editor and Checkout Copy Bar inside celebration card and copies saved phone and address', async () => {
       const futureDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);

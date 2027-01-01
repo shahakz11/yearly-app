@@ -276,6 +276,7 @@
     var currentSettings = null;
     var activeRegion = null;
     var activeBudgetFilter = 'all';
+    var lastAutoBudgetCardKey = null;
     var activeSortOrder = 'recommended';
     var expandedCelebrationId = null;
     var expandedCardSubTab = 'greeting';
@@ -2759,9 +2760,48 @@
     }
 
     function setExpandedCelebrationId(id, subTab) {
-      expandedCelebrationId = id ? String(id) : null;
+      var nextId = id ? String(id) : null;
+      if (nextId !== expandedCelebrationId) {
+        lastAutoBudgetCardKey = null;
+      }
+      expandedCelebrationId = nextId;
       if (subTab === 'greeting' || subTab === 'gifts') {
         expandedCardSubTab = subTab;
+      }
+    }
+
+    function resolvePopupBudgetFilterFromTargetBudget(targetBudget) {
+      var storage = getStorage();
+      if (storage && typeof storage.resolveBudgetFilterFromTargetBudget === 'function') {
+        return storage.resolveBudgetFilterFromTargetBudget(targetBudget);
+      }
+      if (targetBudget === null || targetBudget === undefined || targetBudget === '') return 'all';
+      if (typeof targetBudget === 'string') {
+        var norm = targetBudget.trim().toLowerCase();
+        if (norm === 'under_30' || norm === 'under_60' || norm === '80_plus') return norm;
+        var numStr = norm.replace(/[$,\s]/g, '');
+        if (/^\d+(?:\.\d{1,2})?$/.test(numStr)) {
+          targetBudget = Number(numStr);
+        } else {
+          return 'all';
+        }
+      }
+      if (typeof targetBudget === 'number' && isFinite(targetBudget) && targetBudget > 0) {
+        if (targetBudget <= 30) return 'under_30';
+        if (targetBudget <= 60) return 'under_60';
+        if (targetBudget >= 80) return '80_plus';
+      }
+      return 'all';
+    }
+
+    function applyRecipientTargetBudgetIfNeeded(cardKey, recipientName) {
+      if (!cardKey || cardKey === lastAutoBudgetCardKey) return;
+      lastAutoBudgetCardKey = cardKey;
+      var profile = getLoadedRecipientProfile(recipientName);
+      if (!profile || profile.targetBudget === undefined || profile.targetBudget === null) return;
+      var mapped = resolvePopupBudgetFilterFromTargetBudget(profile.targetBudget);
+      if (mapped && mapped !== 'all') {
+        activeBudgetFilter = mapped;
       }
     }
 
@@ -3429,12 +3469,15 @@
       card.appendChild(accordionPanel);
 
       var panelMounted = false;
+      var mountedBudgetFilter = null;
       var syncCardSubTabsFn = null;
       var inlineBudgetRefs = null;
 
       function ensurePanelMounted() {
         if (panelMounted) return;
         panelMounted = true;
+        applyRecipientTargetBudgetIfNeeded(itemKey, recipientName);
+        mountedBudgetFilter = getActiveBudgetFilter();
 
         var subtabsBar = document.createElement('div');
         subtabsBar.className = 'card-subtabs';
@@ -3482,6 +3525,10 @@
         function applyCardSubTabPanels(nextTab) {
           expandedCardSubTab = nextTab;
           if (nextTab === 'gifts') {
+            if (mountedBudgetFilter !== getActiveBudgetFilter()) {
+              renderCelebrationsPage();
+              return;
+            }
             giftsSubPanel.classList.remove('hidden');
             greetingSubPanel.classList.add('hidden');
           } else {
@@ -3707,6 +3754,8 @@
                 relationship: 'friend',
                 notes: '',
                 tags: [],
+                giftIdeas: [],
+                targetBudget: null,
                 shippingAddress: null,
                 recipientPhone: '',
                 deliveryZip: '',
@@ -3716,6 +3765,8 @@
             relationship: baseState.relationship,
             notes: baseState.notes,
             tags: baseState.tags.slice(),
+            giftIdeas: Array.isArray(baseState.giftIdeas) ? baseState.giftIdeas.slice() : [],
+            targetBudget: baseState.targetBudget !== undefined ? baseState.targetBudget : null,
             deliveryZip: activeDeliveryZip,
             shippingAddress: baseState.shippingAddress,
             recipientPhone: baseState.recipientPhone,
@@ -3728,6 +3779,12 @@
             if (patch.relationship !== undefined) nextProfile.relationship = patch.relationship;
             if (patch.notes !== undefined) nextProfile.notes = patch.notes;
             if (patch.tags !== undefined) nextProfile.tags = patch.tags.slice();
+            if (patch.giftIdeas !== undefined) {
+              nextProfile.giftIdeas = Array.isArray(patch.giftIdeas) ? patch.giftIdeas.slice() : [];
+            }
+            if (patch.targetBudget !== undefined) {
+              nextProfile.targetBudget = patch.targetBudget;
+            }
             if (patch.shippingAddress !== undefined) {
               nextProfile.shippingAddress = patch.shippingAddress;
             }
@@ -3784,6 +3841,7 @@
         }
 
         var sharedUiFactory = getGreetingShareProfileUI();
+        var storageForProfile = getStorage();
         greetingProfileUi = sharedUiFactory.createGreetingShareProfileUI({
           core: core,
           recipientName: recipientName,
@@ -3799,6 +3857,10 @@
           maxProfileTags: MAX_POPUP_PROFILE_TAGS,
           maxTagLength: 40,
           notesDebounceMs: NOTES_SAVE_DEBOUNCE_MS,
+          sanitizeHttpsUrl:
+            storageForProfile && typeof storageForProfile.sanitizeHttpsGiftUrl === 'function'
+              ? storageForProfile.sanitizeHttpsGiftUrl
+              : undefined,
           renderIconText: setIconText,
           classes: {
             tonePillsGroup: 'popup-tone-pills',
@@ -3828,6 +3890,38 @@
             tagRemove: 'popup-tag-remove',
             addTagBtn: 'popup-add-tag-btn',
             tagInput: 'popup-tag-input',
+            budgetSection: 'popup-target-budget-section',
+            budgetLabel: 'popup-target-budget-label',
+            budgetChipsRow: 'popup-target-budget-row',
+            budgetChip: 'popup-target-budget-chip',
+            customBudgetInput: 'popup-custom-budget-input',
+            giftIdeasList: 'popup-wishlist-list',
+            giftIdeaRow: 'popup-wishlist-row',
+            giftIdeaMain: 'popup-wishlist-main',
+            giftIdeaTitleLine: 'popup-wishlist-title-line',
+            giftIdeaName: 'popup-wishlist-name',
+            giftIdeaPrice: 'popup-wishlist-price',
+            giftIdeaMetaLine: 'popup-wishlist-meta-line',
+            giftIdeaLink: 'popup-wishlist-link',
+            giftIdeaStatusPill: 'popup-wishlist-status-pill',
+            giftIdeaNote: 'popup-wishlist-note',
+            giftIdeaActions: 'popup-wishlist-actions',
+            markOrderedBtn: 'popup-wishlist-order-btn',
+            giftIdeaIconBtn: 'popup-wishlist-icon-btn',
+            addIdeaForm: 'popup-wishlist-form',
+            addIdeaHeader: 'popup-wishlist-form-header',
+            addIdeaTitle: 'popup-wishlist-form-title',
+            ideaCancelBtn: 'popup-wishlist-cancel-btn',
+            ideaInput: 'popup-wishlist-input',
+            ideaMetaRow: 'popup-wishlist-meta-row',
+            ideaUrlInput: 'popup-wishlist-url-input',
+            ideaPriceInput: 'popup-wishlist-price-input',
+            ideaNoteInput: 'popup-wishlist-note-input',
+            ideaErrorHint: 'popup-wishlist-error',
+            ideaFooterRow: 'popup-wishlist-form-footer',
+            statusToggleGroup: 'popup-wishlist-status-toggle',
+            statusToggleBtn: 'popup-wishlist-status-btn',
+            ideaSaveBtn: 'popup-wishlist-save-btn',
             giftNotesInput: 'popup-gift-notes-input',
             deliverySection: 'popup-delivery-section',
             deliveryHeader: 'popup-delivery-header',
@@ -3865,6 +3959,44 @@
             };
           },
           onPersistProfile: persistCardRecipientProfile,
+          onTargetBudgetChange: function (nextTargetBudget) {
+            var mappedBudget = resolvePopupBudgetFilterFromTargetBudget(nextTargetBudget);
+            activeBudgetFilter = mappedBudget;
+            lastAutoBudgetCardKey = itemKey;
+            updateBudgetFilterButtons();
+          },
+          onMarkGiftIdeaOrdered: function (idea) {
+            if (!idea) return;
+            var storage = getStorage();
+            var brandName = 'Wishlist';
+            if (idea.url) {
+              try {
+                brandName = new URL(idea.url).hostname.replace(/^www\./i, '') || 'Wishlist';
+              } catch (_) {}
+            }
+            if (storage && typeof storage.logGiftSent === 'function') {
+              Promise.resolve(
+                storage.logGiftSent({
+                  eventId: item.id || '',
+                  calendarId: item.calendarId || 'primary',
+                  recipientName: recipientName,
+                  celebrationType: celebrationType,
+                  eventDate: eventDate,
+                  giftName: idea.name,
+                  brand: brandName,
+                  reorderUrl: idea.url || '',
+                  status: 'ordered',
+                })
+              )
+                .then(function () {
+                  return refreshGiftHistory();
+                })
+                .then(function () {
+                  announcePopupStatus("Logged '" + idea.name + "' in Gift Tracker");
+                })
+                .catch(function () {});
+            }
+          },
           onDeliveryZipChange: function (nextZip) {
             activeDeliveryZip = String(nextZip || '')
               .trim()
@@ -6206,6 +6338,7 @@
         var currentlyExpanded = card.classList.contains('celebration-card--expanded');
         if (currentlyExpanded) {
           expandedCelebrationId = null;
+          lastAutoBudgetCardKey = null;
           card.classList.remove('celebration-card--expanded');
           accordionTrigger.setAttribute('aria-expanded', 'false');
           accordionPanel.classList.add('hidden');
@@ -6214,6 +6347,7 @@
           collapseOtherExpandedCards();
           expandedCelebrationId = itemKey;
           expandedCardSubTab = 'greeting';
+          applyRecipientTargetBudgetIfNeeded(itemKey, recipientName);
           ensurePanelMounted();
           if (inlineBudgetRefs) {
             inlineBudgetRefs.bar.id = 'popupBudgetFilterBar';
