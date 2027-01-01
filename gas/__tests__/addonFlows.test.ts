@@ -3269,6 +3269,252 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     });
   });
 
+  describe('Add-on Error Recovery, Sync Pagination & Gift Tracker Cancel Stack', () => {
+    it('onCalendarHomepage renders structured error recovery card with Retry and Support & FAQ buttons and guards minimal mocks', () => {
+      const origNewCardBuilder = (global as any).CardService.newCardBuilder;
+      let calls = 0;
+      (global as any).CardService.newCardBuilder = () => {
+        calls += 1;
+        if (calls === 1) {
+          throw new Error('Service invoked too many times: timeout');
+        }
+        return origNewCardBuilder();
+      };
+
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('Calendar Assistant');
+        expect(card.sections).toHaveLength(1);
+        expect(card.sections[0].header).toBe('Calendar Assistant Unavailable');
+
+        const statusWidget = card.sections[0].widgets[0];
+        expect(statusWidget.type).toBe('DecoratedText');
+        expect(statusWidget.text).toBe(
+          'Google Calendar took too long to respond. Please wait a moment and tap Retry.'
+        );
+        expect(statusWidget.text).not.toContain('Yearly is ready');
+        expect(statusWidget.bottomLabel).toContain('Your calendar events are safe.');
+        expect(statusWidget.wrapText).toBe(true);
+
+        const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(btnSet).toBeDefined();
+        expect(btnSet.buttons).toHaveLength(2);
+
+        const retryBtn = btnSet.buttons.find((b: any) => b.text === 'Retry');
+        expect(retryBtn).toBeDefined();
+        expect(retryBtn.style).toBe('FILLED');
+        expect(retryBtn.onClickAction.functionName).toBe('onBackToHome');
+
+        const supportBtn = btnSet.buttons.find((b: any) => b.text === 'Support & FAQ');
+        expect(supportBtn).toBeDefined();
+        expect(supportBtn.style).toBe('OUTLINED');
+        expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+        expect(supportBtn.openLink.openAs).toBe('FULL_SIZE');
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+      }
+
+      // Minimal CardService mock without setTextButtonStyle still builds cleanly
+      const origNewTextButton = (global as any).CardService.newTextButton;
+      let calls2 = 0;
+      (global as any).CardService.newCardBuilder = () => {
+        calls2 += 1;
+        if (calls2 === 1) {
+          throw new Error('Synthetic transient failure');
+        }
+        return origNewCardBuilder();
+      };
+      (global as any).CardService.newTextButton = () => {
+        const btn = origNewTextButton();
+        (btn as any).setTextButtonStyle = undefined;
+        return btn;
+      };
+      try {
+        const minimalCard = AddOn.onCalendarHomepage({});
+        expect(minimalCard.type).toBe('Card');
+        expect(minimalCard.sections[0].header).toBe('Calendar Assistant Unavailable');
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        (global as any).CardService.newTextButton = origNewTextButton;
+      }
+    });
+
+    it('onSyncAllCelebrations logs non-auth errors, returns an ActionResponse notification, releases user lock, and preserves auth error routing', () => {
+      const tryLockSpy = jest.fn(() => true);
+      const releaseLockSpy = jest.fn();
+      const origLockService = (global as any).LockService;
+      (global as any).LockService = {
+        getUserLock: () => ({
+          tryLock: tryLockSpy,
+          releaseLock: releaseLockSpy,
+        }),
+      };
+
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const origNewCardBuilder = (global as any).CardService.newCardBuilder;
+      (global as any).CardService.newCardBuilder = () => {
+        throw new Error('Service invoked too many times: rate limit');
+      };
+
+      try {
+        const resp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+        expect(resp.type).toBe('ActionResponse');
+        expect(resp.notification).toBeDefined();
+        expect(resp.notification.text).toContain(
+          'Google Calendar took too long to respond. Please wait a moment and tap Retry.'
+        );
+        expect(tryLockSpy).toHaveBeenCalled();
+        expect(releaseLockSpy).toHaveBeenCalledTimes(tryLockSpy.mock.calls.length);
+        expect(errorSpy).toHaveBeenCalled();
+
+        // Authorization errors must still route to handleAuthorizationError and release lock
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        tryLockSpy.mockClear();
+        releaseLockSpy.mockClear();
+        const listSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'list')
+          .mockImplementation(() => {
+            throw new Error('Authorization is required to perform that action.');
+          });
+        const origNewAuthException = (global as any).CardService.newAuthorizationException;
+        (global as any).CardService.newAuthorizationException = undefined;
+        try {
+          const authResp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+          expect(authResp.type).toBe('ActionResponse');
+          const reauthCard = authResp.navigation.updateCard;
+          expect(reauthCard).toBeDefined();
+          expect(reauthCard.header.subtitle).toBe('Authorization Required');
+          expect(tryLockSpy).toHaveBeenCalled();
+          expect(releaseLockSpy).toHaveBeenCalledTimes(tryLockSpy.mock.calls.length);
+        } finally {
+          listSpy.mockRestore();
+          (global as any).CardService.newAuthorizationException = origNewAuthException;
+        }
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        errorSpy.mockRestore();
+        (global as any).LockService = origLockService;
+      }
+    });
+
+    it('onSyncAllCelebrations shows Active Celebrations headline on Page 2 during pagination while keeping read-only scan headline intact', () => {
+      const now = new Date();
+      for (let i = 1; i <= 30; i++) {
+        const d = new Date(now.getTime() + (i + 1) * 24 * 60 * 60 * 1000);
+        const dateStr = d.toISOString().slice(0, 10);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_page_${i}`,
+          summary: `Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: dateStr },
+          end: { date: dateStr },
+        });
+      }
+
+      // Enable auto-enrich on sync
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
+
+      // Page 1 enriches up to 10 celebrations
+      const page1Resp = AddOn.onSyncAllCelebrations({
+        parameters: { syncWindowDays: '365' },
+      });
+      const page1Card = page1Resp.navigation.pushCard || page1Resp.navigation.updateCard;
+      expect(page1Card.sections[0].widgets[0].text).toBe('<b>10 Celebrations Enriched</b>');
+
+      // Find the Next pagination button and invoke Page 2
+      const listSection1 = page1Card.sections[1];
+      const pageBtnSet = listSection1.widgets.find((w: any) => w.type === 'ButtonSet');
+      const nextBtn = pageBtnSet.buttons.find((b: any) => b.text === 'Next');
+      expect(nextBtn).toBeDefined();
+      expect(nextBtn.onClickAction.parameters.isPagination).toBe('true');
+
+      const page2Resp = AddOn.onSyncAllCelebrations({
+        parameters: nextBtn.onClickAction.parameters,
+      });
+      expect(page2Resp.navigation.updateCard).toBeDefined();
+      expect(page2Resp.navigation.pushCard).toBeNull();
+
+      const page2Card = page2Resp.navigation.updateCard;
+      const page2Summary = page2Card.sections[0].widgets[0];
+      expect(page2Summary.text).toBe('<b>10 Active Celebrations</b>');
+      expect(page2Summary.text).not.toContain('0 Celebrations Enriched');
+      expect(page2Summary.bottomLabel).toContain('Active: 10');
+      expect(page2Summary.bottomLabel).toContain('Found: 30');
+      expect(page2Summary.bottomLabel).toContain('Pending: 20');
+      expect(page2Summary.bottomLabel).not.toContain('Newly enriched: 0');
+
+      // Read-only scan keeps its existing headline even during pagination
+      AddOn.saveAutoEnrichOnSyncEnabled(false);
+      const readOnlyPage2Resp = AddOn.onSyncAllCelebrations({
+        parameters: nextBtn.onClickAction.parameters,
+      });
+      const readOnlyPage2Card = readOnlyPage2Resp.navigation.updateCard;
+      expect(readOnlyPage2Card.sections[0].widgets[0].text).toBe(
+        '<b>30 Celebrations Found (Read-Only)</b>'
+      );
+    });
+
+    it('Gift Tracker Cancel button replaces edit card in place via updateCard while Home open still pushes onto stack', () => {
+      MockPropertiesService.getUserProperties().setProperty(
+        'AUTOGIFTER_GIFT_HISTORY',
+        JSON.stringify([
+          {
+            timestamp: '2026-04-01T10:00:00.000Z',
+            eventId: 'evt_cancel_1',
+            calendarId: 'primary',
+            recipientName: 'Priya Sharma',
+            celebrationType: 'birthday',
+            eventDate: '2026-04-12',
+            year: 2026,
+            giftName: 'Spring Tulips',
+            brand: 'FloristOne',
+            status: 'ordered',
+          },
+        ])
+      );
+
+      // 1. Opening Gift Tracker from Home pushes onto the navigation stack
+      const openFromHomeResp = AddOn.onOpenGiftTracker({});
+      expect(openFromHomeResp.navigation.pushCard).toBeDefined();
+      expect(openFromHomeResp.navigation.updateCard).toBeNull();
+
+      // 2. Opening Gift Tracker Editor replaces the tracker card in place via updateCard
+      const editResp = AddOn.onOpenGiftTrackerEditor({
+        parameters: {
+          eventId: 'evt_cancel_1',
+          recipientName: 'Priya Sharma',
+          eventDate: '2026-04-12',
+          timestamp: '2026-04-01T10:00:00.000Z',
+          query: 'Priya',
+          statusFilter: 'ordered',
+        },
+      });
+      expect(editResp.navigation.updateCard).toBeDefined();
+      expect(editResp.navigation.pushCard).toBeNull();
+
+      const editCard = editResp.navigation.updateCard;
+      const editButtons = editCard.sections
+        .flatMap((s: any) => s.widgets)
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+      const cancelBtn = editButtons.find((b: any) => b.text === 'Cancel');
+      expect(cancelBtn).toBeDefined();
+      expect(cancelBtn.onClickAction.functionName).toBe('onOpenGiftTracker');
+      expect(cancelBtn.onClickAction.parameters.replaceCard).toBe('true');
+      expect(cancelBtn.onClickAction.parameters.query).toBe('Priya');
+      expect(cancelBtn.onClickAction.parameters.statusFilter).toBe('ordered');
+
+      // 3. Clicking Cancel replaces the edit card in place (updateCard) without duplicating on the stack
+      const cancelResp = AddOn.onOpenGiftTracker({
+        parameters: cancelBtn.onClickAction.parameters,
+      });
+      expect(cancelResp.navigation.updateCard).toBeDefined();
+      expect(cancelResp.navigation.pushCard).toBeNull();
+      expect(cancelResp.navigation.updateCard.header.subtitle).toBe('Gift Tracker (1)');
+    });
+  });
+
   describe('CardService Triage, Cached Filter/Search, Snooze, Per-Recipient Lead Times, Sharded Storage & JSON Backup', () => {
     const formatLocalIsoDate = (offsetDays: number) => {
       const d = new Date();

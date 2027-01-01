@@ -6352,7 +6352,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       try {
         const fallbackCard = AddOn.onCalendarHomepage({});
         expect(fallbackCard.type).toBe('Card');
-        expect(fallbackCard.sections[0].header).toBe('Calendar Assistant Status');
+        expect(fallbackCard.sections[0].header).toBe('Calendar Assistant Unavailable');
         expect(fallbackCard.sections[0].widgets[0].wrapText).toBe(true);
       } finally {
         (global as any).CardService.newCardBuilder = origNewCardBuilder;
