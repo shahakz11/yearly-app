@@ -1575,7 +1575,7 @@
         link.target = '_blank';
         link.rel = 'noopener noreferrer sponsored';
         link.setAttribute('data-cta-location', `quiz_result_slot${slotNum}`);
-        link.setAttribute('aria-label', `Order ${item.name} on FloristOne (opens in a new tab)`);
+        link.setAttribute('aria-label', `Order on FloristOne: ${item.name} (opens in a new tab)`);
         link.className =
           'inline-flex w-full items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-semibold px-3 py-2.5 rounded-xl whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900';
 
