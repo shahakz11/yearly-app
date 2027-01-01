@@ -5646,12 +5646,6 @@ textarea:focus-visible,
   text-decoration: underline;
 }
 
-.sent-history-item-text {
-  font-size: 12px;
-  color: var(--popup-text-secondary, #334155);
-  line-height: 1.4;
-}
-
 @media (prefers-color-scheme: dark) {
   .celebration-search-input {
     background: var(--popup-surface);

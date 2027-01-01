@@ -3855,22 +3855,37 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         reminderChannel: 'both',
       });
 
-      // 5. Muted state clears reminders on legacy CalendarEvent-like objects via removeAllReminders()
-      const removeAllReminders = jest.fn();
-      const legacyEvent = {
-        isAllDayEvent: () => true,
-        removeAllReminders,
-        addPopupReminder: jest.fn(),
-        addEmailReminder: jest.fn(),
-      };
-      AddOn.applyPopupReminders(legacyEvent, [], {
-        remindersMuted: true,
-        alertHour: 9,
-        reminderChannel: 'popup',
+      // 5. Muted state clears reminders on Calendar v3 events via Calendar.Events.patch
+      const mutedEvt = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_muted_clear',
+        summary: "Nora's Birthday 🎂",
+        description: '',
+        start: { date: '2026-12-10' },
+        end: { date: '2026-12-11' },
+        reminders: {
+          useDefault: false,
+          overrides: [{ method: 'popup', minutes: 1440 }],
+        },
       });
-      expect(removeAllReminders).toHaveBeenCalledTimes(1);
-      expect(legacyEvent.addPopupReminder).not.toHaveBeenCalled();
-      expect(legacyEvent.addEmailReminder).not.toHaveBeenCalled();
+      const patchSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'patch');
+      try {
+        AddOn.applyPopupReminders(mutedEvt, [], 'primary', {
+          remindersMuted: true,
+          alertHour: 9,
+          reminderChannel: 'popup',
+        });
+        expect(patchSpy).toHaveBeenCalledWith(
+          { reminders: { useDefault: false, overrides: [] } },
+          'primary',
+          'evt_muted_clear'
+        );
+        expect(mutedEvt.reminders).toEqual({
+          useDefault: false,
+          overrides: [],
+        });
+      } finally {
+        patchSpy.mockRestore();
+      }
     });
 
     it('rebuilds the homepage card with updateCard, setStateChanged(true), expanded settings, synced checkboxes, and inline 2-day cap status note when saving Both channel with >2 days', () => {

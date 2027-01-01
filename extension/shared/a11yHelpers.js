@@ -532,7 +532,6 @@
 
     return {
       DEFAULT_LIVE_REGION_ID: DEFAULT_LIVE_REGION_ID,
-      DEFAULT_DEBOUNCE_MS: DEFAULT_DEBOUNCE_MS,
       isElementFocusable: isElementFocusable,
       resolveTagFocusTarget: resolveTagFocusTarget,
       restoreTagFocus: restoreTagFocus,

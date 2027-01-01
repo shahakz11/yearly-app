@@ -4120,8 +4120,7 @@ function isEventMarkedGiftSent(event, classification, preloadedHistory) {
 
 /**
  * Clears pending popup reminders on a Calendar event when marked Gift Sent.
- * Uses Calendar Advanced Service (Calendar.Events.patch) with empty overrides,
- * and falls back to event.removeAllReminders() if that method is present on the event object.
+ * Uses Calendar Advanced Service (Calendar.Events.patch) with empty overrides.
  *
  * @param {Object} event
  * @param {string} [calendarId]
@@ -4129,19 +4128,6 @@ function isEventMarkedGiftSent(event, classification, preloadedHistory) {
  */
 function clearEventPopupReminders(event, calendarId) {
   if (!event) return false;
-  if (typeof event.removeAllReminders === 'function') {
-    try {
-      event.removeAllReminders();
-      return true;
-    } catch (remErr) {
-      logAddOnWarn(
-        'AddOn:clearEventPopupReminders',
-        '[Auto-Gifter] Note clearing event reminders: ' + remErr,
-        {},
-        remErr
-      );
-    }
-  }
   if (
     !event.id ||
     typeof Calendar === 'undefined' ||
@@ -4171,9 +4157,8 @@ function clearEventPopupReminders(event, calendarId) {
 }
 
 /**
- * Helper to apply configured reminders (popup, email, both, or muted) to an event.
- * Supports Calendar Advanced Service v3 (`Calendar.Events.patch`) and legacy event objects
- * exposing `removeAllReminders`/`addPopupReminder`/`addEmailReminder`.
+ * Helper to apply configured reminders (popup, email, both, or muted) to an event
+ * via Calendar Advanced Service v3 (`Calendar.Events.patch`).
  * Skips applying reminders when the event is already marked Gift Sent for its occurrence year.
  */
 function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
@@ -4195,41 +4180,7 @@ function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
   var resolvedPrefs = opts.resolvedPrefs;
   var list = opts.list;
   var isMuted = opts.isMuted;
-  var alertHour = opts.alertHour;
-  var channel = opts.channel;
   var fallbackTimeZone = opts.fallbackTimeZone;
-  var effectiveTimeZone = resolveEventEffectiveTimeZone(event, fallbackTimeZone);
-
-  // Support legacy event objects exposing CalendarEvent-style reminder methods
-  if (typeof event.removeAllReminders === 'function') {
-    event.removeAllReminders();
-    if (isMuted || !Array.isArray(list) || list.length === 0) {
-      return;
-    }
-    var added = 0;
-    for (var li = 0; li < list.length && added < 5; li++) {
-      var days = Number(list[li]);
-      if (isNaN(days) || days < 0) continue;
-      var mins = getReminderMinutesForHour(event, days, alertHour, effectiveTimeZone);
-      if (
-        (channel === 'popup' || channel === 'both') &&
-        typeof event.addPopupReminder === 'function' &&
-        added < 5
-      ) {
-        event.addPopupReminder(mins);
-        added += 1;
-      }
-      if (
-        (channel === 'email' || channel === 'both') &&
-        typeof event.addEmailReminder === 'function' &&
-        added < 5
-      ) {
-        event.addEmailReminder(mins);
-        added += 1;
-      }
-    }
-    return;
-  }
 
   if (!event.id) return;
   if (

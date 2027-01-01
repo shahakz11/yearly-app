@@ -989,12 +989,8 @@
     }
 
     return {
-      MONTH_NAMES: MONTH_NAMES,
-      MONTH_SHORT: MONTH_SHORT,
       validateMonthDay: validateMonthDay,
-      formatMonthDayLabel: formatMonthDayLabel,
       parseFlexibleDate: parseFlexibleDate,
-      parseCsvRows: parseCsvRows,
       parseCsvCelebrations: parseCsvCelebrations,
       parseIcsCelebrations: parseIcsCelebrations,
       parseVcardCelebrations: parseVcardCelebrations,

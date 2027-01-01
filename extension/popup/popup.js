@@ -456,24 +456,6 @@
         });
       }
 
-      // Synchronous Chrome extension popup check when available
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.extension &&
-        typeof chrome.extension.getViews === 'function' &&
-        typeof window !== 'undefined'
-      ) {
-        try {
-          var popupViews = chrome.extension.getViews({ type: 'popup' });
-          if (Array.isArray(popupViews) && popupViews.indexOf(window) !== -1) {
-            isActionPopupMode = true;
-            applyPopupViewModeUI();
-          }
-        } catch (err) {
-          capturePopupError('detectPopupViewMode', err, { step: 'extension.getViews' });
-        }
-      }
-
       if (
         typeof chrome !== 'undefined' &&
         chrome.tabs &&
@@ -13493,26 +13475,18 @@
     return {
       init: init,
       setRegion: setRegion,
-      getActiveRegion: getActiveRegion,
       setBudgetFilter: setBudgetFilter,
       getActiveBudgetFilter: getActiveBudgetFilter,
-      setSortOrder: setSortOrder,
-      getActiveSortOrder: getActiveSortOrder,
       refreshCelebrations: refreshCelebrations,
       handleSyncAllEvents: handleSyncAllEvents,
       handleSwitchAccount: handleSwitchAccount,
       handleDisconnectAccount: handleDisconnectAccount,
-      renderAccountSection: renderAccountSection,
       savePopupSettings: savePopupSettings,
-      syncToolbarBadge: syncToolbarBadge,
-      validateReminderOverrideLimit: validateReminderOverrideLimit,
       handleDesktopNotificationsToggleChange: handleDesktopNotificationsToggleChange,
       handleSendTestAlertClick: handleSendTestAlertClick,
       updateDesktopAlertsControlsState: updateDesktopAlertsControlsState,
       updateDigestCadenceButtons: updateDigestCadenceButtons,
       handleRefreshCalendars: handleRefreshCalendars,
-      renderCalendarsList: renderCalendarsList,
-      formatSyncSummaryText: formatSyncSummaryText,
       handleExportDiagnostics: handleExportDiagnostics,
       refreshDataBackupSection: refreshDataBackupSection,
       handleExportBackupJson: handleExportBackupJson,
@@ -13520,9 +13494,6 @@
       handleExportBackupIcs: handleExportBackupIcs,
       handleRestoreBackupFileContent: handleRestoreBackupFileContent,
       handleConfirmRestoreBackup: handleConfirmRestoreBackup,
-      handleCancelRestoreBackup: handleCancelRestoreBackup,
-      updateUndoAllButtonCount: updateUndoAllButtonCount,
-      handleUndoAllRecentEdits: handleUndoAllRecentEdits,
       renderCelebrationCard: renderCelebrationCard,
       buildCelebrationsRenderSignature: buildCelebrationsRenderSignature,
       buildSentHistoryRenderSignature: buildSentHistoryRenderSignature,
@@ -13531,12 +13502,9 @@
       refreshGiftHistory: refreshGiftHistory,
       refreshRecipientProfiles: refreshRecipientProfiles,
       formatCelebrationTypeBadge: formatCelebrationTypeBadge,
-      updateStickyHeaderOffset: updateStickyHeaderOffset,
       setupStickyHeaderOffsetObserver: setupStickyHeaderOffsetObserver,
       formatCelebrationDateLabel: formatCelebrationDateLabel,
       setStatusPill: setStatusPill,
-      summarizeSyncError: summarizeSyncError,
-      getOccasionFilterBucket: getOccasionFilterBucket,
       getCelebrationSearchHaystack: getCelebrationSearchHaystack,
       matchesCelebrationSearchQuery: matchesCelebrationSearchQuery,
       collectAvailableProfileTags: collectAvailableProfileTags,
@@ -13546,17 +13514,9 @@
       getActiveTagFilters: getActiveTagFilters,
       getFilteredCelebrations: getFilteredCelebrations,
       resetCelebrationFilters: resetCelebrationFilters,
-      handleDismissCelebration: handleDismissCelebration,
       handleUndoDismiss: handleUndoDismiss,
-      loadDismissedEvents: loadDismissedEvents,
-      loadSnoozedEvents: loadSnoozedEvents,
-      handleSnoozeCelebration: handleSnoozeCelebration,
       handleUnsnoozeCelebration: handleUnsnoozeCelebration,
-      isCelebrationOverdue: isCelebrationOverdue,
-      isCelebrationSnoozed: isCelebrationSnoozed,
-      renderDismissedEventsList: renderDismissedEventsList,
       setDrawerOpen: setDrawerOpen,
-      setFilterDrawerOpen: setFilterDrawerOpen,
       setExpandedCelebrationId: setExpandedCelebrationId,
       getExpandedCelebrationId: getExpandedCelebrationId,
       setActiveCreatorTab: setActiveCreatorTab,
@@ -13569,13 +13529,10 @@
       rehydrateBulkImportState: rehydrateBulkImportState,
       applyBulkImportJobState: applyBulkImportJobState,
       updateSyncProgress: updateSyncProgress,
-      createIconText: createIconText,
-      parsePopupViewParam: parsePopupViewParam,
       detectPopupViewMode: detectPopupViewMode,
       isActionPopupContext: isActionPopupContext,
       isFullTabUploadMode: isFullTabUploadMode,
       openUploadTab: openUploadTab,
-      applyInitialViewRoute: applyInitialViewRoute,
     };
   }
 );

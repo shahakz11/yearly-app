@@ -2192,9 +2192,6 @@
     }
 
     return {
-      GREETING_TONES: GREETING_TONES,
-      TONE_LABELS: TONE_LABELS,
-      RELATIONSHIP_OPTIONS: RELATIONSHIP_OPTIONS,
       MAX_SHIPPING_STREET_LENGTH: MAX_SHIPPING_STREET_LENGTH,
       MAX_SHIPPING_UNIT_LENGTH: MAX_SHIPPING_UNIT_LENGTH,
       MAX_SHIPPING_CITY_LENGTH: MAX_SHIPPING_CITY_LENGTH,
@@ -2204,7 +2201,6 @@
       formatShippingAddressForCopy: formatShippingAddressForCopy,
       hasShippingDetails: hasShippingDetails,
       buildEmailSubject: buildEmailSubject,
-      buildFallbackShareState: buildFallbackShareState,
       createCheckoutCopyBar: createCheckoutCopyBar,
       createGreetingShareProfileUI: createGreetingShareProfileUI,
     };
