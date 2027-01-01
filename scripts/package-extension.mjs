@@ -243,6 +243,7 @@ try {
     'core/piiRedactor.js',
     'core/telemetry.js',
     'shared/greetingShareProfileUI.js',
+    'shared/floralControlsUI.js',
     'content/content.js',
     'popup/popup.html',
     'storage.js',
