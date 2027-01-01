@@ -12,6 +12,7 @@ const QUIZ_JS_PATH = path.join(DOCS_DIR, 'assets', 'quiz.js');
 const ALL_PUBLIC_HTML_PAGES = [
   'index.html',
   'quiz/index.html',
+  'about.html',
   'privacy.html',
   'support.html',
   'terms.html',

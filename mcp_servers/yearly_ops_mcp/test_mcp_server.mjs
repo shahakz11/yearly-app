@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import asyncHooks from 'node:async_hooks';
+import { execFile, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +13,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import {
   auditYearlySite,
+  clearGscSiteCache,
   ga4GetPropertySummary,
   gscInspectUrl,
   gscListSites,
@@ -21,6 +26,7 @@ import { checkExternalUrls } from './src/github_ops_client.mjs';
 import { clearTokenCache, googleAuthedJsonFetch } from './src/google_auth.mjs';
 import { gwmAuditListingReadiness, gwmCheckLiveListing } from './src/gwm_client.mjs';
 import { createAppServer, isAuthorizedRequest } from './src/server.mjs';
+import { pinnedHttpsFetch } from './src/url_guard.mjs';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -116,6 +122,7 @@ async function withMockedExternalFetch(handler, fn) {
   process.env.CWS_REFRESH_TOKEN = 'test-cws-refresh-token';
   process.env.CWS_EXTENSION_ID = 'testext1234567890';
   clearTokenCache();
+  clearGscSiteCache();
 
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -130,6 +137,7 @@ async function withMockedExternalFetch(handler, fn) {
   } finally {
     globalThis.fetch = originalFetch;
     clearTokenCache();
+    clearGscSiteCache();
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -1305,6 +1313,320 @@ test('checkExternalUrls runs 20 mocked 100ms URLs in <600ms with peak concurrenc
   assert.ok(res.results.every((r) => r.ok === true && r.status === 200));
 });
 
+test('checkExternalUrls defaults to HEAD, falls back once to GET on 405/501, and does not retry on 403/404/500', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const requests = [];
+  let cancelledFallbackBodies = 0;
+
+  const mockFetch = async (url, init) => {
+    requests.push({ url, method: init.method });
+    const pathname = new URL(url).pathname;
+
+    if (pathname === '/ok') {
+      return new Response(null, { status: 200 });
+    }
+    if (pathname === '/method-not-allowed') {
+      if (init.method === 'HEAD') {
+        return new Response(null, { status: 405 });
+      }
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('full-html-body-405'));
+        },
+        cancel() {
+          cancelledFallbackBodies += 1;
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }
+    if (pathname === '/not-implemented') {
+      if (init.method === 'HEAD') {
+        return new Response(null, { status: 501 });
+      }
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('full-html-body-501'));
+        },
+        cancel() {
+          cancelledFallbackBodies += 1;
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }
+    if (pathname === '/forbidden') {
+      return new Response(null, { status: 403 });
+    }
+    if (pathname === '/not-found') {
+      return new Response(null, { status: 404 });
+    }
+    if (pathname === '/server-error') {
+      return new Response(null, { status: 500 });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const urls = [
+    'https://example.com/ok',
+    'https://example.com/method-not-allowed',
+    'https://example.com/not-implemented',
+    'https://example.com/forbidden',
+    'https://example.com/not-found',
+    'https://example.com/server-error',
+  ];
+
+  const res = await checkExternalUrls(urls, { dnsLookup: publicDns, fetchImpl: mockFetch });
+  assert.equal(typeof res.checkedAtUtc, 'string');
+  assert.equal(res.results.length, 6);
+
+  assert.equal(res.results[0].status, 200);
+  assert.equal(res.results[0].ok, true);
+  assert.equal(res.results[1].status, 200);
+  assert.equal(res.results[1].ok, true);
+  assert.equal(res.results[2].status, 200);
+  assert.equal(res.results[2].ok, true);
+  assert.equal(res.results[3].status, 403);
+  assert.equal(res.results[3].ok, false);
+  assert.equal(res.results[4].status, 404);
+  assert.equal(res.results[4].ok, false);
+  assert.equal(res.results[5].status, 500);
+  assert.equal(res.results[5].ok, false);
+
+  const methodsByPath = (pathname) =>
+    requests.filter((r) => new URL(r.url).pathname === pathname).map((r) => r.method);
+
+  assert.deepEqual(methodsByPath('/ok'), ['HEAD']);
+  assert.deepEqual(methodsByPath('/method-not-allowed'), ['HEAD', 'GET']);
+  assert.deepEqual(methodsByPath('/not-implemented'), ['HEAD', 'GET']);
+  assert.deepEqual(methodsByPath('/forbidden'), ['HEAD']);
+  assert.deepEqual(methodsByPath('/not-found'), ['HEAD']);
+  assert.deepEqual(methodsByPath('/server-error'), ['HEAD']);
+  assert.equal(cancelledFallbackBodies, 2);
+});
+
+test('checkExternalUrls preserves explicit caller fetchOptions.method without triggering fallback retries', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const seen = [];
+
+  const mockFetch = async (url, init) => {
+    seen.push({ url, method: init.method });
+    return new Response(null, { status: 405 });
+  };
+
+  const explicitHead = await checkExternalUrls(['https://example.com/only-head'], {
+    method: 'HEAD',
+    dnsLookup: publicDns,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(explicitHead.results[0].status, 405);
+  assert.equal(explicitHead.results[0].ok, false);
+  assert.deepEqual(
+    seen.filter((r) => r.url.endsWith('/only-head')).map((r) => r.method),
+    ['HEAD'],
+  );
+
+  const explicitGet = await checkExternalUrls(['https://example.com/only-get'], {
+    method: 'GET',
+    dnsLookup: publicDns,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(explicitGet.results[0].status, 405);
+  assert.equal(explicitGet.results[0].ok, false);
+  assert.deepEqual(
+    seen.filter((r) => r.url.endsWith('/only-get')).map((r) => r.method),
+    ['GET'],
+  );
+});
+
+test('checkExternalUrls preserves HEAD across 301, 302, 307, and 308 redirects and reports exact finalUrl', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const seen = [];
+
+  const mockFetch = async (url, init) => {
+    seen.push({ url, method: init.method });
+    const pathname = new URL(url).pathname;
+    if (pathname === '/r301') {
+      return new Response(null, { status: 301, headers: { location: 'https://example.com/r302' } });
+    }
+    if (pathname === '/r302') {
+      return new Response(null, { status: 302, headers: { location: 'https://example.com/r307' } });
+    }
+    if (pathname === '/r307') {
+      return new Response(null, { status: 307, headers: { location: 'https://example.com/r308' } });
+    }
+    if (pathname === '/r308') {
+      return new Response(null, { status: 308, headers: { location: 'https://example.com/final' } });
+    }
+    if (pathname === '/final') {
+      return new Response(null, { status: 200 });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const res = await checkExternalUrls(['https://example.com/r301'], {
+    dnsLookup: publicDns,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(res.results.length, 1);
+  assert.equal(res.results[0].status, 200);
+  assert.equal(res.results[0].ok, true);
+  assert.equal(res.results[0].finalUrl, 'https://example.com/final');
+  assert.equal(seen.length, 5);
+  assert.ok(
+    seen.every((r) => r.method === 'HEAD'),
+    `Expected all redirect hops to remain HEAD, got: ${seen.map((r) => r.method).join(', ')}`,
+  );
+});
+
+test('checkExternalUrls spans latencyMs across HEAD + GET fallback and caps fallback timeout to remaining budget', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+
+  // 1. Both HEAD (50ms -> 405) and GET (50ms -> 200) fit within 300ms budget; latencyMs covers both
+  const mockWithinBudget = async (_url, init) => {
+    await delay(50);
+    if (init.method === 'HEAD') {
+      return new Response(null, { status: 405 });
+    }
+    return new Response('ok', { status: 200 });
+  };
+
+  const okRes = await checkExternalUrls(['https://example.com/fallback-timing'], {
+    timeoutMs: 300,
+    dnsLookup: publicDns,
+    fetchImpl: mockWithinBudget,
+  });
+  assert.equal(okRes.results[0].status, 200);
+  assert.equal(okRes.results[0].ok, true);
+  assert.ok(
+    okRes.results[0].latencyMs >= 90,
+    `Expected latencyMs to cover both HEAD and GET (~100ms), got ${okRes.results[0].latencyMs}ms`,
+  );
+
+  // 2. HEAD consumes 90ms of a 140ms budget; GET fallback waits 200ms and must abort via remaining ~50ms signal
+  const mockOverBudget = async (_url, init) => {
+    if (init.method === 'HEAD') {
+      await delay(90);
+      return new Response(null, { status: 405 });
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(new Response('late', { status: 200 })), 250);
+      init.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(init.signal.reason || Object.assign(new Error('Aborted'), { name: 'TimeoutError' }));
+      });
+    });
+  };
+
+  const start = performance.now();
+  const timeoutRes = await checkExternalUrls(['https://example.com/fallback-timeout'], {
+    timeoutMs: 140,
+    dnsLookup: publicDns,
+    fetchImpl: mockOverBudget,
+  });
+  const wallMs = performance.now() - start;
+
+  assert.equal(timeoutRes.results[0].ok, false);
+  assert.equal(timeoutRes.results[0].blocked, false);
+  assert.match(timeoutRes.results[0].error || '', /timed out/i);
+  assert.ok(
+    wallMs < 230,
+    `Expected fallback timeout to be capped to remaining per-URL budget (<230ms), took ${wallMs.toFixed(1)}ms`,
+  );
+});
+
+test('checkExternalUrls transfers zero body bytes and allocates zero decompression streams over gzipped HTTPS', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-mcp-head-tls-'));
+  const keyPath = path.join(tempDir, 'key.pem');
+  const certPath = path.join(tempDir, 'cert.pem');
+  let key;
+  let cert;
+  try {
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        keyPath,
+        '-out',
+        certPath,
+        '-days',
+        '1',
+        '-subj',
+        '/CN=yearly.click',
+        '-addext',
+        'subjectAltName=DNS:yearly.click',
+      ],
+      { stdio: 'ignore' },
+    );
+    key = fs.readFileSync(keyPath);
+    cert = fs.readFileSync(certPath);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  const gzippedBody = zlib.gzipSync(
+    Buffer.from('<html><head><title>Yearly</title></head><body>' + '<p>payload</p>'.repeat(120) + '</body></html>'),
+  );
+  let serverBodyBytesWritten = 0;
+  const methodsSeen = [];
+
+  const server = https.createServer({ key, cert }, (req, res) => {
+    methodsSeen.push(req.method);
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Content-Length': String(gzippedBody.length),
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    serverBodyBytesWritten += gzippedBody.length;
+    res.end(gzippedBody);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const { port } = server.address();
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const loopbackResolved = [{ address: '127.0.0.1', family: 4 }];
+
+  let zlibAllocations = 0;
+  const hook = asyncHooks.createHook({
+    init(_asyncId, type) {
+      if (type === 'ZLIB') zlibAllocations += 1;
+    },
+  });
+  t.after(() => hook.disable());
+
+  const urls = Array.from({ length: 5 }, (_, i) => `https://yearly.click/doc-${i}`);
+  hook.enable();
+  const res = await checkExternalUrls(urls, {
+    dnsLookup: publicDns,
+    fetchImpl: (validatedUrl, init) => {
+      const localUrl = new URL(validatedUrl);
+      localUrl.port = String(port);
+      return pinnedHttpsFetch(localUrl, loopbackResolved, {
+        method: init.method,
+        headers: init.headers,
+        signal: init.signal,
+        ca: cert,
+      });
+    },
+  });
+  hook.disable();
+
+  assert.equal(res.results.length, 5);
+  assert.ok(res.results.every((r) => r.ok === true && r.status === 200));
+  assert.deepEqual(methodsSeen, ['HEAD', 'HEAD', 'HEAD', 'HEAD', 'HEAD']);
+  assert.equal(serverBodyBytesWritten, 0);
+  assert.equal(zlibAllocations, 0);
+});
+
 test('auditYearlySite fetches 4 mocked 100ms pages in <250ms and preserves order and error entries', async () => {
   const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
   let inFlight = 0;
@@ -1825,7 +2147,7 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       assert.equal(explicitInspect.siteUrl, 'sc-domain:custom.example');
       assert.equal(listSitesCalls, 0);
 
-      // 2. Default resolution prefers yearly.click over earlier entries
+      // 2. Default resolution prefers yearly.click over earlier entries and caches across consecutive calls
       siteEntries = [
         { siteUrl: 'https://other.example/', permissionLevel: 'siteOwner' },
         { siteUrl: 'sc-domain:yearly.click', permissionLevel: 'siteOwner' },
@@ -1834,9 +2156,10 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       const yearlyInspect = await gscInspectUrl({});
       assert.equal(yearlyQuery.siteUrl, 'sc-domain:yearly.click');
       assert.equal(yearlyInspect.siteUrl, 'sc-domain:yearly.click');
-      assert.equal(listSitesCalls, 2);
+      assert.equal(listSitesCalls, 1);
 
       // 3. Falls back to first site when yearly.click is absent
+      clearGscSiteCache();
       siteEntries = [
         { siteUrl: 'https://first.example/', permissionLevel: 'siteFullUser' },
         { siteUrl: 'https://second.example/', permissionLevel: 'siteOwner' },
@@ -1845,8 +2168,10 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       const fallbackInspect = await gscInspectUrl();
       assert.equal(fallbackQuery.siteUrl, 'https://first.example/');
       assert.equal(fallbackInspect.siteUrl, 'https://first.example/');
+      assert.equal(listSitesCalls, 2);
 
-      // 4. Empty site list throws the exact same actionable re-auth error for both functions
+      // 4. Empty site list throws the exact same actionable re-auth error for both functions and is not cached
+      clearGscSiteCache();
       siteEntries = [];
       let queryErr;
       let inspectErr;
@@ -1865,6 +2190,166 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       assert.equal(queryErr.message, inspectErr.message);
       assert.match(queryErr.message, /No verified Google Search Console properties found/);
       assert.match(queryErr.message, /connect_cws\.py --sync/);
+      assert.equal(listSitesCalls, 4);
     },
   );
+});
+
+test('resolveGscSiteUrl coalesces 10 concurrent default calls, respects TTL expiry, bypasses on explicit siteUrl, isolates credentials, and never caches failures', async () => {
+  let siteEntries = [{ siteUrl: 'sc-domain:yearly.click', permissionLevel: 'siteOwner' }];
+  let listSitesCalls = 0;
+  let inFlightListSites = 0;
+  let peakConcurrentListSites = 0;
+  let failListSites = false;
+  let listSitesDelayMs = 20;
+
+  const { privateKey: testRsaPrivateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+
+  const prevSa = process.env.GA_SERVICE_ACCOUNT_JSON;
+  const originalDateNow = Date.now;
+  let fakeNow = 1_700_000_000_000;
+  Date.now = () => fakeNow;
+
+  try {
+    await withMockedExternalFetch(
+      async (url, init) => {
+        if (url === 'https://oauth2.googleapis.com/token') {
+          return new Response(JSON.stringify({ access_token: 'mock-gsc-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://www.googleapis.com/webmasters/v3/sites') {
+          listSitesCalls += 1;
+          inFlightListSites += 1;
+          peakConcurrentListSites = Math.max(peakConcurrentListSites, inFlightListSites);
+          if (listSitesDelayMs > 0) {
+            await new Promise((r) => setTimeout(r, listSitesDelayMs));
+          }
+          inFlightListSites -= 1;
+          if (failListSites) {
+            return new Response(
+              JSON.stringify({ error: { message: 'Temporary Search Console outage' } }),
+              { status: 503, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(JSON.stringify({ siteEntry: siteEntries }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/searchAnalytics/query')) {
+          return new Response(JSON.stringify({ rows: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect') {
+          const body = JSON.parse(init.body);
+          return new Response(
+            JSON.stringify({
+              inspectionResult: {
+                indexStatusResult: {
+                  verdict: 'PASS',
+                  coverageState: `Indexed for ${body.siteUrl}`,
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        throw new Error(`Unexpected external fetch URL: ${url}`);
+      },
+      async () => {
+        // 1. 10 concurrent default calls coalesce into 1 GET /webmasters/v3/sites request
+        const concurrentResults = await Promise.all(
+          Array.from({ length: 10 }, (_, idx) =>
+            idx % 2 === 0
+              ? gscQueryAnalytics()
+              : gscInspectUrl({ inspectionUrl: `https://yearly.click/page-${idx}` }),
+          ),
+        );
+        assert.equal(listSitesCalls, 1, 'Expected 10 concurrent default calls to issue 1 listSites request');
+        assert.equal(peakConcurrentListSites, 1, 'Expected peak concurrent listSites requests to equal 1');
+        for (const res of concurrentResults) {
+          assert.equal(res.siteUrl, 'sc-domain:yearly.click');
+        }
+
+        // 2. Explicit siteUrl bypasses cache with zero listSites calls and does not overwrite cached default
+        const explicitRes = await gscInspectUrl({ siteUrl: '  https://override.example/  ' });
+        assert.equal(explicitRes.siteUrl, 'https://override.example/');
+        assert.equal(listSitesCalls, 1);
+
+        const stillCachedDefault = await gscQueryAnalytics();
+        assert.equal(stillCachedDefault.siteUrl, 'sc-domain:yearly.click');
+        assert.equal(listSitesCalls, 1);
+
+        // 3. Direct gscListSites() remains uncached
+        const liveSites = await gscListSites();
+        assert.equal(liveSites.sites.length, 1);
+        assert.equal(listSitesCalls, 2);
+
+        // 4. Expired TTL (>10 minutes) triggers a fresh gscListSites lookup
+        siteEntries = [{ siteUrl: 'https://refreshed.yearly.click/', permissionLevel: 'siteOwner' }];
+        fakeNow += 10 * 60 * 1000 + 1;
+        const refreshed = await gscQueryAnalytics();
+        assert.equal(refreshed.siteUrl, 'https://refreshed.yearly.click/');
+        assert.equal(listSitesCalls, 3);
+
+        // Warm hit immediately after refresh
+        const warmAfterRefresh = await gscInspectUrl();
+        assert.equal(warmAfterRefresh.siteUrl, 'https://refreshed.yearly.click/');
+        assert.equal(listSitesCalls, 3);
+
+        // 5. Credential switch from CWS OAuth to service account uses an isolated cache key
+        delete process.env.CWS_CLIENT_ID;
+        delete process.env.CWS_CLIENT_SECRET;
+        delete process.env.CWS_REFRESH_TOKEN;
+        process.env.GA_SERVICE_ACCOUNT_JSON = JSON.stringify({
+          client_email: 'gsc-sa@yearly-app.iam.gserviceaccount.com',
+          private_key: testRsaPrivateKey,
+          token_uri: 'https://oauth2.googleapis.com/token',
+        });
+        siteEntries = [{ siteUrl: 'https://sa-property.yearly.click/', permissionLevel: 'siteOwner' }];
+        const saRes = await gscQueryAnalytics();
+        assert.equal(saRes.siteUrl, 'https://sa-property.yearly.click/');
+        assert.equal(listSitesCalls, 4);
+
+        // Switching back to original CWS credentials still has its own isolated cached entry
+        process.env.CWS_CLIENT_ID = 'test-cws-client-id';
+        process.env.CWS_CLIENT_SECRET = 'test-cws-client-secret';
+        process.env.CWS_REFRESH_TOKEN = 'test-cws-refresh-token';
+        const backToCws = await gscQueryAnalytics();
+        assert.equal(backToCws.siteUrl, 'https://refreshed.yearly.click/');
+        assert.equal(listSitesCalls, 4);
+
+        // 6. Failed lookups are never cached and recover immediately on retry
+        clearGscSiteCache();
+        listSitesDelayMs = 10;
+        failListSites = true;
+        const failedBurst = await Promise.allSettled([gscQueryAnalytics(), gscInspectUrl()]);
+        assert.equal(listSitesCalls, 5);
+        for (const outcome of failedBurst) {
+          assert.equal(outcome.status, 'rejected');
+          assert.match(outcome.reason.message, /HTTP 503.*Temporary Search Console outage/);
+        }
+
+        failListSites = false;
+        siteEntries = [{ siteUrl: 'sc-domain:yearly.click', permissionLevel: 'siteOwner' }];
+        const recovered = await gscQueryAnalytics();
+        assert.equal(recovered.siteUrl, 'sc-domain:yearly.click');
+        assert.equal(listSitesCalls, 6);
+      },
+    );
+  } finally {
+    Date.now = originalDateNow;
+    if (prevSa === undefined) delete process.env.GA_SERVICE_ACCOUNT_JSON;
+    else process.env.GA_SERVICE_ACCOUNT_JSON = prevSa;
+    clearTokenCache();
+    clearGscSiteCache();
+  }
 });
