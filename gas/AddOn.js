@@ -8328,7 +8328,13 @@ function buildCelebrationCard(
   // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier & floral facets
   var savedProfileForCatalog = getGasRecipientProfile(recipientName, userProps);
   var activeBudgetFilter =
-    greetingOptions && greetingOptions.budgetFilter ? String(greetingOptions.budgetFilter) : 'all';
+    greetingOptions &&
+    greetingOptions.budgetFilter !== undefined &&
+    greetingOptions.budgetFilter !== ''
+      ? String(greetingOptions.budgetFilter)
+      : resolveGasBudgetFilterFromTargetBudget(
+          savedProfileForCatalog && savedProfileForCatalog.targetBudget
+        );
   var activeDeliveryZip =
     greetingOptions && greetingOptions.deliveryZip !== undefined
       ? sanitizeGasDeliveryZip(greetingOptions.deliveryZip)
@@ -8910,6 +8916,169 @@ function buildCelebrationCard(
       .setMultiline(true)
       .setValue(selectedGiftNotes);
     greetingSection.addWidget(giftNotesInput);
+
+    var savedTargetBudget =
+      savedProfileForCatalog && savedProfileForCatalog.targetBudget !== undefined
+        ? savedProfileForCatalog.targetBudget
+        : null;
+    if (typeof CardService.newSelectionInput === 'function') {
+      var targetBudgetTier = typeof savedTargetBudget === 'string' ? savedTargetBudget : '';
+      var targetBudgetSelector = CardService.newSelectionInput()
+        .setType(CardService.SelectionInputType.DROPDOWN)
+        .setFieldName('targetBudget')
+        .setTitle('Target Budget')
+        .addItem('No Saved Budget', '', targetBudgetTier === '')
+        .addItem('Under $30', 'under_30', targetBudgetTier === 'under_30')
+        .addItem('Under $60', 'under_60', targetBudgetTier === 'under_60')
+        .addItem('$80+', '80_plus', targetBudgetTier === '80_plus');
+      greetingSection.addWidget(targetBudgetSelector);
+    }
+
+    var targetBudgetCustomInput = CardService.newTextInput()
+      .setFieldName('targetBudgetCustom')
+      .setTitle('Custom Target Budget ($)')
+      .setValue(
+        typeof savedTargetBudget === 'number' && isFinite(savedTargetBudget)
+          ? String(savedTargetBudget)
+          : ''
+      );
+    if (typeof targetBudgetCustomInput.setHint === 'function') {
+      targetBudgetCustomInput.setHint('Optional custom dollar amount (e.g. 50)');
+    }
+    greetingSection.addWidget(targetBudgetCustomInput);
+
+    var savedGiftIdeas =
+      savedProfileForCatalog && Array.isArray(savedProfileForCatalog.giftIdeas)
+        ? savedProfileForCatalog.giftIdeas
+        : [];
+    for (var gi = 0; gi < savedGiftIdeas.length; gi++) {
+      var ideaItem = savedGiftIdeas[gi];
+      var pricePart =
+        typeof ideaItem.estimatedPrice === 'number' && isFinite(ideaItem.estimatedPrice)
+          ? ' · $' +
+            (Math.floor(ideaItem.estimatedPrice) === ideaItem.estimatedPrice
+              ? String(ideaItem.estimatedPrice)
+              : ideaItem.estimatedPrice.toFixed(2))
+          : '';
+      var statusLabel =
+        ideaItem.status === 'ordered'
+          ? 'Ordered'
+          : ideaItem.status === 'planned'
+            ? 'Planned'
+            : 'Idea';
+      var bottomParts = [statusLabel];
+      if (ideaItem.url) {
+        bottomParts.push(ideaItem.url.replace(/^https?:\/\//i, '').split('/')[0]);
+      }
+      if (ideaItem.note) {
+        bottomParts.push(ideaItem.note);
+      }
+      if (typeof CardService.newDecoratedText === 'function') {
+        var ideaRowWidget = CardService.newDecoratedText()
+          .setText(ideaItem.name + pricePart)
+          .setBottomLabel(bottomParts.join(' · '))
+          .setWrapText(true);
+        if (ideaItem.url && typeof CardService.newOpenLink === 'function') {
+          var openLinkObj = CardService.newOpenLink().setUrl(ideaItem.url);
+          if (typeof ideaRowWidget.setButton === 'function') {
+            ideaRowWidget.setButton(
+              CardService.newTextButton().setText('Open').setOpenLink(openLinkObj)
+            );
+          } else if (typeof ideaRowWidget.setOpenLink === 'function') {
+            ideaRowWidget.setOpenLink(openLinkObj);
+          }
+        }
+        greetingSection.addWidget(ideaRowWidget);
+      }
+      if (typeof CardService.newButtonSet === 'function') {
+        var ideaParams = {};
+        for (var ipk in greetingActionParams) {
+          if (Object.prototype.hasOwnProperty.call(greetingActionParams, ipk)) {
+            ideaParams[ipk] = greetingActionParams[ipk];
+          }
+        }
+        ideaParams.ideaId = String(ideaItem.id);
+        var ideaBtnSet = CardService.newButtonSet();
+        if (ideaItem.status !== 'ordered') {
+          ideaBtnSet.addButton(
+            CardService.newTextButton()
+              .setText(ideaItem.status === 'planned' ? 'Set Idea' : 'Set Planned')
+              .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onToggleGasGiftIdeaStatus')
+                  .setParameters(ideaParams)
+              )
+          );
+          ideaBtnSet.addButton(
+            CardService.newTextButton()
+              .setText('Mark Ordered')
+              .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onMarkGasGiftIdeaOrdered')
+                  .setParameters(ideaParams)
+              )
+          );
+        }
+        ideaBtnSet.addButton(
+          CardService.newTextButton()
+            .setText('Delete')
+            .setTextButtonStyle(CardService.TextButtonStyle.BORDERLESS)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onDeleteGasGiftIdea')
+                .setParameters(ideaParams)
+            )
+        );
+        greetingSection.addWidget(ideaBtnSet);
+      }
+    }
+
+    if (savedGiftIdeas.length < MAX_GAS_RECIPIENT_GIFT_IDEAS) {
+      var giftIdeaNameInput = CardService.newTextInput()
+        .setFieldName('giftIdeaName')
+        .setTitle('Add Gift Idea — Item Name')
+        .setValue('');
+      greetingSection.addWidget(giftIdeaNameInput);
+
+      var giftIdeaUrlInput = CardService.newTextInput()
+        .setFieldName('giftIdeaUrl')
+        .setTitle('Product Link (https://..., optional)')
+        .setValue('');
+      greetingSection.addWidget(giftIdeaUrlInput);
+
+      var giftIdeaPriceInput = CardService.newTextInput()
+        .setFieldName('giftIdeaPrice')
+        .setTitle('Estimated Price ($, optional)')
+        .setValue('');
+      greetingSection.addWidget(giftIdeaPriceInput);
+
+      if (typeof CardService.newSelectionInput === 'function') {
+        var giftIdeaStatusInput = CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.DROPDOWN)
+          .setFieldName('giftIdeaStatus')
+          .setTitle('Gift Idea Status')
+          .addItem('Planned', 'planned', true)
+          .addItem('Idea', 'idea', false);
+        greetingSection.addWidget(giftIdeaStatusInput);
+      }
+
+      if (typeof CardService.newButtonSet === 'function') {
+        greetingSection.addWidget(
+          CardService.newButtonSet().addButton(
+            CardService.newTextButton()
+              .setText('+ Add Gift Idea')
+              .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+              .setOnClickAction(
+                CardService.newAction()
+                  .setFunctionName('onAddGasGiftIdea')
+                  .setParameters(greetingActionParams)
+              )
+          )
+        );
+      }
+    }
 
     var claimLinkInput = CardService.newTextInput()
       .setFieldName('claimLink')
@@ -12019,9 +12188,14 @@ var RECIPIENT_PROFILES_PROP_KEY = 'AUTOGIFTER_RECIPIENT_PROFILES';
 var MAX_GAS_RECIPIENT_NOTE_LENGTH = 300;
 var MAX_GAS_RECIPIENT_TAGS = 10;
 var MAX_GAS_RECIPIENT_TAG_LENGTH = 40;
+var MAX_GAS_RECIPIENT_GIFT_IDEAS = 5;
+var MAX_GAS_GIFT_IDEA_NAME_LENGTH = 100;
+var MAX_GAS_GIFT_IDEA_NOTE_LENGTH = 120;
 var MAX_GAS_RECIPIENT_PROFILES_BYTES = 7500;
 var GAS_PROFILE_TONES = ['warm', 'fun', 'formal'];
 var GAS_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
+var GAS_GIFT_IDEA_STATUSES = ['idea', 'planned', 'ordered'];
+var GAS_TARGET_BUDGET_TIERS = ['under_30', 'under_60', '80_plus'];
 
 function sanitizeGasRecipientTags(rawTags) {
   var list = [];
@@ -12112,6 +12286,117 @@ function sanitizeGasFloralPreferences(rawPrefs) {
   };
 }
 
+function sanitizeGasGiftIdea(raw, fallbackIndex) {
+  if (!raw || typeof raw !== 'object') return null;
+  var name =
+    typeof raw.name === 'string'
+      ? raw.name
+          .replace(/[\r\n]+/g, ' ')
+          .trim()
+          .slice(0, MAX_GAS_GIFT_IDEA_NAME_LENGTH)
+          .trim()
+      : '';
+  if (!name) return null;
+  var rawId =
+    typeof raw.id === 'string' || typeof raw.id === 'number'
+      ? String(raw.id)
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '')
+          .slice(0, 48)
+      : '';
+  var id =
+    rawId ||
+    'idea-' +
+      Date.now().toString(36) +
+      '-' +
+      (typeof fallbackIndex === 'number' ? fallbackIndex : Math.random().toString(36).slice(2, 6));
+  var rawStatus = typeof raw.status === 'string' ? raw.status.trim().toLowerCase() : '';
+  var status = GAS_GIFT_IDEA_STATUSES.indexOf(rawStatus) !== -1 ? rawStatus : 'idea';
+  var item = {
+    id: id,
+    name: name,
+    status: status,
+    updatedAt:
+      typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
+  };
+  var cleanUrl = sanitizeGasHttpsUrl(raw.url, 200);
+  if (cleanUrl) {
+    item.url = cleanUrl;
+  }
+  if (
+    raw.estimatedPrice !== undefined &&
+    raw.estimatedPrice !== null &&
+    raw.estimatedPrice !== ''
+  ) {
+    var parsedPrice =
+      typeof raw.estimatedPrice === 'number'
+        ? raw.estimatedPrice
+        : Number(String(raw.estimatedPrice).replace(/[$,\s]/g, ''));
+    if (isFinite(parsedPrice) && parsedPrice > 0 && parsedPrice <= 100000) {
+      item.estimatedPrice = Math.round(parsedPrice * 100) / 100;
+    }
+  }
+  if (typeof raw.note === 'string') {
+    var cleanNote = raw.note
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, MAX_GAS_GIFT_IDEA_NOTE_LENGTH)
+      .trim();
+    if (cleanNote) {
+      item.note = cleanNote;
+    }
+  }
+  return item;
+}
+
+function sanitizeGasGiftIdeas(rawIdeas) {
+  if (!Array.isArray(rawIdeas)) return [];
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < rawIdeas.length && out.length < MAX_GAS_RECIPIENT_GIFT_IDEAS; i++) {
+    var item = sanitizeGasGiftIdea(rawIdeas[i], i);
+    if (!item) continue;
+    if (Object.prototype.hasOwnProperty.call(seen, item.id)) continue;
+    seen[item.id] = true;
+    out.push(item);
+  }
+  return out;
+}
+
+function sanitizeGasTargetBudget(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') {
+    if (!isFinite(raw) || raw <= 0 || raw > 100000) return null;
+    return Math.round(raw * 100) / 100;
+  }
+  if (typeof raw === 'string') {
+    var trimmed = raw.trim().toLowerCase();
+    if (!trimmed || trimmed === 'all' || trimmed === 'none') return null;
+    if (GAS_TARGET_BUDGET_TIERS.indexOf(trimmed) !== -1) return trimmed;
+    if (trimmed === 'under $30' || trimmed === '<$30') return 'under_30';
+    if (trimmed === 'under $60' || trimmed === '<$60') return 'under_60';
+    if (trimmed === '$80+' || trimmed === '80+') return '80_plus';
+    var numericStr = trimmed.replace(/[$,\s]/g, '');
+    if (/^\d+(?:\.\d{1,2})?$/.test(numericStr)) {
+      var num = Number(numericStr);
+      if (isFinite(num) && num > 0 && num <= 100000) {
+        return Math.round(num * 100) / 100;
+      }
+    }
+  }
+  return null;
+}
+
+function resolveGasBudgetFilterFromTargetBudget(targetBudget) {
+  var sanitized = sanitizeGasTargetBudget(targetBudget);
+  if (sanitized === null) return 'all';
+  if (typeof sanitized === 'string') return sanitized;
+  if (sanitized <= 30) return 'under_30';
+  if (sanitized <= 60) return 'under_60';
+  if (sanitized >= 80) return '80_plus';
+  return 'all';
+}
+
 function sanitizeGasRecipientProfile(raw) {
   if (!raw || typeof raw !== 'object') return null;
   var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -12123,9 +12408,11 @@ function sanitizeGasRecipientProfile(raw) {
   var tags = sanitizeGasRecipientTags(raw.tags);
   var deliveryZip = sanitizeGasDeliveryZip(raw.deliveryZip);
   var floralPreferences = sanitizeGasFloralPreferences(raw.floralPreferences);
+  var giftIdeas = sanitizeGasGiftIdeas(raw.giftIdeas);
+  var targetBudget = sanitizeGasTargetBudget(raw.targetBudget);
   var updatedAt =
     typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
-  return {
+  var profile = {
     tone: tone,
     relationship: relationship,
     notes: notes,
@@ -12134,6 +12421,13 @@ function sanitizeGasRecipientProfile(raw) {
     floralPreferences: floralPreferences,
     updatedAt: updatedAt,
   };
+  if (giftIdeas.length > 0) {
+    profile.giftIdeas = giftIdeas;
+  }
+  if (targetBudget !== null) {
+    profile.targetBudget = targetBudget;
+  }
+  return profile;
 }
 
 /**
@@ -12214,6 +12508,14 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
         : existing
           ? existing.floralPreferences
           : undefined,
+    giftIdeas:
+      input.giftIdeas !== undefined ? input.giftIdeas : existing ? existing.giftIdeas : undefined,
+    targetBudget:
+      input.targetBudget !== undefined
+        ? input.targetBudget
+        : existing
+          ? existing.targetBudget
+          : undefined,
     updatedAt: Date.now(),
   });
   map[key] = merged;
@@ -12223,6 +12525,14 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
   while (getUtf8ByteLength(serialized) > MAX_GAS_RECIPIENT_PROFILES_BYTES) {
     var keys = Object.keys(map);
     if (keys.length <= 1) {
+      if (map[key] && Array.isArray(map[key].giftIdeas) && map[key].giftIdeas.length > 0) {
+        map[key].giftIdeas.pop();
+        if (map[key].giftIdeas.length === 0) {
+          delete map[key].giftIdeas;
+        }
+        serialized = JSON.stringify(map);
+        continue;
+      }
       break;
     }
     var oldestKey = null;
@@ -12724,6 +13034,30 @@ function onSaveRecipientProfile(e) {
           Object.prototype.hasOwnProperty.call(e.formInput, 'floralStemType') ||
           Object.prototype.hasOwnProperty.call(e.formInput, 'floralAttributes'))))
   );
+  var rawTargetBudget = extractCardFormStringInput(e, 'targetBudget');
+  var rawTargetBudgetCustom = extractCardFormStringInput(e, 'targetBudgetCustom');
+  var hasTargetBudgetField = Boolean(
+    e &&
+    ((e.commonEventObject &&
+      e.commonEventObject.formInputs &&
+      (Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, 'targetBudget') ||
+        Object.prototype.hasOwnProperty.call(
+          e.commonEventObject.formInputs,
+          'targetBudgetCustom'
+        ))) ||
+      (e.formInputs &&
+        (Object.prototype.hasOwnProperty.call(e.formInputs, 'targetBudget') ||
+          Object.prototype.hasOwnProperty.call(e.formInputs, 'targetBudgetCustom'))) ||
+      (e.formInput &&
+        (Object.prototype.hasOwnProperty.call(e.formInput, 'targetBudget') ||
+          Object.prototype.hasOwnProperty.call(e.formInput, 'targetBudgetCustom'))))
+  );
+  var nextTargetBudget = hasTargetBudgetField
+    ? sanitizeGasTargetBudget(rawTargetBudgetCustom || rawTargetBudget)
+    : existingProfile && existingProfile.targetBudget !== undefined
+      ? existingProfile.targetBudget
+      : null;
+
   var saved = saveGasRecipientProfile(
     recipientName,
     {
@@ -12741,6 +13075,11 @@ function onSaveRecipientProfile(e) {
         : existingProfile
           ? existingProfile.floralPreferences
           : undefined,
+      targetBudget: nextTargetBudget,
+      giftIdeas:
+        existingProfile && Array.isArray(existingProfile.giftIdeas)
+          ? existingProfile.giftIdeas
+          : [],
     },
     userProps
   );
@@ -12768,6 +13107,249 @@ function onSaveRecipientProfile(e) {
     parseInt(params.variantIndex || '0', 10) || 0,
     undefined,
     saved ? saved.notes : giftNotes,
+    { userProps: userProps }
+  );
+}
+
+/**
+ * CardService action callback to add a structured gift idea to a recipient's wishlist.
+ */
+function onAddGasGiftIdea(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var userProps = readUserPropertiesBulk();
+  var existing = getGasRecipientProfile(recipientName, userProps);
+  var ideas = existing && Array.isArray(existing.giftIdeas) ? existing.giftIdeas.slice() : [];
+  var tone = params.currentTone || (existing ? existing.tone : 'warm');
+  var relationship = params.relationship || (existing ? existing.relationship : 'friend');
+  var variantIdx = parseInt(params.variantIndex || '0', 10) || 0;
+
+  var rawName = extractCardFormStringInput(e, 'giftIdeaName') || params.giftIdeaName || '';
+  var cleanName = String(rawName || '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, MAX_GAS_GIFT_IDEA_NAME_LENGTH)
+    .trim();
+  if (!cleanName) {
+    return buildUpdatedGreetingResponse(
+      params,
+      tone,
+      relationship,
+      undefined,
+      'Enter an item name to add a gift idea.',
+      variantIdx,
+      undefined,
+      existing ? existing.notes : '',
+      { userProps: userProps }
+    );
+  }
+
+  var rawUrl = extractCardFormStringInput(e, 'giftIdeaUrl') || params.giftIdeaUrl || '';
+  var cleanUrl = '';
+  if (String(rawUrl || '').trim()) {
+    cleanUrl = sanitizeGasHttpsUrl(rawUrl, 200);
+    if (!cleanUrl) {
+      return buildUpdatedGreetingResponse(
+        params,
+        tone,
+        relationship,
+        undefined,
+        'Product link must be a valid https:// URL.',
+        variantIdx,
+        undefined,
+        existing ? existing.notes : '',
+        { userProps: userProps }
+      );
+    }
+  }
+
+  var rawPrice = extractCardFormStringInput(e, 'giftIdeaPrice') || params.giftIdeaPrice || '';
+  var rawStatus =
+    extractCardFormStringInput(e, 'giftIdeaStatus') || params.giftIdeaStatus || 'planned';
+  var rawNote = extractCardFormStringInput(e, 'giftIdeaNote') || params.giftIdeaNote || '';
+
+  if (ideas.length >= MAX_GAS_RECIPIENT_GIFT_IDEAS) {
+    return buildUpdatedGreetingResponse(
+      params,
+      tone,
+      relationship,
+      undefined,
+      'Up to ' + MAX_GAS_RECIPIENT_GIFT_IDEAS + ' gift ideas can be saved per recipient.',
+      variantIdx,
+      undefined,
+      existing ? existing.notes : '',
+      { userProps: userProps }
+    );
+  }
+
+  var newIdea = sanitizeGasGiftIdea(
+    {
+      id: 'idea-' + Date.now().toString(36) + '-' + ideas.length,
+      name: cleanName,
+      url: cleanUrl || undefined,
+      estimatedPrice: rawPrice || undefined,
+      status: rawStatus === 'idea' ? 'idea' : 'planned',
+      note: rawNote || undefined,
+      updatedAt: Date.now(),
+    },
+    ideas.length
+  );
+  if (newIdea) {
+    ideas.push(newIdea);
+    saveGasRecipientProfile(recipientName, { giftIdeas: ideas }, userProps);
+  }
+
+  return buildUpdatedGreetingResponse(
+    params,
+    tone,
+    relationship,
+    undefined,
+    'Added "' + cleanName + '" to ' + recipientName + "'s wishlist.",
+    variantIdx,
+    undefined,
+    existing ? existing.notes : '',
+    { userProps: userProps }
+  );
+}
+
+/**
+ * CardService action callback to toggle a wishlist item between Idea and Planned.
+ */
+function onToggleGasGiftIdeaStatus(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var ideaId = String(params.ideaId || '').trim();
+  var userProps = readUserPropertiesBulk();
+  var existing = getGasRecipientProfile(recipientName, userProps);
+  var ideas = existing && Array.isArray(existing.giftIdeas) ? existing.giftIdeas.slice() : [];
+  var nextStatusLabel = '';
+  var updated = ideas.map(function (item) {
+    if (!item || item.id !== ideaId || item.status === 'ordered') return item;
+    var nextStatus = item.status === 'planned' ? 'idea' : 'planned';
+    nextStatusLabel = nextStatus === 'planned' ? 'Planned' : 'Idea';
+    return {
+      id: item.id,
+      name: item.name,
+      url: item.url,
+      estimatedPrice: item.estimatedPrice,
+      status: nextStatus,
+      note: item.note,
+      updatedAt: Date.now(),
+    };
+  });
+  saveGasRecipientProfile(recipientName, { giftIdeas: updated }, userProps);
+  return buildUpdatedGreetingResponse(
+    params,
+    params.currentTone || (existing ? existing.tone : 'warm'),
+    params.relationship || (existing ? existing.relationship : 'friend'),
+    undefined,
+    nextStatusLabel ? 'Updated gift idea status to ' + nextStatusLabel : 'Updated gift idea.',
+    parseInt(params.variantIndex || '0', 10) || 0,
+    undefined,
+    existing ? existing.notes : '',
+    { userProps: userProps }
+  );
+}
+
+/**
+ * CardService action callback to delete a wishlist item from a recipient profile.
+ */
+function onDeleteGasGiftIdea(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var ideaId = String(params.ideaId || '').trim();
+  var userProps = readUserPropertiesBulk();
+  var existing = getGasRecipientProfile(recipientName, userProps);
+  var ideas = existing && Array.isArray(existing.giftIdeas) ? existing.giftIdeas.slice() : [];
+  var remaining = ideas.filter(function (item) {
+    return item && item.id !== ideaId;
+  });
+  saveGasRecipientProfile(recipientName, { giftIdeas: remaining }, userProps);
+  return buildUpdatedGreetingResponse(
+    params,
+    params.currentTone || (existing ? existing.tone : 'warm'),
+    params.relationship || (existing ? existing.relationship : 'friend'),
+    undefined,
+    'Removed gift idea from wishlist.',
+    parseInt(params.variantIndex || '0', 10) || 0,
+    undefined,
+    existing ? existing.notes : '',
+    { userProps: userProps }
+  );
+}
+
+/**
+ * CardService action callback to mark a wishlist item as ordered and log a Gift Tracker record.
+ */
+function onMarkGasGiftIdeaOrdered(e) {
+  var params = (e && e.parameters) || {};
+  var recipientName = params.recipientName || 'Friend';
+  var ideaId = String(params.ideaId || '').trim();
+  var userProps = readUserPropertiesBulk();
+  var existing = getGasRecipientProfile(recipientName, userProps);
+  var ideas = existing && Array.isArray(existing.giftIdeas) ? existing.giftIdeas.slice() : [];
+  var orderedItem = null;
+  var updated = ideas.map(function (item) {
+    if (!item || item.id !== ideaId) return item;
+    orderedItem = {
+      id: item.id,
+      name: item.name,
+      url: item.url,
+      estimatedPrice: item.estimatedPrice,
+      status: 'ordered',
+      note: item.note,
+      updatedAt: Date.now(),
+    };
+    return orderedItem;
+  });
+
+  if (orderedItem) {
+    saveGasRecipientProfile(recipientName, { giftIdeas: updated }, userProps);
+    var now = new Date();
+    var historyRecord = {
+      timestamp: now.toISOString(),
+      eventId: String(params.eventId || ''),
+      calendarId: String(params.calendarId || 'primary'),
+      recipientName: recipientName,
+      celebrationType: String(params.celebrationType || 'birthday'),
+      eventDate: String(params.eventDate || ''),
+      year: now.getFullYear(),
+      status: 'ordered',
+      giftName: orderedItem.name,
+      brand: orderedItem.url
+        ? orderedItem.url.replace(/^https?:\/\//i, '').split('/')[0]
+        : 'Wishlist',
+    };
+    if (orderedItem.url) {
+      historyRecord.reorderUrl = orderedItem.url;
+    }
+    try {
+      var obs = getObservability();
+      if (obs && typeof obs.recordGiftHistory === 'function') {
+        obs.recordGiftHistory(historyRecord);
+      } else if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+        var props = PropertiesService.getUserProperties();
+        var raw = props.getProperty('AUTOGIFTER_GIFT_HISTORY');
+        var list = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(list)) list = [];
+        list.push(historyRecord);
+        if (list.length > 30) list = list.slice(-30);
+        props.setProperty('AUTOGIFTER_GIFT_HISTORY', JSON.stringify(list));
+      }
+    } catch (_) {}
+  }
+
+  return buildUpdatedGreetingResponse(
+    params,
+    params.currentTone || (existing ? existing.tone : 'warm'),
+    params.relationship || (existing ? existing.relationship : 'friend'),
+    undefined,
+    orderedItem
+      ? 'Logged "' + orderedItem.name + '" as Ordered in Gift Tracker!'
+      : 'Gift idea not found.',
+    parseInt(params.variantIndex || '0', 10) || 0,
+    undefined,
+    existing ? existing.notes : '',
     { userProps: userProps }
   );
 }
@@ -15630,11 +16212,20 @@ if (typeof module !== 'undefined' && module.exports) {
     onSelectGreetingTone: onSelectGreetingTone,
     onSelectRelationship: onSelectRelationship,
     onSaveRecipientProfile: onSaveRecipientProfile,
+    onAddGasGiftIdea: onAddGasGiftIdea,
+    onToggleGasGiftIdeaStatus: onToggleGasGiftIdeaStatus,
+    onDeleteGasGiftIdea: onDeleteGasGiftIdea,
+    onMarkGasGiftIdeaOrdered: onMarkGasGiftIdeaOrdered,
     RECIPIENT_PROFILES_PROP_KEY: RECIPIENT_PROFILES_PROP_KEY,
     MAX_GAS_RECIPIENT_PROFILES_BYTES: MAX_GAS_RECIPIENT_PROFILES_BYTES,
     MAX_GAS_RECIPIENT_TAGS: MAX_GAS_RECIPIENT_TAGS,
     MAX_GAS_RECIPIENT_TAG_LENGTH: MAX_GAS_RECIPIENT_TAG_LENGTH,
+    MAX_GAS_RECIPIENT_GIFT_IDEAS: MAX_GAS_RECIPIENT_GIFT_IDEAS,
     sanitizeGasRecipientTags: sanitizeGasRecipientTags,
+    sanitizeGasGiftIdea: sanitizeGasGiftIdea,
+    sanitizeGasGiftIdeas: sanitizeGasGiftIdeas,
+    sanitizeGasTargetBudget: sanitizeGasTargetBudget,
+    resolveGasBudgetFilterFromTargetBudget: resolveGasBudgetFilterFromTargetBudget,
     sanitizeGasRecipientProfile: sanitizeGasRecipientProfile,
     sanitizeGasClaimLink: sanitizeGasClaimLink,
     normalizeGasRecipientKey: normalizeGasRecipientKey,

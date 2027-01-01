@@ -448,7 +448,7 @@
               vaseIncluded: Boolean(raw.floralPreferences && raw.floralPreferences.vaseIncluded),
               petSafe: Boolean(raw.floralPreferences && raw.floralPreferences.petSafe),
             };
-      return {
+      var out = {
         tone: tone,
         relationship: relationship,
         notes: notes,
@@ -458,6 +458,13 @@
         updatedAt:
           typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
       };
+      if (Array.isArray(raw.giftIdeas) && raw.giftIdeas.length > 0) {
+        out.giftIdeas = raw.giftIdeas.slice(0, 10);
+      }
+      if (raw.targetBudget !== undefined && raw.targetBudget !== null && raw.targetBudget !== '') {
+        out.targetBudget = raw.targetBudget;
+      }
+      return out;
     }
 
     function loadRecipientProfilesCache() {
@@ -528,6 +535,9 @@
           patch && patch.floralPreferences !== undefined
             ? patch.floralPreferences
             : existing.floralPreferences,
+        giftIdeas: patch && patch.giftIdeas !== undefined ? patch.giftIdeas : existing.giftIdeas,
+        targetBudget:
+          patch && patch.targetBudget !== undefined ? patch.targetBudget : existing.targetBudget,
         updatedAt: Date.now(),
       });
       cachedRecipientProfiles[key] = merged;

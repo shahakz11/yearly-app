@@ -6442,4 +6442,149 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect((cachedById.get('evt-cred-url') as any).htmlLink).toBeNull();
     });
   });
+
+  describe('recipient gift wishlist and target budget', () => {
+    it('sanitizes giftIdeas (max 10, lengths, statuses, strict HTTPS URLs) and targetBudget while preserving existing profile fields', async () => {
+      await storage.saveRecipientProfile('Maya Lin', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Loves ceramics',
+        tags: ['Peonies', 'Coffee'],
+        deliveryZip: '94107',
+        floralPreferences: { colors: ['pink'], favoriteFlowers: ['peonies'] },
+        reminderDays: [7, 1],
+      });
+
+      const twelveIdeas = Array.from({ length: 12 }, (_, idx) => ({
+        id: `idea-${idx + 1}`,
+        name: `Gift Idea ${idx + 1} ${'x'.repeat(110)}`,
+        url:
+          idx === 0
+            ? 'https://fellowproducts.com/products/kettle'
+            : idx === 1
+              ? 'javascript:alert(1)'
+              : idx === 2
+                ? 'http://insecure.example.com/item'
+                : 'https://papier.com/journal',
+        estimatedPrice: idx === 0 ? 48.5 : idx === 1 ? -10 : 35,
+        status: idx === 0 ? 'planned' : idx === 1 ? 'ordered' : 'invalid_status',
+        note: `Note ${'n'.repeat(140)}`,
+        updatedAt: 1700000000000 + idx,
+      }));
+
+      const saved = await storage.saveRecipientProfile('Maya Lin', {
+        targetBudget: 'under_60',
+        giftIdeas: twelveIdeas,
+      });
+
+      // Preserves existing profile fields on partial update
+      expect(saved.tone).toBe('warm');
+      expect(saved.relationship).toBe('friend');
+      expect(saved.notes).toBe('Loves ceramics');
+      expect(saved.tags).toEqual(['Peonies', 'Coffee']);
+      expect(saved.deliveryZip).toBe('94107');
+      expect(saved.reminderDays).toEqual([7, 1]);
+
+      // Target budget & wishlist bounds
+      expect(saved.targetBudget).toBe('under_60');
+      expect(saved.giftIdeas).toHaveLength(storage.MAX_RECIPIENT_GIFT_IDEAS);
+      expect(saved.giftIdeas[0].name.length).toBeLessThanOrEqual(storage.MAX_GIFT_IDEA_NAME_LENGTH);
+      expect(saved.giftIdeas[0].note.length).toBeLessThanOrEqual(storage.MAX_GIFT_IDEA_NOTE_LENGTH);
+      expect(saved.giftIdeas[0].url).toBe('https://fellowproducts.com/products/kettle');
+      expect(saved.giftIdeas[0].estimatedPrice).toBe(48.5);
+      expect(saved.giftIdeas[0].status).toBe('planned');
+
+      // Strict HTTPS validation rejects javascript: and http:
+      expect(saved.giftIdeas[1].url).toBeUndefined();
+      expect(saved.giftIdeas[1].estimatedPrice).toBeUndefined();
+      expect(saved.giftIdeas[1].status).toBe('ordered');
+      expect(saved.giftIdeas[2].url).toBeUndefined();
+      expect(saved.giftIdeas[2].status).toBe('idea');
+    });
+
+    it('sanitizes targetBudget presets/custom amounts and resolves matching catalog budget filter', () => {
+      expect(storage.sanitizeTargetBudget('under_30')).toBe('under_30');
+      expect(storage.sanitizeTargetBudget('under_60')).toBe('under_60');
+      expect(storage.sanitizeTargetBudget('80_plus')).toBe('80_plus');
+      expect(storage.sanitizeTargetBudget(75)).toBe(75);
+      expect(storage.sanitizeTargetBudget('120')).toBe(120);
+      expect(storage.sanitizeTargetBudget(0)).toBeNull();
+      expect(storage.sanitizeTargetBudget(-5)).toBeNull();
+      expect(storage.sanitizeTargetBudget('invalid')).toBeNull();
+
+      expect(storage.resolveBudgetFilterFromTargetBudget('under_30')).toBe('under_30');
+      expect(storage.resolveBudgetFilterFromTargetBudget('under_60')).toBe('under_60');
+      expect(storage.resolveBudgetFilterFromTargetBudget('80_plus')).toBe('80_plus');
+      expect(storage.resolveBudgetFilterFromTargetBudget(25)).toBe('under_30');
+      expect(storage.resolveBudgetFilterFromTargetBudget(55)).toBe('under_60');
+      expect(storage.resolveBudgetFilterFromTargetBudget(150)).toBe('80_plus');
+      expect(storage.resolveBudgetFilterFromTargetBudget(null)).toBe('all');
+    });
+
+    it('enforces Chrome sync bucket byte limits with wishlist-heavy profiles and preserves them across backup export/import', async () => {
+      for (let i = 0; i < 35; i++) {
+        await storage.saveRecipientProfile(`Recipient ${i}`, {
+          notes: `Notes for recipient ${i}`,
+          targetBudget: i % 2 === 0 ? 'under_60' : 45,
+          giftIdeas: Array.from({ length: 6 }, (_, j) => ({
+            id: `r${i}-g${j}`,
+            name: `Gift item ${j} for recipient ${i} ceramic set`,
+            url: `https://example.com/recipient-${i}/gift-${j}`,
+            estimatedPrice: 30 + j * 10,
+            status: j === 0 ? 'planned' : 'idea',
+            note: 'Great birthday idea',
+            updatedAt: 1700000000000 + i * 100 + j,
+          })),
+        });
+      }
+
+      const expectedBucketKeys = Array.from(
+        { length: storage.MAX_SYNC_RECIPIENT_PROFILE_BUCKETS },
+        (_, idx) => `autogifter_recipient_profiles_sync_${idx}`
+      );
+      const syncPayload = await new Promise<Record<string, any>>((resolve) => {
+        (globalThis as any).chrome.storage.sync.get(expectedBucketKeys, resolve);
+      });
+      const populatedKeys = Object.keys(syncPayload).filter((k) => Boolean(syncPayload[k]));
+      expect(populatedKeys.length).toBeGreaterThan(0);
+      expect(populatedKeys.length).toBeLessThanOrEqual(storage.MAX_SYNC_RECIPIENT_PROFILE_BUCKETS);
+      for (const key of populatedKeys) {
+        const bytes = Buffer.byteLength(JSON.stringify(syncPayload[key]), 'utf8');
+        expect(bytes).toBeLessThanOrEqual(storage.MAX_SYNC_RECIPIENT_PROFILE_BUCKET_BYTES);
+      }
+
+      // Export & restore round-trip preserves giftIdeas and targetBudget
+      const exportedJson = await storage.exportFullBackupJson();
+      const restored = await storage.restoreBackupData(exportedJson);
+      expect(restored.ok).toBe(true);
+
+      const profile0 = await storage.getRecipientProfile('Recipient 0');
+      expect(profile0.targetBudget).toBe('under_60');
+      expect(profile0.giftIdeas).toHaveLength(6);
+      expect(profile0.giftIdeas[0].url).toBe('https://example.com/recipient-0/gift-0');
+
+      // Legacy backup without giftIdeas/targetBudget still restores cleanly
+      const legacyBackup = {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        data: {
+          recipientProfiles: {
+            'legacy friend': {
+              tone: 'warm',
+              relationship: 'friend',
+              notes: 'Legacy note',
+              tags: ['Books'],
+              updatedAt: Date.now(),
+            },
+          },
+        },
+      };
+      const legacyRestore = await storage.restoreBackupData(JSON.stringify(legacyBackup));
+      expect(legacyRestore.ok).toBe(true);
+      const legacyProfile = await storage.getRecipientProfile('Legacy Friend');
+      expect(legacyProfile.notes).toBe('Legacy note');
+      expect(legacyProfile.giftIdeas).toBeUndefined();
+      expect(legacyProfile.targetBudget).toBeUndefined();
+    });
+  });
 });

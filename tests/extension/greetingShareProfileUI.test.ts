@@ -297,4 +297,121 @@ describe('Shared Greeting, Share & Profile UI (extension/shared/greetingSharePro
     ui.applyExternalProfile(null);
     expect(ui.elements.notesSavedBadge.classList.contains('hidden')).toBe(true);
   });
+
+  it('supports target budget preset pills and custom amount input with persistence callbacks', () => {
+    const persisted: any[] = [];
+    const budgetChanges: any[] = [];
+
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Maya Lin',
+      recipientKey: 'maya lin',
+      celebrationType: 'birthday',
+      initialProfile: {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Loves ceramics',
+        tags: ['Coffee'],
+        targetBudget: 'under_60',
+      },
+      onPersistProfile: (payload: any, onSaved: () => void) => {
+        persisted.push(payload);
+        onSaved();
+      },
+      onTargetBudgetChange: (nextBudget: any) => {
+        budgetChanges.push(nextBudget);
+      },
+    });
+
+    expect(ui.getProfileState().targetBudget).toBe('under_60');
+
+    // Click Under $30 preset pill
+    const presetButtons = ui.elements.budgetChipsRow.querySelectorAll('button');
+    const under30Btn = presetButtons.find((b: any) => b.dataset.budget === 'under_30');
+    expect(under30Btn).toBeDefined();
+    under30Btn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.getProfileState().targetBudget).toBe('under_30');
+    expect(budgetChanges[budgetChanges.length - 1]).toBe('under_30');
+    expect(persisted[persisted.length - 1].targetBudget).toBe('under_30');
+
+    // Enter custom budget amount
+    ui.elements.customBudgetInput.value = '75';
+    ui.elements.customBudgetInput.dispatchEvent(new MockEvent('blur'));
+    expect(ui.getProfileState().targetBudget).toBe(75);
+    expect(budgetChanges[budgetChanges.length - 1]).toBe(75);
+    expect(persisted[persisted.length - 1].targetBudget).toBe(75);
+  });
+
+  it('supports adding, validating HTTPS URLs, editing, toggling status, marking ordered, and deleting wishlist items', () => {
+    const persisted: any[] = [];
+    const orderedEvents: any[] = [];
+
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Maya Lin',
+      recipientKey: 'maya lin',
+      celebrationType: 'birthday',
+      onPersistProfile: (payload: any, onSaved: () => void) => {
+        persisted.push(payload);
+        onSaved();
+      },
+      onMarkGiftIdeaOrdered: (idea: any) => {
+        orderedEvents.push(idea);
+      },
+    });
+
+    // Reject non-HTTPS URL with inline error and do not persist
+    ui.elements.ideaNameInput.value = 'Ceramic Pour-Over Set';
+    ui.elements.ideaUrlInput.value = 'javascript:alert(1)';
+    ui.elements.addIdeaForm.dispatchEvent(new MockEvent('submit', { bubbles: true }));
+    expect(ui.elements.ideaErrorHint.classList.contains('hidden')).toBe(false);
+    expect(ui.getProfileState().giftIdeas).toHaveLength(0);
+    expect(persisted).toHaveLength(0);
+
+    // Valid HTTPS URL saves item (default form status is 'planned')
+    ui.elements.ideaUrlInput.value = 'https://fellowproducts.com/products/kettle';
+    ui.elements.ideaPriceInput.value = '48';
+    ui.elements.addIdeaForm.dispatchEvent(new MockEvent('submit', { bubbles: true }));
+    expect(ui.elements.ideaErrorHint.classList.contains('hidden')).toBe(true);
+    expect(ui.getProfileState().giftIdeas).toHaveLength(1);
+    expect(ui.getProfileState().giftIdeas[0].name).toBe('Ceramic Pour-Over Set');
+    expect(ui.getProfileState().giftIdeas[0].estimatedPrice).toBe(48);
+    expect(ui.getProfileState().giftIdeas[0].status).toBe('planned');
+
+    // Toggle status Planned -> Idea
+    const findRowBtn = (predicate: (btn: any) => boolean) =>
+      ui.elements.giftIdeasList.querySelectorAll('button').find(predicate);
+
+    const statusBtn = findRowBtn((b: any) => b.textContent === 'Planned');
+    expect(statusBtn).toBeDefined();
+    statusBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.getProfileState().giftIdeas[0].status).toBe('idea');
+
+    // Edit existing item
+    const editBtn = findRowBtn((b: any) =>
+      String(b.getAttribute('aria-label') || '').includes('Edit')
+    );
+    expect(editBtn).toBeDefined();
+    editBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    ui.elements.ideaNameInput.value = 'Stagg Ceramic Pour-Over';
+    ui.elements.addIdeaForm.dispatchEvent(new MockEvent('submit', { bubbles: true }));
+    expect(ui.getProfileState().giftIdeas[0].name).toBe('Stagg Ceramic Pour-Over');
+
+    // Click Mark Ordered -> status becomes 'ordered' and triggers onMarkGiftIdeaOrdered
+    const markOrderedBtn = findRowBtn((b: any) => b.textContent === 'Mark Ordered');
+    expect(markOrderedBtn).toBeDefined();
+    markOrderedBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.getProfileState().giftIdeas[0].status).toBe('ordered');
+    expect(orderedEvents).toHaveLength(1);
+    expect(orderedEvents[0].name).toBe('Stagg Ceramic Pour-Over');
+    expect(orderedEvents[0].url).toBe('https://fellowproducts.com/products/kettle');
+
+    // Delete item
+    const deleteBtn = findRowBtn((b: any) =>
+      String(b.getAttribute('aria-label') || '').includes('Delete')
+    );
+    expect(deleteBtn).toBeDefined();
+    deleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.getProfileState().giftIdeas).toHaveLength(0);
+  });
 });

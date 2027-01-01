@@ -213,6 +213,12 @@
     var MAX_RECIPIENT_NOTE_LENGTH = 300;
     var MAX_RECIPIENT_TAGS = 10;
     var MAX_RECIPIENT_TAG_LENGTH = 40;
+    var MAX_RECIPIENT_GIFT_IDEAS = 10;
+    var MAX_GIFT_IDEA_NAME_LENGTH = 100;
+    var MAX_GIFT_IDEA_NOTE_LENGTH = 120;
+    var VALID_GIFT_IDEA_STATUSES = ['idea', 'planned', 'ordered'];
+    var VALID_TARGET_BUDGET_TIERS = ['under_30', 'under_60', '80_plus'];
+    var MAX_TARGET_BUDGET_AMOUNT = 100000;
     var MAX_RECIPIENT_PROFILES = 200;
     var VALID_PROFILE_TONES = ['warm', 'fun', 'formal'];
     var VALID_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
@@ -1693,6 +1699,148 @@
       return fallback;
     }
 
+    function sanitizeGiftIdea(raw, fallbackIndex) {
+      if (!raw || typeof raw !== 'object') return null;
+      var rawName = typeof raw.name === 'string' ? raw.name : '';
+      var name = rawName
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, MAX_GIFT_IDEA_NAME_LENGTH)
+        .trim();
+      if (!name) return null;
+
+      var rawId =
+        typeof raw.id === 'string' || typeof raw.id === 'number'
+          ? String(raw.id)
+              .trim()
+              .replace(/[^a-zA-Z0-9_-]/g, '')
+              .slice(0, 48)
+          : '';
+      var id =
+        rawId ||
+        'idea-' +
+          Date.now().toString(36) +
+          '-' +
+          (typeof fallbackIndex === 'number'
+            ? fallbackIndex
+            : Math.random().toString(36).slice(2, 6));
+
+      var rawStatus = typeof raw.status === 'string' ? raw.status.trim().toLowerCase() : '';
+      var status = VALID_GIFT_IDEA_STATUSES.indexOf(rawStatus) !== -1 ? rawStatus : 'idea';
+
+      var updatedAt =
+        typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
+
+      var item = {
+        id: id,
+        name: name,
+        status: status,
+        updatedAt: updatedAt,
+      };
+
+      var cleanUrl = sanitizeHttpsGiftUrl(raw.url, MAX_GIFT_URL_LENGTH);
+      if (cleanUrl) {
+        item.url = cleanUrl;
+      }
+
+      if (
+        raw.estimatedPrice !== undefined &&
+        raw.estimatedPrice !== null &&
+        raw.estimatedPrice !== ''
+      ) {
+        var parsedPrice =
+          typeof raw.estimatedPrice === 'number'
+            ? raw.estimatedPrice
+            : Number(String(raw.estimatedPrice).replace(/[$,\s]/g, ''));
+        if (isFinite(parsedPrice) && parsedPrice > 0 && parsedPrice <= MAX_TARGET_BUDGET_AMOUNT) {
+          item.estimatedPrice = Math.round(parsedPrice * 100) / 100;
+        }
+      }
+
+      if (typeof raw.note === 'string') {
+        var cleanNote = raw.note
+          .replace(/[\r\n]+/g, ' ')
+          .trim()
+          .slice(0, MAX_GIFT_IDEA_NOTE_LENGTH)
+          .trim();
+        if (cleanNote) {
+          item.note = cleanNote;
+        }
+      }
+
+      return item;
+    }
+
+    function sanitizeRecipientGiftIdeas(rawIdeas) {
+      if (!Array.isArray(rawIdeas)) return [];
+      var out = [];
+      var seenIds = {};
+      for (var i = 0; i < rawIdeas.length && out.length < MAX_RECIPIENT_GIFT_IDEAS; i++) {
+        var item = sanitizeGiftIdea(rawIdeas[i], i);
+        if (!item) continue;
+        if (Object.prototype.hasOwnProperty.call(seenIds, item.id)) continue;
+        seenIds[item.id] = true;
+        out.push(item);
+      }
+      return out;
+    }
+
+    function cloneRecipientGiftIdeas(ideas) {
+      if (!Array.isArray(ideas) || ideas.length === 0) return [];
+      var out = [];
+      for (var i = 0; i < ideas.length; i++) {
+        var item = ideas[i];
+        if (!item || typeof item !== 'object') continue;
+        var copy = {
+          id: item.id,
+          name: item.name,
+          status: item.status,
+          updatedAt: item.updatedAt,
+        };
+        if (item.url) copy.url = item.url;
+        if (typeof item.estimatedPrice === 'number' && isFinite(item.estimatedPrice)) {
+          copy.estimatedPrice = item.estimatedPrice;
+        }
+        if (item.note) copy.note = item.note;
+        out.push(copy);
+      }
+      return out;
+    }
+
+    function sanitizeTargetBudget(raw) {
+      if (raw === null || raw === undefined || raw === '') return null;
+      if (typeof raw === 'number') {
+        if (!isFinite(raw) || raw <= 0 || raw > MAX_TARGET_BUDGET_AMOUNT) return null;
+        return Math.round(raw * 100) / 100;
+      }
+      if (typeof raw === 'string') {
+        var trimmed = raw.trim().toLowerCase();
+        if (!trimmed || trimmed === 'all' || trimmed === 'none') return null;
+        if (VALID_TARGET_BUDGET_TIERS.indexOf(trimmed) !== -1) return trimmed;
+        if (trimmed === 'under $30' || trimmed === '<$30') return 'under_30';
+        if (trimmed === 'under $60' || trimmed === '<$60') return 'under_60';
+        if (trimmed === '$80+' || trimmed === '80+') return '80_plus';
+        var numericStr = trimmed.replace(/[$,\s]/g, '');
+        if (/^\d+(?:\.\d{1,2})?$/.test(numericStr)) {
+          var num = Number(numericStr);
+          if (isFinite(num) && num > 0 && num <= MAX_TARGET_BUDGET_AMOUNT) {
+            return Math.round(num * 100) / 100;
+          }
+        }
+      }
+      return null;
+    }
+
+    function resolveBudgetFilterFromTargetBudget(targetBudget) {
+      var sanitized = sanitizeTargetBudget(targetBudget);
+      if (sanitized === null) return 'all';
+      if (typeof sanitized === 'string') return sanitized;
+      if (sanitized <= 30) return 'under_30';
+      if (sanitized <= 60) return 'under_60';
+      if (sanitized >= 80) return '80_plus';
+      return 'all';
+    }
+
     function sanitizeRecipientProfile(raw) {
       if (!raw || typeof raw !== 'object') return null;
       var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -1706,6 +1854,8 @@
       var deliveryZip = sanitizeDeliveryZip(raw.deliveryZip);
       var floralPreferences = sanitizeProfileFloralPreferences(raw.floralPreferences);
       var reminderDays = sanitizeReminderDaysOverride(raw.reminderDays);
+      var giftIdeas = sanitizeRecipientGiftIdeas(raw.giftIdeas);
+      var targetBudget = sanitizeTargetBudget(raw.targetBudget);
       var updatedAt =
         typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
       var profile = {
@@ -1719,6 +1869,12 @@
       };
       if (reminderDays) {
         profile.reminderDays = reminderDays;
+      }
+      if (giftIdeas.length > 0) {
+        profile.giftIdeas = giftIdeas;
+      }
+      if (targetBudget !== null) {
+        profile.targetBudget = targetBudget;
       }
       return profile;
     }
@@ -1737,6 +1893,14 @@
       var customDays = sanitizeReminderDaysOverride(profile.reminderDays);
       if (customDays) {
         copy.reminderDays = customDays;
+      }
+      var clonedIdeas = cloneRecipientGiftIdeas(profile.giftIdeas);
+      if (clonedIdeas.length > 0) {
+        copy.giftIdeas = clonedIdeas;
+      }
+      var clonedBudget = sanitizeTargetBudget(profile.targetBudget);
+      if (clonedBudget !== null) {
+        copy.targetBudget = clonedBudget;
       }
       return copy;
     }
@@ -2598,6 +2762,8 @@
             ? input.floralPreferences
             : existing.floralPreferences,
         reminderDays: input.reminderDays !== undefined ? input.reminderDays : existing.reminderDays,
+        giftIdeas: input.giftIdeas !== undefined ? input.giftIdeas : existing.giftIdeas,
+        targetBudget: input.targetBudget !== undefined ? input.targetBudget : existing.targetBudget,
         updatedAt: Date.now(),
       });
       profiles[key] = merged;
@@ -8125,6 +8291,15 @@
       BACKUP_SCHEMA_VERSION: BACKUP_SCHEMA_VERSION,
       MAX_RECIPIENT_NOTE_LENGTH: MAX_RECIPIENT_NOTE_LENGTH,
       MAX_RECIPIENT_TAGS: MAX_RECIPIENT_TAGS,
+      MAX_RECIPIENT_GIFT_IDEAS: MAX_RECIPIENT_GIFT_IDEAS,
+      MAX_GIFT_IDEA_NAME_LENGTH: MAX_GIFT_IDEA_NAME_LENGTH,
+      MAX_GIFT_IDEA_NOTE_LENGTH: MAX_GIFT_IDEA_NOTE_LENGTH,
+      VALID_GIFT_IDEA_STATUSES: VALID_GIFT_IDEA_STATUSES,
+      VALID_TARGET_BUDGET_TIERS: VALID_TARGET_BUDGET_TIERS,
+      sanitizeGiftIdea: sanitizeGiftIdea,
+      sanitizeRecipientGiftIdeas: sanitizeRecipientGiftIdeas,
+      sanitizeTargetBudget: sanitizeTargetBudget,
+      resolveBudgetFilterFromTargetBudget: resolveBudgetFilterFromTargetBudget,
       OVERDUE_LOOKBACK_DAYS: OVERDUE_LOOKBACK_DAYS,
       SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
       SNOOZE_ALARM_PREFIX: SNOOZE_ALARM_PREFIX,
