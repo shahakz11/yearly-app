@@ -2283,16 +2283,16 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       const occasions = Object.keys(catalog);
       expect(occasions).toHaveLength(21);
 
-      const expectedAllIds = new Set<string>();
+      const expectedCatalogIds = new Set<string>();
       const expectedU90Ids = new Set<string>();
       const expectedMidIds = new Set<string>();
       const expectedP110Ids = new Set<string>();
       for (const occ of occasions) {
-        for (const it of catalog[occ]) {
-          expectedAllIds.add(it.id);
-          if (it.price < 90) expectedU90Ids.add(it.id);
-          else if (it.price < 110) expectedMidIds.add(it.id);
-          else expectedP110Ids.add(it.id);
+        for (const item of catalog[occ] || []) {
+          expectedCatalogIds.add(item.id);
+          if (item.price < 90) expectedU90Ids.add(item.id);
+          else if (item.price < 110) expectedMidIds.add(item.id);
+          else expectedP110Ids.add(item.id);
         }
       }
 
@@ -2353,11 +2353,11 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         ).toBe(p110Items.length);
       }
 
-      expect(allUniqueIds.size).toBe(expectedAllIds.size);
+      expect(allUniqueIds.size).toBe(expectedCatalogIds.size);
       expect(u90Ids.size).toBe(expectedU90Ids.size);
       expect(midIds.size).toBe(expectedMidIds.size);
       expect(p110Ids.size).toBe(expectedP110Ids.size);
-      expect(u90Ids.size + midIds.size + p110Ids.size).toBe(expectedAllIds.size);
+      expect(u90Ids.size + midIds.size + p110Ids.size).toBe(expectedCatalogIds.size);
 
       for (const id of u90Ids) {
         expect(midIds.has(id)).toBe(false);

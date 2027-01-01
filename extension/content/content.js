@@ -5049,6 +5049,7 @@
           facetResetBtn: 'autogifter-empty-reset-btn',
         },
         zipInputId: 'autogifter-zip-input',
+        facetsBodyId: 'autogifter-modal-facets-body',
         zipPlaceholder: 'US ZIP or Canadian postal (e.g. 10001)',
         zipSaveLabel: 'Save ZIP & Prefs',
         showFacetSaveButton: false,
@@ -5326,6 +5327,18 @@
             activeBudget = 'all';
             activeFloralPrefs = floralControlsUI.sanitizeFloralPrefs(null, core);
             renderCatalog();
+            var a11y = getA11yHelpers();
+            if (a11y && typeof a11y.restoreFocusAfterRender === 'function') {
+              a11y.restoreFocusAfterRender({
+                rootNode: shadowRoot,
+                candidates: [
+                  floralControls.elements.facetsToggle,
+                  '.autogifter-budget-chip.active',
+                  '.autogifter-hero-cta',
+                ],
+                fallback: closeBtn,
+              });
+            }
           });
           emptyDiv.appendChild(resetBtn);
           bouquetsContainer.appendChild(emptyDiv);
@@ -6284,7 +6297,36 @@
         return { month: nowD.getMonth() + 1, day: nowD.getDate() };
       }
 
-      function openModalEditForm(startWithDeleteConfirm) {
+      function restoreModalFocus(candidates, fallback) {
+        var a11y = getA11yHelpers();
+        if (a11y && typeof a11y.restoreFocusAfterRender === 'function') {
+          return a11y.restoreFocusAfterRender({
+            rootNode: shadowRoot,
+            candidates: candidates,
+            fallback: fallback !== undefined ? fallback : closeBtn,
+          });
+        }
+        var list = Array.isArray(candidates) ? candidates : [candidates];
+        for (var i = 0; i < list.length; i++) {
+          var el =
+            typeof list[i] === 'string' &&
+            shadowRoot &&
+            typeof shadowRoot.querySelector === 'function'
+              ? shadowRoot.querySelector(list[i])
+              : list[i];
+          if (el && typeof el.focus === 'function') {
+            el.focus();
+            return el;
+          }
+        }
+        if (fallback && typeof fallback.focus === 'function') {
+          fallback.focus();
+          return fallback;
+        }
+        return null;
+      }
+
+      function openModalEditForm(startWithDeleteConfirm, triggerBtn) {
         if (modalEventState.isReadOnly) return;
         modalEditHost.innerHTML = '';
         modalEditHost.classList.remove('autogifter-panel-hidden');
@@ -6477,9 +6519,52 @@
         form.appendChild(notesWrap);
 
         var errBox = document.createElement('div');
+        errBox.id = 'autogifter-modal-edit-error';
         errBox.className = 'autogifter-modal-edit-error autogifter-panel-hidden';
         errBox.setAttribute('role', 'alert');
         form.appendChild(errBox);
+
+        function clearModalEditErrors() {
+          var a11y = getA11yHelpers();
+          if (a11y && typeof a11y.clearFieldValidationError === 'function') {
+            a11y.clearFieldValidationError([nameInp, mSel, dSel], errBox, {
+              hiddenClass: 'autogifter-panel-hidden',
+            });
+          } else {
+            nameInp.removeAttribute('aria-invalid');
+            nameInp.removeAttribute('aria-describedby');
+            mSel.removeAttribute('aria-invalid');
+            mSel.removeAttribute('aria-describedby');
+            dSel.removeAttribute('aria-invalid');
+            dSel.removeAttribute('aria-describedby');
+            errBox.textContent = '';
+            errBox.classList.add('autogifter-panel-hidden');
+          }
+        }
+
+        function setModalEditError(fieldEl, message) {
+          var a11y = getA11yHelpers();
+          if (a11y && typeof a11y.setFieldValidationError === 'function') {
+            a11y.setFieldValidationError(fieldEl, errBox, message, {
+              errorId: 'autogifter-modal-edit-error',
+              hiddenClass: 'autogifter-panel-hidden',
+            });
+          } else {
+            errBox.textContent = message;
+            errBox.classList.remove('autogifter-panel-hidden');
+            if (fieldEl && typeof fieldEl.setAttribute === 'function') {
+              fieldEl.setAttribute('aria-invalid', 'true');
+              fieldEl.setAttribute('aria-describedby', errBox.id);
+            }
+            if (fieldEl && typeof fieldEl.focus === 'function') {
+              fieldEl.focus();
+            }
+          }
+        }
+
+        nameInp.addEventListener('input', clearModalEditErrors);
+        mSel.addEventListener('change', clearModalEditErrors);
+        dSel.addEventListener('change', clearModalEditErrors);
 
         var btnRow = document.createElement('div');
         btnRow.className = 'autogifter-modal-edit-actions';
@@ -6501,6 +6586,7 @@
           ev.stopPropagation();
           modalEditHost.classList.add('autogifter-panel-hidden');
           modalEditHost.innerHTML = '';
+          restoreModalFocus([triggerBtn, '.autogifter-btn-modal-edit'], closeBtn);
         });
 
         leftGroup.appendChild(saveEditBtn);
@@ -6544,9 +6630,20 @@
         keepBtn.className = 'autogifter-btn-modal-cancel';
         keepBtn.dataset.action = 'modal-cancel-delete';
         keepBtn.textContent = 'Keep Event';
+        function dismissModalDeleteConfirm() {
+          delConfirm.classList.add('autogifter-panel-hidden');
+          restoreModalFocus([delTriggerBtn, cancelEditBtn], closeBtn);
+        }
         keepBtn.addEventListener('click', function (ev) {
           ev.stopPropagation();
-          delConfirm.classList.add('autogifter-panel-hidden');
+          dismissModalDeleteConfirm();
+        });
+        delConfirm.addEventListener('keydown', function (ev) {
+          if (ev && ev.key === 'Escape') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            dismissModalDeleteConfirm();
+          }
         });
         delConfirmBtns.appendChild(confirmDelBtn);
         delConfirmBtns.appendChild(keepBtn);
@@ -6557,13 +6654,14 @@
         delTriggerBtn.addEventListener('click', function (ev) {
           ev.stopPropagation();
           delConfirm.classList.remove('autogifter-panel-hidden');
+          restoreModalFocus([confirmDelBtn, keepBtn], delTriggerBtn);
         });
 
         confirmDelBtn.addEventListener('click', async function (ev) {
           ev.stopPropagation();
           confirmDelBtn.disabled = true;
           confirmDelBtn.textContent = 'Deleting...';
-          errBox.classList.add('autogifter-panel-hidden');
+          clearModalEditErrors();
           var delRes = await sendBackgroundCelebrationMessage('DELETE_CELEBRATION_EVENT', {
             event: modalEventState,
             interactive: true,
@@ -6587,33 +6685,48 @@
                 }
                 modalUndoBanner.classList.add('autogifter-panel-hidden');
                 eventActionsBar.classList.remove('autogifter-panel-hidden');
+                restoreModalFocus(['.autogifter-btn-modal-edit'], closeBtn);
               } else {
                 modalUndoBanner.textContent =
                   (restoreRes && restoreRes.error) || 'Could not restore event.';
+                restoreModalFocus([closeBtn]);
               }
             });
+            restoreModalFocus(['.autogifter-btn-modal-undo'], closeBtn);
           } else {
             errBox.textContent = (delRes && delRes.error) || 'Could not delete celebration.';
             errBox.classList.remove('autogifter-panel-hidden');
             confirmDelBtn.disabled = false;
             confirmDelBtn.textContent = isRecurringModal ? 'Delete Series' : 'Confirm Delete';
+            restoreModalFocus([confirmDelBtn, keepBtn], closeBtn);
           }
         });
 
         form.addEventListener('submit', async function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
+          clearModalEditErrors();
           var nextName = String(nameInp.value || '').trim();
           if (!nextName) {
-            errBox.textContent = 'Recipient name is required.';
-            errBox.classList.remove('autogifter-panel-hidden');
+            setModalEditError(nameInp, 'Recipient name is required.');
             return;
           }
           var mVal = parseInt(mSel.value, 10);
           var dVal = parseInt(dSel.value, 10);
+          var maxDaysByMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+          if (
+            isNaN(mVal) ||
+            isNaN(dVal) ||
+            mVal < 1 ||
+            mVal > 12 ||
+            dVal < 1 ||
+            dVal > maxDaysByMonth[mVal - 1]
+          ) {
+            setModalEditError(dSel, 'Please choose a valid calendar date.');
+            return;
+          }
           var nextNotes = String(notesInp.value || '').trim();
           var notesChanged = nextNotes !== initialCleanNotes;
-          errBox.classList.add('autogifter-panel-hidden');
           saveEditBtn.disabled = true;
           saveEditBtn.textContent = 'Saving...';
 
@@ -6660,20 +6773,32 @@
                   modalEventState.recipientName +
                   ':';
                 modalUndoBanner.classList.add('autogifter-panel-hidden');
+                restoreModalFocus(['.autogifter-btn-modal-edit'], closeBtn);
               } else {
                 modalUndoBanner.textContent =
                   (revertRes && revertRes.error) || 'Could not undo edit.';
+                restoreModalFocus([closeBtn]);
               }
             });
+            restoreModalFocus(
+              ['.autogifter-btn-modal-undo', '.autogifter-btn-modal-edit'],
+              closeBtn
+            );
           } else {
             errBox.textContent = (updRes && updRes.error) || 'Could not update celebration.';
             errBox.classList.remove('autogifter-panel-hidden');
             saveEditBtn.disabled = false;
             saveEditBtn.textContent = 'Save Changes';
+            restoreModalFocus([saveEditBtn, nameInp], closeBtn);
           }
         });
 
         modalEditHost.appendChild(form);
+        if (startWithDeleteConfirm) {
+          restoreModalFocus([confirmDelBtn, keepBtn], closeBtn);
+        } else {
+          restoreModalFocus([nameInp, saveEditBtn], closeBtn);
+        }
       }
 
       modalBody.appendChild(columnsContainer);
@@ -6717,7 +6842,7 @@
               await metadataResolvePromise;
             }
             if (modalEventState.isReadOnly) return;
-            openModalEditForm(false);
+            openModalEditForm(false, modalEditBtn);
             if (typeof modalEditHost.scrollIntoView === 'function') {
               modalEditHost.scrollIntoView({ block: 'nearest' });
             }
@@ -6735,7 +6860,7 @@
               await metadataResolvePromise;
             }
             if (modalEventState.isReadOnly) return;
-            openModalEditForm(true);
+            openModalEditForm(true, modalDeleteBtn);
             if (typeof modalEditHost.scrollIntoView === 'function') {
               modalEditHost.scrollIntoView({ block: 'nearest' });
             }

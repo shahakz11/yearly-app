@@ -985,6 +985,425 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
     }
   });
 
+  test('Popup inline edit preserves keyboard focus, validates with aria-invalid/aria-describedby, supports occasion radiogroup arrow keys, and renders visible focus outlines', async () => {
+    await harness.stubServiceWorkerAuthToken('fake-a11y-token');
+    harness.setCalendarApiMock((url, _headers, method) => {
+      if (url.includes('/events/') && (method === 'PATCH' || method === 'PUT')) {
+        return {
+          status: 200,
+          body: {
+            id: 'evt-a11y-sarah',
+            summary: "Sarah Updated's Birthday",
+            start: { date: '2027-06-15' },
+            end: { date: '2027-06-16' },
+          },
+        };
+      }
+      if (url.includes('/events/') && method === 'DELETE') {
+        return { status: 204, body: '' };
+      }
+      return null;
+    });
+
+    const popup = await openSeededPopup(context, extensionId, 'light');
+    try {
+      const editBtn = popup.locator('.celebration-card .card-edit-btn').first();
+      await expect(editBtn).toBeVisible();
+      await editBtn.click();
+
+      const form = popup.locator('.inline-edit-form').first();
+      await expect(form).toBeVisible();
+
+      const nameInput = form.locator('.inline-edit-input').first();
+      const monthSelect = form.locator('.inline-edit-select').nth(0);
+      const daySelect = form.locator('.inline-edit-select').nth(1);
+      await expect(nameInput).toBeFocused();
+
+      // Verify :focus-visible renders a visible outline on .inline-edit-input and .inline-edit-select
+      await popup.keyboard.press('Tab');
+      await popup.keyboard.press('Shift+Tab');
+      const inputOutline = await nameInput.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { style: s.outlineStyle, width: s.outlineWidth };
+      });
+      expect(inputOutline.style).not.toBe('none');
+      expect(parseFloat(inputOutline.width)).toBeGreaterThanOrEqual(2);
+
+      await monthSelect.focus();
+      await popup.keyboard.press('Shift+Tab');
+      await popup.keyboard.press('Tab');
+      const selectOutline = await monthSelect.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { style: s.outlineStyle, width: s.outlineWidth };
+      });
+      expect(selectOutline.style).not.toBe('none');
+      expect(parseFloat(selectOutline.width)).toBeGreaterThanOrEqual(2);
+
+      // Occasion radiogroup roving tabindex & arrow-key navigation
+      const occRadios = form.locator('[role="radiogroup"][aria-label="Occasion"] [role="radio"]');
+      await expect(occRadios).toHaveCount(3);
+      await occRadios.nth(0).focus();
+      await expect(occRadios.nth(0)).toHaveAttribute('tabindex', '0');
+      await expect(occRadios.nth(1)).toHaveAttribute('tabindex', '-1');
+      await expect(occRadios.nth(2)).toHaveAttribute('tabindex', '-1');
+
+      await popup.keyboard.press('ArrowRight');
+      await expect(occRadios.nth(1)).toBeFocused();
+      await expect(occRadios.nth(1)).toHaveAttribute('aria-checked', 'true');
+      await expect(occRadios.nth(1)).toHaveAttribute('tabindex', '0');
+      await expect(occRadios.nth(0)).toHaveAttribute('tabindex', '-1');
+
+      await popup.keyboard.press('End');
+      await expect(occRadios.nth(2)).toBeFocused();
+      await expect(occRadios.nth(2)).toHaveAttribute('aria-checked', 'true');
+      await expect(occRadios.nth(2)).toHaveAttribute('tabindex', '0');
+
+      await popup.keyboard.press('Home');
+      await expect(occRadios.nth(0)).toBeFocused();
+      await expect(occRadios.nth(0)).toHaveAttribute('aria-checked', 'true');
+
+      // Empty name validation sets aria-invalid, aria-describedby, and focuses nameInput
+      await nameInput.fill('   ');
+      await form.locator('.btn-inline-save').click();
+      const feedback = form.locator('.inline-edit-feedback');
+      await expect(feedback).toBeVisible();
+      const errId = await feedback.getAttribute('id');
+      expect(errId).toBeTruthy();
+      await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(nameInput).toHaveAttribute('aria-describedby', errId!);
+      await expect(nameInput).toBeFocused();
+
+      // Typing clears validation error
+      await nameInput.fill('Sarah Updated');
+      await expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
+
+      // Invalid date (Feb 31) sets aria-invalid, aria-describedby, and focuses daySelect
+      await monthSelect.selectOption('2');
+      await daySelect.selectOption('31');
+      await form.locator('.btn-inline-save').click();
+      await expect(feedback).toBeVisible();
+      await expect(daySelect).toHaveAttribute('aria-invalid', 'true');
+      await expect(daySelect).toHaveAttribute('aria-describedby', errId!);
+      await expect(daySelect).toBeFocused();
+
+      await expectZeroWcagViolations(popup, 'Popup inline edit validation error state');
+
+      // Cancel returns focus to Edit button (never BODY)
+      await form.locator('.btn-inline-cancel').click();
+      await expect(form).toHaveCount(0);
+      await expect(editBtn).toBeFocused();
+
+      // Re-open, test two-step delete confirmation focus transitions
+      await editBtn.click();
+      const form2 = popup.locator('.inline-edit-form').first();
+      const deleteBtn = form2.locator('.btn-inline-delete');
+      await deleteBtn.click();
+      const confirmDeleteBtn = form2.locator('.btn-confirm-delete');
+      await expect(confirmDeleteBtn).toBeFocused();
+      await form2.locator('.btn-cancel-delete').click();
+      await expect(deleteBtn).toBeFocused();
+
+      // Save valid edit moves focus to Undo button or card control (never BODY)
+      await form2.locator('.inline-edit-input').first().fill('Sarah Updated');
+      await form2.locator('.inline-edit-select').nth(0).selectOption('6');
+      await form2.locator('.inline-edit-select').nth(1).selectOption('15');
+      await form2.locator('.btn-inline-save').click();
+      await expect(form2).toHaveCount(0);
+      const activeTagAfterSave = await popup.evaluate(() => document.activeElement?.tagName || '');
+      expect(activeTagAfterSave).not.toBe('BODY');
+      expect(activeTagAfterSave).not.toBe('');
+    } finally {
+      harness.clearCalendarApiMock();
+      await harness.stubServiceWorkerAuthToken('');
+      await popup.close();
+    }
+  });
+
+  test('Popup Gift Tracker preserves keyboard focus across status, tracking URL, and thank-you note updates and wires URL validation errors', async () => {
+    const popup = await openSeededPopup(context, extensionId, 'light');
+    try {
+      const targetDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+      await popup.evaluate(async (dateStr) => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_gift_history: [
+                {
+                  id: 'gift-a11y-1',
+                  eventId: 'evt-a11y-sarah',
+                  recipientName: 'Sarah',
+                  celebrationType: 'birthday',
+                  eventDate: dateStr,
+                  giftName: 'Pink Peonies Bouquet',
+                  brand: 'FloristOne',
+                  status: 'ordered',
+                  timestamp: Date.now() - 3600000,
+                },
+              ],
+            },
+            () => resolve()
+          )
+        );
+      }, targetDate);
+
+      await popup.reload({ waitUntil: 'domcontentloaded' });
+      const sentToggle = popup.locator('#sentHistoryToggle');
+      await expect(sentToggle).toBeVisible({ timeout: 8000 });
+      await sentToggle.click();
+      const card = popup.locator('#sentHistoryCards .gift-tracker-card').first();
+      await expect(card).toBeVisible({ timeout: 8000 });
+
+      // Cycle status pill and verify focus stays on the rebuilt status pill
+      const statusPill = card.locator('.gift-tracker-status-pill');
+      await statusPill.focus();
+      await statusPill.click();
+      await expect(card.locator('.gift-tracker-status-pill')).toHaveAttribute(
+        'data-status',
+        'shipped'
+      );
+      await expect(card.locator('.gift-tracker-status-pill')).toBeFocused();
+
+      // Open tracking URL editor -> focus moves to input
+      await card.locator('.gift-tracker-add-tracking-btn').click();
+      const trackInput = card.locator('.gift-tracker-tracking-input');
+      await expect(trackInput).toBeFocused();
+
+      // Invalid tracking URL sets aria-invalid, aria-describedby, and focuses input
+      await trackInput.fill('http://insecure.example/123');
+      await card.locator('.gift-tracker-save-tracking-btn').click();
+      const trackError = card.locator('.gift-tracker-feedback--error');
+      await expect(trackError).toBeVisible();
+      const trackErrorId = await trackError.getAttribute('id');
+      expect(trackErrorId).toBeTruthy();
+      await expect(trackInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(trackInput).toHaveAttribute('aria-describedby', trackErrorId!);
+      await expect(trackInput).toBeFocused();
+
+      await expectZeroWcagViolations(popup, 'Popup Gift Tracker tracking URL validation error');
+
+      // Cancel returns focus to + Add tracking button
+      await card.locator('.gift-tracker-tracking-editor .gift-tracker-cancel-btn').click();
+      await expect(card.locator('.gift-tracker-add-tracking-btn')).toBeFocused();
+
+      // Save valid HTTPS tracking URL returns focus to Edit tracking button
+      await card.locator('.gift-tracker-add-tracking-btn').click();
+      await card.locator('.gift-tracker-tracking-input').fill('https://carrier.example/track/999');
+      await card.locator('.gift-tracker-save-tracking-btn').click();
+      await expect(card.locator('.gift-tracker-edit-tracking-btn')).toBeFocused();
+
+      // Thank-you note open -> input focused -> save -> Edit note button focused
+      await card.locator('.gift-tracker-add-note-btn').click();
+      const noteInput = card.locator('.gift-tracker-note-input');
+      await expect(noteInput).toBeFocused();
+      await noteInput.fill('Loved the peonies!');
+      await card.locator('.gift-tracker-save-note-btn').click();
+      await expect(card.locator('.gift-tracker-edit-note-btn')).toBeFocused();
+
+      // Edit note cancel returns focus to Edit note button
+      await card.locator('.gift-tracker-edit-note-btn').click();
+      await expect(card.locator('.gift-tracker-note-input')).toBeFocused();
+      await card.locator('.gift-tracker-note-editor .gift-tracker-cancel-btn').click();
+      await expect(card.locator('.gift-tracker-edit-note-btn')).toBeFocused();
+    } finally {
+      await popup
+        .evaluate(async () => {
+          const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+          await new Promise<void>((resolve) =>
+            chromeApi.storage.local.set({ autogifter_gift_history: [] }, () => resolve())
+          );
+        })
+        .catch(() => {});
+      await popup.close();
+    }
+  });
+
+  test('Google Calendar modal exposes facet ARIA controls/groups, preserves focus on facet & edit flows, validates fields, and supports occasion radiogroup keys', async () => {
+    await harness.stubServiceWorkerAuthToken('fake-a11y-token');
+    harness.setCalendarApiMock((url, _headers, method) => {
+      if (url.includes('/users/me/calendarList/')) {
+        return {
+          status: 200,
+          body: {
+            id: 'primary',
+            primary: true,
+            accessRole: 'owner',
+          },
+        };
+      }
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [{ id: 'primary', primary: true, accessRole: 'owner' }],
+          },
+        };
+      }
+      if (url.includes('/events/') && method === 'GET') {
+        return {
+          status: 200,
+          body: {
+            id: 'evt-sarah-bday',
+            summary: "Sarah's Birthday 🎂",
+            start: { date: '2027-06-15' },
+            end: { date: '2027-06-16' },
+            status: 'confirmed',
+          },
+        };
+      }
+      return null;
+    });
+
+    const page = await context.newPage();
+    try {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+
+      const sarahBadge = page.locator(
+        '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+      );
+      await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+      await sarahBadge.click();
+
+      const modalCard = page.locator('.autogifter-modal-card');
+      await expect(modalCard).toBeVisible({ timeout: 5000 });
+
+      // Switch to Flowers tab so floral facets are visible
+      const flowersTab = page.locator('#autogifter-tab-flowers');
+      if (await flowersTab.isVisible()) {
+        await flowersTab.click();
+      }
+
+      // Verify facets toggle aria-controls links to facetsBody id
+      const facetsToggle = page.locator('.autogifter-floral-facets-toggle').first();
+      await expect(facetsToggle).toBeVisible();
+      const controlsId = await facetsToggle.getAttribute('aria-controls');
+      expect(controlsId).toBe('autogifter-modal-facets-body');
+      await facetsToggle.click();
+
+      const facetsBody = page.locator(`#${controlsId}`);
+      await expect(facetsBody).toBeVisible();
+
+      // Verify all 4 facet groups have role="group" and aria-labelledby linked to their label
+      const facetGroupChecks = await page.evaluate((bodyId) => {
+        const host = document.getElementById('autogifter-modal-host');
+        const root = host?.shadowRoot;
+        const body = root?.getElementById(bodyId);
+        if (!body) return [];
+        return Array.from(body.querySelectorAll('.autogifter-facet-group')).map((grp) => {
+          const labelledBy = grp.getAttribute('aria-labelledby') || '';
+          const lbl = labelledBy ? root?.getElementById(labelledBy) : null;
+          return {
+            role: grp.getAttribute('role'),
+            labelledBy,
+            labelText: lbl ? lbl.textContent?.trim() : null,
+          };
+        });
+      }, controlsId!);
+      expect(facetGroupChecks).toHaveLength(4);
+      for (const grp of facetGroupChecks) {
+        expect(grp.role).toBe('group');
+        expect(grp.labelledBy).toBeTruthy();
+        expect(grp.labelText).toBeTruthy();
+      }
+
+      // Toggling a facet pill preserves focus on the rebuilt pill inside ShadowRoot
+      const firstFacetPill = facetsBody.locator('.autogifter-facet-pill').first();
+      const targetKey = await firstFacetPill.getAttribute('data-facet-key');
+      const targetVal = await firstFacetPill.getAttribute('data-facet-value');
+      await firstFacetPill.focus();
+      await firstFacetPill.click();
+
+      const activeAfterFacetToggle = await page.evaluate(() => {
+        const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+        const active = root?.activeElement as HTMLElement | null;
+        return active
+          ? {
+              tag: active.tagName,
+              key: active.getAttribute('data-facet-key'),
+              val: active.getAttribute('data-facet-value'),
+              pressed: active.getAttribute('aria-pressed'),
+            }
+          : null;
+      });
+      expect(activeAfterFacetToggle).not.toBeNull();
+      expect(activeAfterFacetToggle?.key).toBe(targetKey);
+      expect(activeAfterFacetToggle?.val).toBe(targetVal);
+      expect(activeAfterFacetToggle?.pressed).toBe('true');
+
+      // Clicking Clear all filters preserves focus inside ShadowRoot (never drops to null or BODY)
+      const clearFiltersBtn = facetsBody.locator('.autogifter-empty-reset-btn').first();
+      await clearFiltersBtn.focus();
+      await clearFiltersBtn.click();
+      const activeAfterClear = await page.evaluate(() => {
+        const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+        return root?.activeElement?.tagName || null;
+      });
+      expect(activeAfterClear).toBe('BUTTON');
+
+      await expectZeroWcagViolations(page, 'Google Calendar modal expanded floral facets');
+
+      // Open inline edit form -> focuses recipient name input
+      const modalEditBtn = page.locator('.autogifter-btn-modal-edit').first();
+      await modalEditBtn.click();
+      const editForm = page.locator('.autogifter-modal-edit-form').first();
+      await expect(editForm).toBeVisible();
+      const modalNameInput = editForm.locator('#autogifter-modal-edit-name');
+      await expect(modalNameInput).toBeFocused();
+
+      // Occasion radiogroup arrow-key navigation & roving tabindex
+      const modalOccRadios = editForm.locator('.autogifter-modal-occasion-pills [role="radio"]');
+      await expect(modalOccRadios).toHaveCount(3);
+      await modalOccRadios.nth(0).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(modalOccRadios.nth(1)).toBeFocused();
+      await expect(modalOccRadios.nth(1)).toHaveAttribute('aria-checked', 'true');
+      await expect(modalOccRadios.nth(1)).toHaveAttribute('tabindex', '0');
+      await expect(modalOccRadios.nth(0)).toHaveAttribute('tabindex', '-1');
+
+      // Empty recipient name sets aria-invalid, aria-describedby, and focuses name input
+      await modalNameInput.fill('   ');
+      await editForm.locator('.autogifter-btn-modal-save').click();
+      const modalErr = editForm.locator('#autogifter-modal-edit-error');
+      await expect(modalErr).toBeVisible();
+      await expect(modalNameInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(modalNameInput).toHaveAttribute(
+        'aria-describedby',
+        'autogifter-modal-edit-error'
+      );
+      await expect(modalNameInput).toBeFocused();
+
+      // Invalid date (Feb 31) sets aria-invalid, aria-describedby, and focuses day select
+      await modalNameInput.fill('Sarah');
+      await editForm.locator('#autogifter-modal-edit-month').selectOption('2');
+      await editForm.locator('#autogifter-modal-edit-day').selectOption('31');
+      await editForm.locator('.autogifter-btn-modal-save').click();
+      await expect(modalErr).toBeVisible();
+      const modalDaySel = editForm.locator('#autogifter-modal-edit-day');
+      await expect(modalDaySel).toHaveAttribute('aria-invalid', 'true');
+      await expect(modalDaySel).toHaveAttribute('aria-describedby', 'autogifter-modal-edit-error');
+      await expect(modalDaySel).toBeFocused();
+
+      // Two-step delete confirmation moves focus to Confirm Delete and Keep Event restores focus to Delete Event
+      const modalDelBtn = editForm.locator('.autogifter-btn-modal-delete');
+      await modalDelBtn.click();
+      await expect(editForm.locator('.autogifter-btn-modal-confirm-delete')).toBeFocused();
+      await editForm.locator('[data-action="modal-cancel-delete"]').click();
+      await expect(modalDelBtn).toBeFocused();
+
+      // Cancel inline edit restores focus to Edit Event button
+      await editForm.locator('[data-action="modal-cancel-edit"]').click();
+      await expect(editForm).toHaveCount(0);
+      await expect(modalEditBtn).toBeFocused();
+    } finally {
+      harness.clearCalendarApiMock();
+      await harness.stubServiceWorkerAuthToken('');
+      await page.close();
+    }
+  });
+
   test('Popup light and dark interactive borders and rose rest/hover states meet WCAG 2.2 AA contrast', async () => {
     test.setTimeout(60000);
     for (const theme of ['light', 'dark'] as const) {
