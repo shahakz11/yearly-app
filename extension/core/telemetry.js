@@ -821,7 +821,6 @@
     setStorageWriter: setStorageWriter,
     exportDiagnosticsJson: exportDiagnosticsJson,
     buildAuthenticatedTelemetryPayload: buildAuthenticatedTelemetryPayload,
-    sanitizePageUrl: sanitizePageUrl,
     LOGS_STORAGE_KEY: LOGS_STORAGE_KEY,
   };
 
