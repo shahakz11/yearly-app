@@ -881,6 +881,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
         'core/telemetry.js',
         'core/CoreEngine.js',
         'core/partnerConfig.js',
+        'shared/chromeStorage.js',
         'storage.js'
       );
     } finally {
