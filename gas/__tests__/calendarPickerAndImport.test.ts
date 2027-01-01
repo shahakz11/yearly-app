@@ -745,7 +745,7 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       });
       const confirmCard = confirmExpiredResp.navigation.updateCard;
       expect(confirmCard).toBeDefined();
-      expect(confirmCard.header.title).toBe('Bulk Import (CSV / ICS)');
+      expect(confirmCard.header.title).toBe('Bulk Import (CSV / ICS / vCard)');
       const confirmNotice = confirmCard.sections[0].widgets.find(
         (w: any) => w.type === 'DecoratedText' && w.topLabel === 'Preview Expired'
       );
@@ -765,7 +765,7 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       });
       const editCard = editExpiredResp.navigation.updateCard;
       expect(editCard).toBeDefined();
-      expect(editCard.header.title).toBe('Bulk Import (CSV / ICS)');
+      expect(editCard.header.title).toBe('Bulk Import (CSV / ICS / vCard)');
       const editNotice = editCard.sections[0].widgets.find(
         (w: any) => w.type === 'DecoratedText' && w.topLabel === 'Preview Expired'
       );
@@ -776,6 +776,114 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       );
       const editSelected = editCalSelect.items.find((it: any) => it.selected);
       expect(editSelected.value).toBe('family-shared@group.calendar.google.com');
+    });
+
+    it('parses Google Contacts CSV with split names, Event 1 columns, and skipped no-birthday contacts in GAS Bulk Import', () => {
+      seedMixedCalendars();
+
+      const googleCsv = [
+        'First Name,Middle Name,Last Name,Phonetic First Name,Phonetic Middle Name,Phonetic Last Name,Name Prefix,Name Suffix,Nickname,File As,Organization Name,Organization Title,Organization Department,Birthday,Notes,Photo,Labels,E-mail 1 - Label,E-mail 1 - Value,Event 1 - Label,Event 1 - Value',
+        'Alice,,Smith,,,,,,,,,,,1990-07-22,,,,,,alice@example.com,,',
+        'Bob,,Jones,,,,,,,,,,,--04-15,,,,,,bob@example.com,,',
+        'Clara,,Wu,,,,,,,,,,,,,,,,clara@example.com,Anniversary,--09-22',
+        'David,,NoBday,,,,,,,,,,,,,,,,david@example.com,,',
+      ].join('\n');
+
+      const parsed = AddOn.parseGasBulkImportText(googleCsv, []);
+      expect(parsed.ok).toBe(true);
+      expect(parsed.format).toBe('csv');
+      expect(parsed.readyCount).toBe(3);
+      expect(parsed.invalidCount).toBe(0);
+      expect(parsed.skippedNoDateCount).toBe(1);
+      expect(parsed.rows[0]).toMatchObject({
+        recipientName: 'Alice Smith',
+        occasion: 'birthday',
+        month: 7,
+        day: 22,
+      });
+      expect(parsed.rows[1]).toMatchObject({
+        recipientName: 'Bob Jones',
+        occasion: 'birthday',
+        month: 4,
+        day: 15,
+      });
+      expect(parsed.rows[2]).toMatchObject({
+        recipientName: 'Clara Wu',
+        occasion: 'anniversary',
+        month: 9,
+        day: 22,
+      });
+
+      const previewResp = AddOn.onPreviewBulkImport({
+        formInputs: {
+          bulkImportCalendarId: ['primary'],
+          bulkImportText: [googleCsv],
+        },
+      });
+      const previewCard = previewResp.navigation.updateCard;
+      const summaryWidget = previewCard.sections[0].widgets[0];
+      expect(summaryWidget.text).toContain('3 ready to import');
+      expect(summaryWidget.text).toContain('1 skipped (no birthday)');
+    });
+
+    it('parses vCard 3.0 and 4.0 payloads with folded lines, FN/N, BDAY, yearless --MMDD, ANNIVERSARY, and skipped contacts', () => {
+      seedMixedCalendars();
+
+      const vcfText = [
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'FN:Alice',
+        '  Smith',
+        'BDAY:1990-07-22',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'N:Jones;Bob;;;',
+        'BDAY:--0415',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:Clara Wu',
+        'ANNIVERSARY;VALUE=DATE:2018-09-22',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:No Birthday',
+        'EMAIL:nobday@example.com',
+        'END:VCARD',
+      ].join('\r\n');
+
+      const parsed = AddOn.parseGasBulkImportText(vcfText, []);
+      expect(parsed.ok).toBe(true);
+      expect(parsed.format).toBe('vcard');
+      expect(parsed.readyCount).toBe(3);
+      expect(parsed.invalidCount).toBe(0);
+      expect(parsed.skippedNoDateCount).toBe(1);
+      expect(parsed.rows[0]).toMatchObject({
+        recipientName: 'Alice Smith',
+        occasion: 'birthday',
+        month: 7,
+        day: 22,
+        repeatYearly: true,
+      });
+      expect(parsed.rows[1]).toMatchObject({
+        recipientName: 'Bob Jones',
+        occasion: 'birthday',
+        month: 4,
+        day: 15,
+      });
+      expect(parsed.rows[2]).toMatchObject({
+        recipientName: 'Clara Wu',
+        occasion: 'anniversary',
+        month: 9,
+        day: 22,
+      });
+
+      const openResp = AddOn.onOpenBulkImport({});
+      const importCard = openResp.navigation.pushCard;
+      const cardJson = JSON.stringify(importCard);
+      expect(cardJson).toContain('Google Contacts CSV');
+      expect(cardJson).toContain('vCard (.vcf)');
     });
   });
 });
