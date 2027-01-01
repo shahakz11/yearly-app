@@ -6409,81 +6409,18 @@ function onSaveAddonSettings(e) {
     typeof responseBuilder.setNavigation === 'function'
   ) {
     try {
-      var sourceCard = params.sourceCard ? String(params.sourceCard) : '';
-      var calendarId =
-        (params.calendarId ? String(params.calendarId) : '') ||
-        (e && e.calendar && e.calendar.calendarId ? String(e.calendar.calendarId) : '');
-      var eventId =
-        (params.eventId ? String(params.eventId) : '') ||
-        (e && e.calendar && (e.calendar.id || e.calendar.eventId)
-          ? String(e.calendar.id || e.calendar.eventId)
-          : '');
       var reminderSaveState = {
         wasCappedForBoth: wasCappedForBoth,
         remindersMuted: remindersMuted,
         reminders: finalReminders,
         reminderChannel: reminderChannel,
       };
-      var refreshedCard = null;
-
-      if (sourceCard === 'celebration' && eventId) {
-        var targetCalId = calendarId || 'primary';
-        var celebrationEvent = findCalendarEvent(targetCalId, eventId);
-        var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-        if (celebrationEvent && core) {
-          var freshScriptProps = readScriptPropertiesBulk();
-          hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
-          var freshUserProps = readUserPropertiesBulk();
-          var classification = core.classifyEvent(
-            celebrationEvent.summary || '',
-            celebrationEvent.description || '',
-            getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
-          );
-          if (classification && classification.isCelebration) {
-            var resolvedCalId = celebrationEvent._calendarId || targetCalId;
-            var resolvedEvtId = celebrationEvent.id || eventId;
-            var userLocale =
-              (e && e.commonEventObject && e.commonEventObject.userLocale) ||
-              params.userLocale ||
-              params.locale ||
-              '';
-            var hydratedProfile = classification.recipientName
-              ? getGasRecipientProfile(classification.recipientName, freshUserProps)
-              : null;
-            var initialGreetingOptions = hydratedProfile
-              ? {
-                  tone: hydratedProfile.tone,
-                  relationship: hydratedProfile.relationship,
-                  notes: hydratedProfile.notes,
-                }
-              : null;
-            refreshedCard = buildCelebrationCard(
-              celebrationEvent,
-              classification,
-              core,
-              resolvedCalId,
-              resolvedEvtId,
-              userLocale,
-              initialGreetingOptions,
-              isAlreadyEnriched(celebrationEvent.description || ''),
-              finalReminders,
-              {
-                userProps: freshUserProps,
-                scriptProps: freshScriptProps,
-                expandReminderSettings: true,
-                reminderSaveState: reminderSaveState,
-              }
-            );
-          }
-        }
-      }
-
-      if (!refreshedCard) {
-        refreshedCard = onCalendarHomepage(e, {
-          expandReminderSettings: true,
-          reminderSaveState: reminderSaveState,
-        });
-      }
+      var refreshedCard = rebuildActiveCardAfterSettingsAction(e, params, {
+        hydrateProfile: true,
+        reminders: finalReminders,
+        reminderSaveState: reminderSaveState,
+        includeLocaleFallback: true,
+      });
 
       if (refreshedCard) {
         var nav = CardService.newNavigation();
@@ -6506,6 +6443,101 @@ function onSaveAddonSettings(e) {
 }
 
 /**
+ * Rebuilds the active celebration or homepage card after a settings or calendar-refresh action.
+ *
+ * @param {Object} e
+ * @param {Object} params
+ * @param {Object} [options]
+ * @return {CardService.Card|null}
+ */
+function rebuildActiveCardAfterSettingsAction(e, params, options) {
+  var safeParams = params || {};
+  var opts = options || {};
+  var sourceCard = safeParams.sourceCard ? String(safeParams.sourceCard) : '';
+  var calendarId =
+    (safeParams.calendarId ? String(safeParams.calendarId) : '') ||
+    (e && e.calendar && e.calendar.calendarId ? String(e.calendar.calendarId) : '');
+  var eventId =
+    (safeParams.eventId ? String(safeParams.eventId) : '') ||
+    (e && e.calendar && (e.calendar.id || e.calendar.eventId)
+      ? String(e.calendar.id || e.calendar.eventId)
+      : '');
+
+  var refreshedCard = null;
+  if (sourceCard === 'celebration' && eventId) {
+    var targetCalId = calendarId || 'primary';
+    var celebrationEvent = findCalendarEvent(targetCalId, eventId);
+    var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+    if (celebrationEvent && core) {
+      var freshScriptProps = readScriptPropertiesBulk();
+      hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
+      var freshUserProps = readUserPropertiesBulk();
+      var classification = core.classifyEvent(
+        celebrationEvent.summary || '',
+        celebrationEvent.description || '',
+        getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
+      );
+      if (classification && classification.isCelebration) {
+        var resolvedCalId = celebrationEvent._calendarId || targetCalId;
+        var resolvedEvtId = celebrationEvent.id || eventId;
+        var userLocale =
+          (e && e.commonEventObject && e.commonEventObject.userLocale) ||
+          safeParams.userLocale ||
+          (opts.includeLocaleFallback ? safeParams.locale : '') ||
+          '';
+        var initialGreetingOptions = null;
+        if (opts.hydrateProfile) {
+          var hydratedProfile = classification.recipientName
+            ? getGasRecipientProfile(classification.recipientName, freshUserProps)
+            : null;
+          initialGreetingOptions = hydratedProfile
+            ? {
+                tone: hydratedProfile.tone,
+                relationship: hydratedProfile.relationship,
+                notes: hydratedProfile.notes,
+              }
+            : null;
+        }
+        var cardReminders =
+          opts.reminders !== undefined
+            ? opts.reminders
+            : parseUserReminderPreferencesFromMap(freshUserProps).reminders;
+        var cardOptions = {
+          userProps: freshUserProps,
+          scriptProps: freshScriptProps,
+          expandReminderSettings: true,
+        };
+        if (opts.reminderSaveState !== undefined) {
+          cardOptions.reminderSaveState = opts.reminderSaveState;
+        }
+        refreshedCard = buildCelebrationCard(
+          celebrationEvent,
+          classification,
+          core,
+          resolvedCalId,
+          resolvedEvtId,
+          userLocale,
+          initialGreetingOptions,
+          isAlreadyEnriched(celebrationEvent.description || ''),
+          cardReminders,
+          cardOptions
+        );
+      }
+    }
+  }
+
+  if (!refreshedCard) {
+    var homepageOptions = { expandReminderSettings: true };
+    if (opts.reminderSaveState !== undefined) {
+      homepageOptions.reminderSaveState = opts.reminderSaveState;
+    }
+    refreshedCard = onCalendarHomepage(e, homepageOptions);
+  }
+
+  return refreshedCard;
+}
+
+/**
  * Refreshes the accessible calendar list from Google Calendar API, caches it in
  * UserCache and UserProperties, and re-renders the active card with settings expanded.
  *
@@ -6521,56 +6553,10 @@ function onRefreshCalendarList(e) {
     }
 
     var params = (e && e.parameters) || {};
-    var sourceCard = params.sourceCard ? String(params.sourceCard) : '';
-    var calendarId =
-      (params.calendarId ? String(params.calendarId) : '') ||
-      (e && e.calendar && e.calendar.calendarId ? String(e.calendar.calendarId) : '');
-    var eventId =
-      (params.eventId ? String(params.eventId) : '') ||
-      (e && e.calendar && (e.calendar.id || e.calendar.eventId)
-        ? String(e.calendar.id || e.calendar.eventId)
-        : '');
-
-    var refreshedCard = null;
-    if (sourceCard === 'celebration' && eventId) {
-      var targetCalId = calendarId || 'primary';
-      var celebrationEvent = findCalendarEvent(targetCalId, eventId);
-      var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-      if (celebrationEvent && core) {
-        var freshScriptProps = readScriptPropertiesBulk();
-        hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
-        var freshUserProps = readUserPropertiesBulk();
-        var classification = core.classifyEvent(
-          celebrationEvent.summary || '',
-          celebrationEvent.description || '',
-          getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
-        );
-        if (classification && classification.isCelebration) {
-          var userLocale =
-            (e && e.commonEventObject && e.commonEventObject.userLocale) || params.userLocale || '';
-          refreshedCard = buildCelebrationCard(
-            celebrationEvent,
-            classification,
-            core,
-            celebrationEvent._calendarId || targetCalId,
-            celebrationEvent.id || eventId,
-            userLocale,
-            null,
-            isAlreadyEnriched(celebrationEvent.description || ''),
-            parseUserReminderPreferencesFromMap(freshUserProps).reminders,
-            {
-              userProps: freshUserProps,
-              scriptProps: freshScriptProps,
-              expandReminderSettings: true,
-            }
-          );
-        }
-      }
-    }
-
-    if (!refreshedCard) {
-      refreshedCard = onCalendarHomepage(e, { expandReminderSettings: true });
-    }
+    var refreshedCard = rebuildActiveCardAfterSettingsAction(e, params, {
+      hydrateProfile: false,
+      includeLocaleFallback: false,
+    });
 
     var count = normalized.length;
     var msg =
@@ -12483,9 +12469,14 @@ function buildUpdatedGreetingResponse(
 }
 
 /**
- * CardService action callback when the user selects a specific greeting tone from the dropdown.
+ * Persists the active recipient greeting profile selection, regenerates the greeting,
+ * and returns the updated CardService action response.
+ *
+ * @param {Object} e
+ * @param {Function} buildToastText
+ * @return {CardService.ActionResponse}
  */
-function onSelectGreetingTone(e) {
+function applyGreetingProfileSelection(e, buildToastText) {
   var params = (e && e.parameters) || {};
   var recipientName = params.recipientName || 'Friend';
   var celebrationType = params.celebrationType || 'birthday';
@@ -12524,7 +12515,7 @@ function onSelectGreetingTone(e) {
     selectedTone,
     relationship,
     greeting,
-    'Updated greeting tone to ' + selectedTone + '!',
+    buildToastText(selectedTone, relationship),
     0,
     undefined,
     giftNotes,
@@ -12533,53 +12524,21 @@ function onSelectGreetingTone(e) {
 }
 
 /**
+ * CardService action callback when the user selects a specific greeting tone from the dropdown.
+ */
+function onSelectGreetingTone(e) {
+  return applyGreetingProfileSelection(e, function (selectedTone) {
+    return 'Updated greeting tone to ' + selectedTone + '!';
+  });
+}
+
+/**
  * CardService action callback when the user selects a recipient relationship from the dropdown.
  */
 function onSelectRelationship(e) {
-  var params = (e && e.parameters) || {};
-  var recipientName = params.recipientName || 'Friend';
-  var celebrationType = params.celebrationType || 'birthday';
-  var userProps = readUserPropertiesBulk();
-  var selectedRelationship = resolveActiveRelationship(e, params);
-  var selectedTone = resolveActiveGreetingTone(e, params);
-  var giftNotes = resolveLiveGiftNotes(e, recipientName, userProps);
-
-  saveGasRecipientProfile(
-    recipientName,
-    {
-      tone: selectedTone,
-      relationship: selectedRelationship,
-      notes: giftNotes,
-    },
-    userProps
-  );
-
-  var parsedMilestone = params.milestoneNumber ? parseInt(params.milestoneNumber, 10) : NaN;
-  var milestoneNumber = !isNaN(parsedMilestone) ? parsedMilestone : undefined;
-
-  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  var greeting = core
-    ? core.generateGreeting({
-        recipientName: recipientName,
-        celebrationType: celebrationType,
-        tone: selectedTone,
-        relationship: selectedRelationship,
-        variantIndex: 0,
-        milestoneNumber: milestoneNumber,
-      })
-    : 'Happy Celebration!';
-
-  return buildUpdatedGreetingResponse(
-    params,
-    selectedTone,
-    selectedRelationship,
-    greeting,
-    'Saved relationship (' + selectedRelationship + ')!',
-    0,
-    undefined,
-    giftNotes,
-    { userProps: userProps }
-  );
+  return applyGreetingProfileSelection(e, function (_selectedTone, selectedRelationship) {
+    return 'Saved relationship (' + selectedRelationship + ')!';
+  });
 }
 
 function extractCardFormStringList(e, fieldName) {
@@ -12804,12 +12763,17 @@ function resolveLiveGreetingForShare(e, params, core) {
 }
 
 /**
- * CardService action callback to open WhatsApp with the live edited greeting text.
+ * Shared builder for greeting share actions (WhatsApp and Gmail compose).
+ *
+ * @param {Object} e
+ * @param {string} coreMethodName
+ * @param {Function} [buildExtraPayload]
+ * @return {CardService.ActionResponse}
  */
-function onShareGreetingWhatsApp(e) {
+function buildGreetingShareActionResponse(e, coreMethodName, buildExtraPayload) {
   var params = (e && e.parameters) || {};
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (!core || typeof core.buildWhatsAppShareUrl !== 'function') {
+  if (!core || typeof core[coreMethodName] !== 'function') {
     return CardService.newActionResponseBuilder()
       .setNotification(CardService.newNotification().setText('Core Engine not available.'))
       .build();
@@ -12828,13 +12792,24 @@ function onShareGreetingWhatsApp(e) {
       )
       .build();
   }
+
   var giftLink = validClaimLink || params.giftLink || '';
-  var shareUrl = core.buildWhatsAppShareUrl({
+  var payload = {
     greeting: greeting,
     giftLink: giftLink,
     brandName: validClaimLink ? undefined : params.giftBrandName || undefined,
     amount: validClaimLink ? undefined : params.giftAmount ? Number(params.giftAmount) : undefined,
-  });
+  };
+  if (typeof buildExtraPayload === 'function') {
+    var extra = buildExtraPayload(params);
+    if (extra) {
+      var extraKeys = Object.keys(extra);
+      for (var i = 0; i < extraKeys.length; i++) {
+        payload[extraKeys[i]] = extra[extraKeys[i]];
+      }
+    }
+  }
+  var shareUrl = core[coreMethodName](payload);
 
   return CardService.newActionResponseBuilder()
     .setOpenLink(CardService.newOpenLink().setUrl(shareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE))
@@ -12842,46 +12817,23 @@ function onShareGreetingWhatsApp(e) {
 }
 
 /**
+ * CardService action callback to open WhatsApp with the live edited greeting text.
+ */
+function onShareGreetingWhatsApp(e) {
+  return buildGreetingShareActionResponse(e, 'buildWhatsAppShareUrl');
+}
+
+/**
  * CardService action callback to open HTTPS Gmail compose with the live edited greeting text.
  */
 function onShareGreetingEmail(e) {
-  var params = (e && e.parameters) || {};
-  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  if (!core || typeof core.buildGmailComposeUrl !== 'function') {
-    return CardService.newActionResponseBuilder()
-      .setNotification(CardService.newNotification().setText('Core Engine not available.'))
-      .build();
-  }
-
-  var recipientName = params.recipientName || 'Friend';
-  var celebrationType = params.celebrationType || 'birthday';
-  var greeting = resolveLiveGreetingForShare(e, params, core);
-  var rawClaimLink = extractCardFormStringInput(e, 'claimLink').trim();
-  if (!rawClaimLink && params.claimLink) {
-    rawClaimLink = String(params.claimLink).trim();
-  }
-  var validClaimLink = sanitizeGasClaimLink(rawClaimLink, core);
-  if (rawClaimLink && !validClaimLink) {
-    return CardService.newActionResponseBuilder()
-      .setNotification(
-        CardService.newNotification().setText('Claim link must be a valid https:// URL.')
-      )
-      .build();
-  }
-  var giftLink = validClaimLink || params.giftLink || '';
-  var emailSubject =
-    params.emailSubject || buildGreetingEmailSubject(celebrationType, recipientName);
-  var shareUrl = core.buildGmailComposeUrl({
-    greeting: greeting,
-    giftLink: giftLink,
-    brandName: validClaimLink ? undefined : params.giftBrandName || undefined,
-    amount: validClaimLink ? undefined : params.giftAmount ? Number(params.giftAmount) : undefined,
-    subject: emailSubject,
+  return buildGreetingShareActionResponse(e, 'buildGmailComposeUrl', function (params) {
+    var recipientName = params.recipientName || 'Friend';
+    var celebrationType = params.celebrationType || 'birthday';
+    return {
+      subject: params.emailSubject || buildGreetingEmailSubject(celebrationType, recipientName),
+    };
   });
-
-  return CardService.newActionResponseBuilder()
-    .setOpenLink(CardService.newOpenLink().setUrl(shareUrl).setOpenAs(CardService.OpenAs.FULL_SIZE))
-    .build();
 }
 
 /**
@@ -13651,6 +13603,48 @@ function onSaveGiftTrackerDetails(e) {
     .build();
 }
 
+var ALLOWED_BUDGET_FILTERS = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
+
+/**
+ * Normalizes a raw budget filter string against ALLOWED_BUDGET_FILTERS.
+ *
+ * @param {string} rawBudget
+ * @return {string}
+ */
+function normalizeAllowedBudgetFilter(rawBudget) {
+  return ALLOWED_BUDGET_FILTERS.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
+}
+
+/**
+ * Builds the shared base parameters map for celebration filter callbacks with optional overrides.
+ *
+ * @param {Object} params
+ * @param {Object} [overrides]
+ * @return {Object}
+ */
+function buildCelebrationFilterBaseParams(params, overrides) {
+  var safeParams = params || {};
+  var nextParams = {
+    calendarId: safeParams.calendarId || 'primary',
+    eventId: safeParams.eventId || '',
+    recipientName: safeParams.recipientName || 'Friend',
+    celebrationType: safeParams.celebrationType || 'birthday',
+    occasionCategory: safeParams.occasionCategory || safeParams.celebrationType || 'birthday',
+    milestoneNumber: safeParams.milestoneNumber || '',
+    milestoneLabel: safeParams.milestoneLabel || '',
+    isMilestone: safeParams.isMilestone || 'false',
+    userLocale: safeParams.userLocale || '',
+    includeGiftLink: safeParams.includeGiftLink !== 'false' ? 'true' : 'false',
+  };
+  if (overrides) {
+    var keys = Object.keys(overrides);
+    for (var i = 0; i < keys.length; i++) {
+      nextParams[keys[i]] = overrides[keys[i]];
+    }
+  }
+  return nextParams;
+}
+
 /**
  * CardService action callback when the user selects a budget filter tier from the dropdown,
  * re-rendering the celebration card with matching gift cards and/or FloristOne bouquets.
@@ -13658,8 +13652,7 @@ function onSaveGiftTrackerDetails(e) {
 function onSelectBudgetFilter(e) {
   var params = (e && e.parameters) || {};
   var rawBudget = params.budgetFilter || extractCardFormStringInput(e, 'budgetFilter') || 'all';
-  var allowedBudgets = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
-  var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
+  var selectedBudget = normalizeAllowedBudgetFilter(rawBudget);
   var budgetLabels = {
     all: 'All Budgets',
     under_30: 'Under $30',
@@ -13668,16 +13661,7 @@ function onSelectBudgetFilter(e) {
     '80_plus': '$80+',
   };
 
-  var nextParams = {
-    calendarId: params.calendarId || 'primary',
-    eventId: params.eventId || '',
-    recipientName: params.recipientName || 'Friend',
-    celebrationType: params.celebrationType || 'birthday',
-    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
-    milestoneNumber: params.milestoneNumber || '',
-    milestoneLabel: params.milestoneLabel || '',
-    isMilestone: params.isMilestone || 'false',
-    userLocale: params.userLocale || '',
+  var nextParams = buildCelebrationFilterBaseParams(params, {
     budgetFilter: selectedBudget,
     deliveryZip: params.deliveryZip !== undefined ? params.deliveryZip : undefined,
     floralCategory: params.floralCategory !== undefined ? params.floralCategory : undefined,
@@ -13685,8 +13669,7 @@ function onSelectBudgetFilter(e) {
     floralStemTypes: params.floralStemTypes !== undefined ? params.floralStemTypes : undefined,
     vaseIncluded: params.vaseIncluded !== undefined ? params.vaseIncluded : undefined,
     petSafe: params.petSafe !== undefined ? params.petSafe : undefined,
-    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
-  };
+  });
 
   return buildUpdatedGreetingResponse(
     nextParams,
@@ -13703,22 +13686,12 @@ function onSelectBudgetFilter(e) {
 function onApplyFloralFilters(e) {
   var params = (e && e.parameters) || {};
   var rawBudget = extractCardFormStringInput(e, 'budgetFilter') || params.budgetFilter || 'all';
-  var allowedBudgets = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
-  var selectedBudget = allowedBudgets.indexOf(rawBudget) !== -1 ? rawBudget : 'all';
+  var selectedBudget = normalizeAllowedBudgetFilter(rawBudget);
   var floralPrefs = extractFloralPrefsFromCardEvent(e, params);
   var rawZip = extractCardFormStringInput(e, 'deliveryZip');
   var deliveryZip = rawZip ? sanitizeGasDeliveryZip(rawZip) : params.deliveryZip || '';
 
-  var nextParams = {
-    calendarId: params.calendarId || 'primary',
-    eventId: params.eventId || '',
-    recipientName: params.recipientName || 'Friend',
-    celebrationType: params.celebrationType || 'birthday',
-    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
-    milestoneNumber: params.milestoneNumber || '',
-    milestoneLabel: params.milestoneLabel || '',
-    isMilestone: params.isMilestone || 'false',
-    userLocale: params.userLocale || '',
+  var nextParams = buildCelebrationFilterBaseParams(params, {
     budgetFilter: selectedBudget,
     deliveryZip: deliveryZip,
     floralCategory: floralPrefs.floralCategory,
@@ -13726,8 +13699,7 @@ function onApplyFloralFilters(e) {
     floralStemTypes: floralPrefs.stemTypes.join(','),
     vaseIncluded: floralPrefs.vaseIncluded ? 'true' : 'false',
     petSafe: floralPrefs.petSafe ? 'true' : 'false',
-    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
-  };
+  });
 
   return buildUpdatedGreetingResponse(
     nextParams,
@@ -13743,16 +13715,7 @@ function onApplyFloralFilters(e) {
  */
 function onClearFloralFilters(e) {
   var params = (e && e.parameters) || {};
-  var nextParams = {
-    calendarId: params.calendarId || 'primary',
-    eventId: params.eventId || '',
-    recipientName: params.recipientName || 'Friend',
-    celebrationType: params.celebrationType || 'birthday',
-    occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
-    milestoneNumber: params.milestoneNumber || '',
-    milestoneLabel: params.milestoneLabel || '',
-    isMilestone: params.isMilestone || 'false',
-    userLocale: params.userLocale || '',
+  var nextParams = buildCelebrationFilterBaseParams(params, {
     budgetFilter: 'all',
     deliveryZip: params.deliveryZip || '',
     floralCategory: '',
@@ -13760,8 +13723,7 @@ function onClearFloralFilters(e) {
     floralStemTypes: '',
     vaseIncluded: 'false',
     petSafe: 'false',
-    includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
-  };
+  });
 
   return buildUpdatedGreetingResponse(
     nextParams,
@@ -13784,19 +13746,9 @@ function onSelectRecipientRegion(e) {
   var regionLabel = selectedRegion === 'GLOBAL' ? 'International' : 'US & Canada';
 
   if (params.eventId) {
-    var nextParams = {
-      calendarId: params.calendarId || 'primary',
-      eventId: params.eventId || '',
-      recipientName: params.recipientName || 'Friend',
-      celebrationType: params.celebrationType || 'birthday',
-      occasionCategory: params.occasionCategory || params.celebrationType || 'birthday',
-      milestoneNumber: params.milestoneNumber || '',
-      milestoneLabel: params.milestoneLabel || '',
-      isMilestone: params.isMilestone || 'false',
-      userLocale: params.userLocale || '',
+    var nextParams = buildCelebrationFilterBaseParams(params, {
       recipientRegion: selectedRegion,
-      includeGiftLink: params.includeGiftLink !== 'false' ? 'true' : 'false',
-    };
+    });
     return buildUpdatedGreetingResponse(
       nextParams,
       params.currentTone || 'warm',
