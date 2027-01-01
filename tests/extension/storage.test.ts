@@ -7896,4 +7896,100 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(patchBodies[0].description).toContain('zip=90210');
     });
   });
+
+  describe('UTF-8 byte length sync compaction without deprecated unescape', () => {
+    it('compacts gift history and recipient profile sync payloads for ASCII, multi-byte Unicode, and empty strings without calling unescape', async () => {
+      const origUnescape = (globalThis as any).unescape;
+      const unescapeSpy = jest.fn(() => {
+        throw new Error('deprecated unescape must not be called');
+      });
+      (globalThis as any).unescape = unescapeSpy;
+
+      try {
+        // 1. Empty / minimal strings in gift history sync compaction
+        await storage.logGiftSent({
+          eventId: '',
+          recipientName: '',
+          eventDate: '',
+          giftName: '',
+          brand: '',
+          status: 'sent',
+          thankYouNote: '',
+        });
+        expect(Array.isArray(syncStore[storage.GIFT_HISTORY_KEY])).toBe(true);
+        expect(syncStore[storage.GIFT_HISTORY_KEY].length).toBeGreaterThanOrEqual(1);
+
+        // 2. ASCII-only gift history entries compact under the 8192-byte chrome.storage.sync quota
+        for (let i = 0; i < 25; i++) {
+          await storage.logGiftSent({
+            eventId: `evt-ascii-${i}`,
+            recipientName: `Alice Friend ${i}`,
+            eventDate: `2026-06-${String((i % 28) + 1).padStart(2, '0')}`,
+            giftName: `Sunny Bouquet ${i}`,
+            brand: 'FloristOne',
+            status: 'shipped',
+            thankYouNote: 'Thank you so much! ' + 'a'.repeat(110),
+          });
+        }
+        const asciiSynced = syncStore[storage.GIFT_HISTORY_KEY];
+        expect(Array.isArray(asciiSynced)).toBe(true);
+        expect(asciiSynced.length).toBeLessThanOrEqual(25);
+        expect(Buffer.byteLength(JSON.stringify(asciiSynced), 'utf8')).toBeLessThan(8192);
+
+        // 3. Multi-byte Unicode (2-byte Latin, 3-byte CJK, 4-byte emoji) compacts by true UTF-8 bytes
+        for (let i = 0; i < 25; i++) {
+          await storage.logGiftSent({
+            eventId: `evt-unicode-${i}`,
+            recipientName: `Zoë 太郎 🎂 ${i}`,
+            eventDate: `2026-07-${String((i % 28) + 1).padStart(2, '0')}`,
+            giftName: `💐 お祝いブーケ café ${i}`,
+            brand: 'FloristOne',
+            status: 'delivered',
+            thankYouNote: '🎉💐🎂 ありがとう café naïve '.repeat(5),
+          });
+        }
+        const unicodeSynced = syncStore[storage.GIFT_HISTORY_KEY];
+        const unicodeJson = JSON.stringify(unicodeSynced);
+        const unicodeUtf8Bytes = Buffer.byteLength(unicodeJson, 'utf8');
+        expect(Array.isArray(unicodeSynced)).toBe(true);
+        expect(unicodeUtf8Bytes).toBeGreaterThan(unicodeJson.length);
+        expect(unicodeUtf8Bytes).toBeLessThan(8192);
+
+        // 4. Recipient profile sync bucketing handles empty, ASCII, and multi-byte Unicode profiles
+        const profilesMap: Record<string, any> = {
+          '': {
+            tone: 'warm',
+            relationship: 'friend',
+            notes: '',
+            tags: [],
+            updatedAt: Date.now(),
+          },
+        };
+        for (let i = 0; i < 40; i++) {
+          profilesMap[`recipient_${i}`] = {
+            tone: 'warm',
+            relationship: 'friend',
+            notes:
+              i % 2 === 0
+                ? 'ASCII notes ' + 'x'.repeat(160)
+                : '🌸💐 日本語メモ café naïve 🎉 '.repeat(8),
+            tags: i % 2 === 0 ? ['flowers', 'birthday'] : ['🎂', '花束'],
+            updatedAt: Date.now() - i * 1000,
+          };
+        }
+        const plan = storage.buildSyncRecipientProfileBuckets(profilesMap);
+        expect(plan.buckets.length).toBeGreaterThan(0);
+        expect(plan.buckets.length).toBeLessThanOrEqual(storage.MAX_SYNC_RECIPIENT_PROFILE_BUCKETS);
+        plan.buckets.forEach((bucket: any, idx: number) => {
+          const key = storage.RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + idx;
+          const bytes = Buffer.byteLength(key + JSON.stringify(bucket), 'utf8');
+          expect(bytes).toBeLessThanOrEqual(storage.MAX_SYNC_RECIPIENT_PROFILE_BUCKET_BYTES);
+        });
+
+        expect(unescapeSpy).not.toHaveBeenCalled();
+      } finally {
+        (globalThis as any).unescape = origUnescape;
+      }
+    });
+  });
 });
