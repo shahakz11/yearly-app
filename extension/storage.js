@@ -196,7 +196,72 @@
     var ENRICHMENT_SNAPSHOTS_KEY = 'autogifter_enrichment_snapshots';
     var MAX_ENRICHMENT_SNAPSHOTS = 50;
     var enrichmentSnapshotsMemory = null;
-    var enrichmentSnapshotsWriteQueue = Promise.resolve();
+    var STORAGE_LOCK_DOMAINS = {
+      RECIPIENT_PROFILES: 'recipient-profiles',
+      SNOOZED_EVENTS: 'snoozed-events',
+      GIFT_HISTORY: 'gift-history',
+      ENRICHMENT_SNAPSHOTS: 'enrichment-snapshots',
+    };
+    var STORAGE_LOCK_NAME_PREFIX = 'yearly_storage_lock:';
+    var storageDomainWriteQueues = Object.create(null);
+
+    function getWebLocksApi() {
+      var nav =
+        typeof navigator !== 'undefined'
+          ? navigator
+          : typeof globalThis !== 'undefined' && globalThis.navigator
+            ? globalThis.navigator
+            : root && root.navigator
+              ? root.navigator
+              : null;
+      if (nav && nav.locks && typeof nav.locks.request === 'function') {
+        return nav.locks;
+      }
+      return null;
+    }
+
+    function enqueueStorageDomainFallback(domainKey, taskFn) {
+      var prev = storageDomainWriteQueues[domainKey];
+      var runTask = function () {
+        return taskFn();
+      };
+      var next;
+      if (prev) {
+        next = prev.then(runTask, runTask);
+      } else {
+        try {
+          next = Promise.resolve(taskFn());
+        } catch (err) {
+          next = Promise.reject(err);
+        }
+      }
+      var tail = next.then(
+        function () {},
+        function () {}
+      );
+      storageDomainWriteQueues[domainKey] = tail;
+      tail.then(function () {
+        if (storageDomainWriteQueues[domainKey] === tail) {
+          delete storageDomainWriteQueues[domainKey];
+        }
+      });
+      return next;
+    }
+
+    function withStorageDomainLock(domainName, taskFn) {
+      var domainKey = String(domainName || 'default');
+      var locksApi = getWebLocksApi();
+      if (locksApi) {
+        return locksApi.request(
+          STORAGE_LOCK_NAME_PREFIX + domainKey,
+          { mode: 'exclusive' },
+          async function () {
+            return await taskFn();
+          }
+        );
+      }
+      return enqueueStorageDomainFallback(domainKey, taskFn);
+    }
     var GIFT_HISTORY_KEY = 'autogifter_gift_history';
     var MAX_GIFT_HISTORY_ENTRIES = 100;
     var MAX_SYNC_GIFT_HISTORY_ENTRIES = 25;
@@ -2657,14 +2722,26 @@
       var data = validation.normalizedData;
 
       // 1. Merge recipient profiles by newest updatedAt
-      var existingProfiles = await listRecipientProfiles();
-      var mergedProfiles = mergeRecipientProfilesMaps(existingProfiles, data.recipientProfiles);
-      await persistRecipientProfilesMap(mergedProfiles);
+      var mergedProfiles = await withStorageDomainLock(
+        STORAGE_LOCK_DOMAINS.RECIPIENT_PROFILES,
+        async function () {
+          var existingProfiles = await listRecipientProfiles();
+          var nextProfiles = mergeRecipientProfilesMaps(existingProfiles, data.recipientProfiles);
+          await persistRecipientProfilesMap(nextProfiles);
+          return nextProfiles;
+        }
+      );
 
       // 2. Merge sent-gift history by newest timestamp
-      var existingHistory = await getCelebrationHistory();
-      var mergedHistory = mergeGiftHistoryLists(existingHistory, data.giftHistory);
-      await saveGiftHistoryList(mergedHistory);
+      var mergedHistory = await withStorageDomainLock(
+        STORAGE_LOCK_DOMAINS.GIFT_HISTORY,
+        async function () {
+          var existingHistory = await getCelebrationHistory();
+          var nextHistory = mergeGiftHistoryLists(existingHistory, data.giftHistory);
+          await saveGiftHistoryList(nextHistory);
+          return nextHistory;
+        }
+      );
 
       // 3. Merge ignored events
       var existingIgnored = await getIgnoredEvents();
@@ -2706,69 +2783,76 @@
     async function saveRecipientProfile(recipientName, patch) {
       var key = normalizeRecipientKey(recipientName);
       if (!key) return null;
-      var profiles = await listRecipientProfiles();
-      var existing = profiles[key] || {
-        tone: 'warm',
-        relationship: 'friend',
-        notes: '',
-        tags: [],
-        deliveryZip: '',
-        floralPreferences: sanitizeProfileFloralPreferences(null),
-        updatedAt: Date.now(),
-      };
-      var input = patch && typeof patch === 'object' ? patch : {};
-      var nextShippingAddress =
-        input.shippingAddress !== undefined
-          ? sanitizeShippingAddress(input.shippingAddress)
-          : cloneShippingAddress(existing.shippingAddress);
-      var nextDeliveryZip =
-        input.deliveryZip !== undefined
-          ? sanitizeDeliveryZip(input.deliveryZip)
-          : existing.deliveryZip;
-      if (input.shippingAddress !== undefined && input.deliveryZip === undefined) {
-        nextDeliveryZip = nextShippingAddress ? nextShippingAddress.postalCode : '';
-      } else if (input.deliveryZip !== undefined && input.shippingAddress === undefined) {
-        if (nextShippingAddress) {
-          nextShippingAddress.postalCode = nextDeliveryZip;
-          nextShippingAddress = sanitizeShippingAddress(nextShippingAddress);
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.RECIPIENT_PROFILES, async function () {
+        var profiles = await listRecipientProfiles();
+        var existing = profiles[key] || {
+          tone: 'warm',
+          relationship: 'friend',
+          notes: '',
+          tags: [],
+          deliveryZip: '',
+          floralPreferences: sanitizeProfileFloralPreferences(null),
+          updatedAt: Date.now(),
+        };
+        var input = patch && typeof patch === 'object' ? patch : {};
+        var nextShippingAddress =
+          input.shippingAddress !== undefined
+            ? sanitizeShippingAddress(input.shippingAddress)
+            : cloneShippingAddress(existing.shippingAddress);
+        var nextDeliveryZip =
+          input.deliveryZip !== undefined
+            ? sanitizeDeliveryZip(input.deliveryZip)
+            : existing.deliveryZip;
+        if (input.shippingAddress !== undefined && input.deliveryZip === undefined) {
+          nextDeliveryZip = nextShippingAddress ? nextShippingAddress.postalCode : '';
+        } else if (input.deliveryZip !== undefined && input.shippingAddress === undefined) {
+          if (nextShippingAddress) {
+            nextShippingAddress.postalCode = nextDeliveryZip;
+            nextShippingAddress = sanitizeShippingAddress(nextShippingAddress);
+          }
         }
-      }
-      var nextRecipientPhone =
-        input.recipientPhone !== undefined
-          ? sanitizeRecipientPhone(input.recipientPhone)
-          : sanitizeRecipientPhone(existing.recipientPhone);
-      var merged = sanitizeRecipientProfile({
-        tone: input.tone !== undefined ? input.tone : existing.tone,
-        relationship: input.relationship !== undefined ? input.relationship : existing.relationship,
-        notes: input.notes !== undefined ? input.notes : existing.notes,
-        tags: input.tags !== undefined ? input.tags : existing.tags,
-        deliveryZip: nextDeliveryZip,
-        shippingAddress: nextShippingAddress,
-        recipientPhone: nextRecipientPhone,
-        floralPreferences:
-          input.floralPreferences !== undefined
-            ? input.floralPreferences
-            : existing.floralPreferences,
-        reminderDays: input.reminderDays !== undefined ? input.reminderDays : existing.reminderDays,
-        giftIdeas: input.giftIdeas !== undefined ? input.giftIdeas : existing.giftIdeas,
-        targetBudget: input.targetBudget !== undefined ? input.targetBudget : existing.targetBudget,
-        updatedAt: Date.now(),
+        var nextRecipientPhone =
+          input.recipientPhone !== undefined
+            ? sanitizeRecipientPhone(input.recipientPhone)
+            : sanitizeRecipientPhone(existing.recipientPhone);
+        var merged = sanitizeRecipientProfile({
+          tone: input.tone !== undefined ? input.tone : existing.tone,
+          relationship:
+            input.relationship !== undefined ? input.relationship : existing.relationship,
+          notes: input.notes !== undefined ? input.notes : existing.notes,
+          tags: input.tags !== undefined ? input.tags : existing.tags,
+          deliveryZip: nextDeliveryZip,
+          shippingAddress: nextShippingAddress,
+          recipientPhone: nextRecipientPhone,
+          floralPreferences:
+            input.floralPreferences !== undefined
+              ? input.floralPreferences
+              : existing.floralPreferences,
+          reminderDays:
+            input.reminderDays !== undefined ? input.reminderDays : existing.reminderDays,
+          giftIdeas: input.giftIdeas !== undefined ? input.giftIdeas : existing.giftIdeas,
+          targetBudget:
+            input.targetBudget !== undefined ? input.targetBudget : existing.targetBudget,
+          updatedAt: Date.now(),
+        });
+        profiles[key] = merged;
+        await persistRecipientProfilesMap(profiles);
+        return cloneRecipientProfile(merged);
       });
-      profiles[key] = merged;
-      await persistRecipientProfilesMap(profiles);
-      return cloneRecipientProfile(merged);
     }
 
     async function deleteRecipientProfile(recipientName) {
       var key = normalizeRecipientKey(recipientName);
       if (!key) return false;
-      var profiles = await listRecipientProfiles();
-      if (!Object.prototype.hasOwnProperty.call(profiles, key)) {
-        return false;
-      }
-      delete profiles[key];
-      await persistRecipientProfilesMap(profiles);
-      return true;
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.RECIPIENT_PROFILES, async function () {
+        var profiles = await listRecipientProfiles();
+        if (!Object.prototype.hasOwnProperty.call(profiles, key)) {
+          return false;
+        }
+        delete profiles[key];
+        await persistRecipientProfilesMap(profiles);
+        return true;
+      });
     }
 
     function getSnoozeEventKey(eventOrId) {
@@ -3079,21 +3163,23 @@
         alarmName: alarmName,
       });
 
-      var map = await getSnoozedEvents({ includeExpired: true });
-      map[eventKey] = record;
-      await persistSnoozedEventsMap(map);
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.SNOOZED_EVENTS, async function () {
+        var map = await getSnoozedEvents({ includeExpired: true });
+        map[eventKey] = record;
+        await persistSnoozedEventsMap(map);
 
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.alarms &&
-        typeof chrome.alarms.create === 'function'
-      ) {
-        try {
-          chrome.alarms.create(alarmName, { when: wakeAt });
-        } catch (_) {}
-      }
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.alarms &&
+          typeof chrome.alarms.create === 'function'
+        ) {
+          try {
+            chrome.alarms.create(alarmName, { when: wakeAt });
+          } catch (_) {}
+        }
 
-      return Object.assign({}, record);
+        return Object.assign({}, record);
+      });
     }
 
     async function unsnoozeEvent(eventOrId) {
@@ -3101,64 +3187,68 @@
       if (!eventKey) {
         return getSnoozedEvents({ includeExpired: true });
       }
-      var map = await getSnoozedEvents({ includeExpired: true });
-      var existing = map[eventKey];
-      var alarmName = (existing && existing.alarmName) || getSnoozeAlarmName(eventKey);
-      var hadEntry = Object.prototype.hasOwnProperty.call(map, eventKey);
-      if (hadEntry) {
-        delete map[eventKey];
-        await persistSnoozedEventsMap(map);
-      }
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.alarms &&
-        typeof chrome.alarms.clear === 'function'
-      ) {
-        try {
-          chrome.alarms.clear(alarmName);
-        } catch (_) {}
-      }
-      return map;
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.SNOOZED_EVENTS, async function () {
+        var map = await getSnoozedEvents({ includeExpired: true });
+        var existing = map[eventKey];
+        var alarmName = (existing && existing.alarmName) || getSnoozeAlarmName(eventKey);
+        var hadEntry = Object.prototype.hasOwnProperty.call(map, eventKey);
+        if (hadEntry) {
+          delete map[eventKey];
+          await persistSnoozedEventsMap(map);
+        }
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.alarms &&
+          typeof chrome.alarms.clear === 'function'
+        ) {
+          try {
+            chrome.alarms.clear(alarmName);
+          } catch (_) {}
+        }
+        return map;
+      });
     }
 
     async function clearExpiredSnoozes(nowMs, specificAlarmName) {
       var ts = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
-      var map = await getSnoozedEvents({ includeExpired: true });
-      var keys = Object.keys(map);
-      var clearedKeys = [];
-      var changed = false;
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.SNOOZED_EVENTS, async function () {
+        var map = await getSnoozedEvents({ includeExpired: true });
+        var keys = Object.keys(map);
+        var clearedKeys = [];
+        var changed = false;
 
-      for (var i = 0; i < keys.length; i++) {
-        var key = keys[i];
-        var rec = map[key];
-        var matchesAlarm =
-          Boolean(specificAlarmName) &&
-          rec &&
-          (rec.alarmName === specificAlarmName || getSnoozeAlarmName(key) === specificAlarmName);
-        if (!rec || rec.wakeAt <= ts || matchesAlarm) {
-          clearedKeys.push(key);
-          if (
-            typeof chrome !== 'undefined' &&
-            chrome.alarms &&
-            typeof chrome.alarms.clear === 'function'
-          ) {
-            try {
-              chrome.alarms.clear((rec && rec.alarmName) || getSnoozeAlarmName(key));
-            } catch (_) {}
+        for (var i = 0; i < keys.length; i++) {
+          var key = keys[i];
+          var rec = map[key];
+          var matchesAlarm =
+            Boolean(specificAlarmName) &&
+            rec &&
+            (rec.alarmName === specificAlarmName || getSnoozeAlarmName(key) === specificAlarmName);
+          if (!rec || rec.wakeAt <= ts || matchesAlarm) {
+            clearedKeys.push(key);
+            if (
+              typeof chrome !== 'undefined' &&
+              chrome.alarms &&
+              typeof chrome.alarms.clear === 'function'
+            ) {
+              try {
+                chrome.alarms.clear((rec && rec.alarmName) || getSnoozeAlarmName(key));
+              } catch (_) {}
+            }
+            delete map[key];
+            changed = true;
           }
-          delete map[key];
-          changed = true;
         }
-      }
 
-      if (changed) {
-        await persistSnoozedEventsMap(map);
-      }
+        if (changed) {
+          await persistSnoozedEventsMap(map);
+        }
 
-      return {
-        clearedKeys: clearedKeys,
-        remaining: cloneSnoozedEventsMap(map),
-      };
+        return {
+          clearedKeys: clearedKeys,
+          remaining: cloneSnoozedEventsMap(map),
+        };
+      });
     }
 
     /**
@@ -3529,13 +3619,15 @@
         reorderUrl: input.reorderUrl,
       });
 
-      var existing = await getCelebrationHistory();
-      var filtered = existing.filter(function (rec) {
-        return !matchesGiftHistoryRecord(rec, entry);
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.GIFT_HISTORY, async function () {
+        var existing = await getCelebrationHistory();
+        var filtered = existing.filter(function (rec) {
+          return !matchesGiftHistoryRecord(rec, entry);
+        });
+        filtered.unshift(entry);
+        await saveGiftHistoryList(filtered);
+        return entry;
       });
-      filtered.unshift(entry);
-      await saveGiftHistoryList(filtered);
-      return entry;
     }
 
     async function updateGiftHistoryRecord(recordKeyOrQuery, updates) {
@@ -3555,95 +3647,99 @@
         }
       }
 
-      var existing = await getCelebrationHistory();
-      var keyStr = typeof recordKeyOrQuery === 'string' ? recordKeyOrQuery.trim() : '';
-      var queryObj = typeof recordKeyOrQuery === 'object' ? recordKeyOrQuery : null;
-      var targetIdx = -1;
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.GIFT_HISTORY, async function () {
+        var existing = await getCelebrationHistory();
+        var keyStr = typeof recordKeyOrQuery === 'string' ? recordKeyOrQuery.trim() : '';
+        var queryObj = typeof recordKeyOrQuery === 'object' ? recordKeyOrQuery : null;
+        var targetIdx = -1;
 
-      for (var i = 0; i < existing.length; i++) {
-        var rec = existing[i];
-        if (!rec) continue;
-        if (keyStr) {
-          if (
-            (rec.id && String(rec.id) === keyStr) ||
-            (rec.eventId && String(rec.eventId) === keyStr) ||
-            (rec.timestamp && String(rec.timestamp) === keyStr)
-          ) {
-            targetIdx = i;
-            break;
+        for (var i = 0; i < existing.length; i++) {
+          var rec = existing[i];
+          if (!rec) continue;
+          if (keyStr) {
+            if (
+              (rec.id && String(rec.id) === keyStr) ||
+              (rec.eventId && String(rec.eventId) === keyStr) ||
+              (rec.timestamp && String(rec.timestamp) === keyStr)
+            ) {
+              targetIdx = i;
+              break;
+            }
+          } else if (queryObj) {
+            if (
+              (queryObj.id && rec.id && String(rec.id) === String(queryObj.id)) ||
+              (queryObj.timestamp &&
+                rec.timestamp &&
+                String(rec.timestamp) === String(queryObj.timestamp)) ||
+              matchesGiftHistoryRecord(rec, queryObj)
+            ) {
+              targetIdx = i;
+              break;
+            }
           }
-        } else if (queryObj) {
-          if (
-            (queryObj.id && rec.id && String(rec.id) === String(queryObj.id)) ||
-            (queryObj.timestamp &&
-              rec.timestamp &&
-              String(rec.timestamp) === String(queryObj.timestamp)) ||
-            matchesGiftHistoryRecord(rec, queryObj)
-          ) {
-            targetIdx = i;
-            break;
+        }
+
+        if (targetIdx === -1) {
+          return { ok: false, error: 'Gift history record not found.' };
+        }
+
+        var nextRecord = Object.assign({}, existing[targetIdx]);
+        if (updates.status !== undefined) {
+          nextRecord.status = normalizeGiftStatus(updates.status);
+        }
+        if (updates.trackingUrl !== undefined) {
+          var cleanTracking = sanitizeHttpsGiftUrl(updates.trackingUrl, MAX_GIFT_URL_LENGTH);
+          if (cleanTracking) {
+            nextRecord.trackingUrl = cleanTracking;
+          } else {
+            delete nextRecord.trackingUrl;
           }
         }
-      }
+        if (updates.thankYouNote !== undefined) {
+          var cleanNote = sanitizeGiftThankYouNote(updates.thankYouNote);
+          if (cleanNote) {
+            nextRecord.thankYouNote = cleanNote;
+          } else {
+            delete nextRecord.thankYouNote;
+          }
+        }
+        if (updates.giftCode !== undefined) {
+          var cleanCode = sanitizeGiftCode(updates.giftCode);
+          if (cleanCode) {
+            nextRecord.giftCode = cleanCode;
+          } else {
+            delete nextRecord.giftCode;
+          }
+        }
+        if (updates.reorderUrl !== undefined) {
+          var cleanReorder = sanitizeHttpsGiftUrl(updates.reorderUrl, MAX_GIFT_URL_LENGTH);
+          if (cleanReorder) {
+            nextRecord.reorderUrl = cleanReorder;
+          } else {
+            delete nextRecord.reorderUrl;
+          }
+        }
 
-      if (targetIdx === -1) {
-        return { ok: false, error: 'Gift history record not found.' };
-      }
-
-      var nextRecord = Object.assign({}, existing[targetIdx]);
-      if (updates.status !== undefined) {
-        nextRecord.status = normalizeGiftStatus(updates.status);
-      }
-      if (updates.trackingUrl !== undefined) {
-        var cleanTracking = sanitizeHttpsGiftUrl(updates.trackingUrl, MAX_GIFT_URL_LENGTH);
-        if (cleanTracking) {
-          nextRecord.trackingUrl = cleanTracking;
-        } else {
-          delete nextRecord.trackingUrl;
-        }
-      }
-      if (updates.thankYouNote !== undefined) {
-        var cleanNote = sanitizeGiftThankYouNote(updates.thankYouNote);
-        if (cleanNote) {
-          nextRecord.thankYouNote = cleanNote;
-        } else {
-          delete nextRecord.thankYouNote;
-        }
-      }
-      if (updates.giftCode !== undefined) {
-        var cleanCode = sanitizeGiftCode(updates.giftCode);
-        if (cleanCode) {
-          nextRecord.giftCode = cleanCode;
-        } else {
-          delete nextRecord.giftCode;
-        }
-      }
-      if (updates.reorderUrl !== undefined) {
-        var cleanReorder = sanitizeHttpsGiftUrl(updates.reorderUrl, MAX_GIFT_URL_LENGTH);
-        if (cleanReorder) {
-          nextRecord.reorderUrl = cleanReorder;
-        } else {
-          delete nextRecord.reorderUrl;
-        }
-      }
-
-      var normalizedNext = normalizeGiftHistoryRecord(nextRecord);
-      existing[targetIdx] = normalizedNext;
-      await saveGiftHistoryList(existing);
-      return { ok: true, record: normalizedNext };
+        var normalizedNext = normalizeGiftHistoryRecord(nextRecord);
+        existing[targetIdx] = normalizedNext;
+        await saveGiftHistoryList(existing);
+        return { ok: true, record: normalizedNext };
+      });
     }
 
     async function undoGiftSent(eventOrQuery) {
       if (!eventOrQuery) {
         return { ok: false, removedCount: 0 };
       }
-      var existing = await getCelebrationHistory();
-      var next = existing.filter(function (rec) {
-        return !matchesGiftHistoryRecord(rec, eventOrQuery);
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.GIFT_HISTORY, async function () {
+        var existing = await getCelebrationHistory();
+        var next = existing.filter(function (rec) {
+          return !matchesGiftHistoryRecord(rec, eventOrQuery);
+        });
+        var removedCount = existing.length - next.length;
+        await saveGiftHistoryList(next);
+        return { ok: true, removedCount: removedCount };
       });
-      var removedCount = existing.length - next.length;
-      await saveGiftHistoryList(next);
-      return { ok: true, removedCount: removedCount };
     }
 
     /**
@@ -5380,9 +5476,7 @@
           }
 
           if (patchQueue.length > 0) {
-            await enrichmentSnapshotsWriteQueue;
-            var batchSnapshotsMap = await readEnrichmentSnapshotsMap();
-            var batchSnapshotsDirty = false;
+            var stagedSnapshotsDelta = Object.create(null);
             var nextPatchIdx = 0;
             var workerCount = Math.min(MAX_PATCH_CONCURRENCY, patchQueue.length);
             var patchWorkers = [];
@@ -5393,29 +5487,21 @@
                 var task = patchQueue[queueIdx];
                 var taskCand = task.cand;
                 var snapKey = buildSnapshotKey(taskCand.eventCalId, taskCand.item.id);
-                var stagedNewSnap = false;
+                var candidateSnap = buildEnrichmentSnapshotRecord(
+                  taskCand.eventCalId,
+                  taskCand.item.id,
+                  {
+                    calendarId: taskCand.eventCalId,
+                    eventId: taskCand.item.id,
+                    originalDescription:
+                      typeof taskCand.item.description === 'string'
+                        ? taskCand.item.description
+                        : '',
+                    originalReminders: cloneRemindersForSnapshot(taskCand.item.reminders),
+                  },
+                  null
+                );
                 try {
-                  var hadPriorSnap =
-                    Object.prototype.hasOwnProperty.call(batchSnapshotsMap, snapKey) &&
-                    Boolean(batchSnapshotsMap[snapKey]);
-                  if (!hadPriorSnap) {
-                    batchSnapshotsMap[snapKey] = buildEnrichmentSnapshotRecord(
-                      taskCand.eventCalId,
-                      taskCand.item.id,
-                      {
-                        calendarId: taskCand.eventCalId,
-                        eventId: taskCand.item.id,
-                        originalDescription:
-                          typeof taskCand.item.description === 'string'
-                            ? taskCand.item.description
-                            : '',
-                        originalReminders: cloneRemindersForSnapshot(taskCand.item.reminders),
-                      },
-                      null
-                    );
-                    stagedNewSnap = true;
-                  }
-
                   var patchRes = await fetchWithAuthAndRetry(
                     task.patchUrl,
                     {
@@ -5429,9 +5515,6 @@
                   );
 
                   if (!patchRes || !patchRes.ok) {
-                    if (stagedNewSnap) {
-                      delete batchSnapshotsMap[snapKey];
-                    }
                     var patchStatus = patchRes ? patchRes.status : 0;
                     patchFailures.push({
                       eventId: taskCand.item.id,
@@ -5450,8 +5533,8 @@
                       { phase: 'patch', status: patchStatus }
                     );
                   } else {
-                    if (stagedNewSnap) {
-                      batchSnapshotsDirty = true;
+                    if (!Object.prototype.hasOwnProperty.call(stagedSnapshotsDelta, snapKey)) {
+                      stagedSnapshotsDelta[snapKey] = candidateSnap;
                     }
                     patchedCount += 1;
                     taskCand.celebrationEntry.hasYearlyLinks = true;
@@ -5464,9 +5547,6 @@
                     }
                   }
                 } catch (patchErr) {
-                  if (stagedNewSnap) {
-                    delete batchSnapshotsMap[snapKey];
-                  }
                   patchFailures.push({
                     eventId: taskCand.item.id,
                     calendarId: taskCand.eventCalId,
@@ -5488,11 +5568,29 @@
               }
               await Promise.all(patchWorkers);
             } finally {
-              if (batchSnapshotsDirty) {
-                pruneEnrichmentSnapshotsMap(batchSnapshotsMap);
-                await enqueueEnrichmentSnapshotMutation(function () {
-                  return writeEnrichmentSnapshotsMap(batchSnapshotsMap);
-                });
+              var deltaKeys = Object.keys(stagedSnapshotsDelta);
+              if (deltaKeys.length > 0) {
+                await withStorageDomainLock(
+                  STORAGE_LOCK_DOMAINS.ENRICHMENT_SNAPSHOTS,
+                  async function () {
+                    var latestSnapshotsMap = await readEnrichmentSnapshotsMap();
+                    var mergedAny = false;
+                    for (var dIdx = 0; dIdx < deltaKeys.length; dIdx++) {
+                      var dKey = deltaKeys[dIdx];
+                      if (
+                        !Object.prototype.hasOwnProperty.call(latestSnapshotsMap, dKey) ||
+                        !latestSnapshotsMap[dKey]
+                      ) {
+                        latestSnapshotsMap[dKey] = stagedSnapshotsDelta[dKey];
+                        mergedAny = true;
+                      }
+                    }
+                    if (mergedAny) {
+                      pruneEnrichmentSnapshotsMap(latestSnapshotsMap);
+                      await writeEnrichmentSnapshotsMap(latestSnapshotsMap);
+                    }
+                  }
+                );
               }
             }
           }
@@ -6037,9 +6135,7 @@
     }
 
     function enqueueEnrichmentSnapshotMutation(taskFn) {
-      var next = enrichmentSnapshotsWriteQueue.then(taskFn, taskFn);
-      enrichmentSnapshotsWriteQueue = next.catch(function () {});
-      return next;
+      return withStorageDomainLock(STORAGE_LOCK_DOMAINS.ENRICHMENT_SNAPSHOTS, taskFn);
     }
 
     function buildEnrichmentSnapshotRecord(calendarId, eventId, snapshot, existing) {

@@ -6901,4 +6901,416 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(cleared.recipientPhone).toBeUndefined();
     });
   });
+
+  describe('Per-domain storage write serialization (Web Locks & fallback queue) and snapshot delta-merge', () => {
+    function installStaggeredStorageDelays(getDelaysMs: number[], setDelaysMs: number[]) {
+      const origGet = mockChrome.storage.local.get.bind(mockChrome.storage.local);
+      const origSet = mockChrome.storage.local.set.bind(mockChrome.storage.local);
+      let getIdx = 0;
+      let setIdx = 0;
+
+      mockChrome.storage.local.get = (keys: any, cb?: any) => {
+        const delay = getDelaysMs[getIdx] !== undefined ? getDelaysMs[getIdx] : 1;
+        getIdx += 1;
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            origGet(keys, (res: any) => {
+              if (typeof cb === 'function') cb(res);
+              resolve(res);
+            });
+          }, delay);
+        });
+      };
+
+      mockChrome.storage.local.set = (items: any, cb?: any) => {
+        const delay = setDelaysMs[setIdx] !== undefined ? setDelaysMs[setIdx] : 1;
+        setIdx += 1;
+        return new Promise<void>((resolve) => {
+          setTimeout(() => {
+            origSet(items, () => {
+              if (typeof cb === 'function') cb();
+              resolve();
+            });
+          }, delay);
+        });
+      };
+    }
+
+    function createMockWebLocks() {
+      const queues = new Map<string, Promise<void>>();
+      const acquired: Array<{ name: string; mode?: string }> = [];
+      let activeCount = 0;
+
+      const locks = {
+        request: jest.fn(async (name: string, optionsOrCb: any, maybeCb?: any) => {
+          const hasOptions = typeof optionsOrCb === 'object' && optionsOrCb !== null;
+          const options = hasOptions ? optionsOrCb : {};
+          const cb = hasOptions ? maybeCb : optionsOrCb;
+          acquired.push({ name, mode: options.mode });
+
+          const prev = queues.get(name) || Promise.resolve();
+          let release!: () => void;
+          const current = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          queues.set(
+            name,
+            prev.then(() => current)
+          );
+
+          await prev;
+          activeCount += 1;
+          try {
+            return await cb({ name, mode: options.mode || 'exclusive' });
+          } finally {
+            activeCount -= 1;
+            release();
+          }
+        }),
+        getActiveCount: () => activeCount,
+        acquired,
+      };
+      return locks;
+    }
+
+    it('serializes overlapping saveRecipientProfile and deleteRecipientProfile calls without losing updates', async () => {
+      await storage.saveRecipientProfile('TempUser', { tags: ['Old'], notes: 'remove me' });
+      await storage.saveRecipientProfile('Sarah', { tags: ['Peonies', 'Coffee', 'Jazz'] });
+
+      // Staggered delays would cause unserialized overlapping RMW calls to clobber each other
+      installStaggeredStorageDelays([25, 2, 15, 1, 10], [20, 1, 12, 1, 5]);
+
+      await Promise.all([
+        storage.saveRecipientProfile('Alice', { tags: ['Roses'], notes: 'Loves tulips' }),
+        storage.saveRecipientProfile('Bob', { tags: ['Coffee'], deliveryZip: '10001' }),
+        storage.deleteRecipientProfile('TempUser'),
+        storage.saveRecipientProfile('Sarah', { tags: ['Peonies', 'Jazz'] }),
+        storage.saveRecipientProfile('Sarah', { tags: ['Peonies'] }),
+      ]);
+
+      const profiles = await storage.listRecipientProfiles();
+      expect(profiles.alice).toBeDefined();
+      expect(profiles.alice.tags).toEqual(['Roses']);
+      expect(profiles.alice.notes).toBe('Loves tulips');
+      expect(profiles.bob).toBeDefined();
+      expect(profiles.bob.tags).toEqual(['Coffee']);
+      expect(profiles.bob.deliveryZip).toBe('10001');
+      expect(profiles.tempuser).toBeUndefined();
+      expect(profiles.sarah).toBeDefined();
+      expect(profiles.sarah.tags).toEqual(['Peonies']);
+    });
+
+    it('serializes concurrent snoozeEvent, unsnoozeEvent, and clearExpiredSnoozes so non-expired snoozes survive pruning', async () => {
+      const now = 1_750_000_000_000;
+      // Seed one expired snooze and one active snooze to be unsnoozed
+      await storage.snoozeEvent(
+        { id: 'expired-ev', recipientName: 'Old' },
+        { preset: 'custom', wakeAt: now - 5_000, now: now - 10_000, alertHour: 11 }
+      );
+      await storage.snoozeEvent(
+        { id: 'remove-ev', recipientName: 'RemoveMe' },
+        { preset: 'custom', wakeAt: now + 60_000, now, alertHour: 11 }
+      );
+
+      // Simulate popup snoozeEvent + unsnoozeEvent racing with background clearExpiredSnoozes
+      installStaggeredStorageDelays([25, 2, 15, 1], [20, 1, 10, 1]);
+
+      const [clearResult, snoozeA, snoozeB] = await Promise.all([
+        storage.clearExpiredSnoozes(now),
+        storage.snoozeEvent(
+          { id: 'fresh-ev-1', recipientName: 'Sarah' },
+          { preset: 'custom', wakeAt: now + 3_600_000, now, alertHour: 11 }
+        ),
+        storage.snoozeEvent(
+          { id: 'fresh-ev-2', recipientName: 'Alex' },
+          { preset: 'custom', wakeAt: now + 7_200_000, now, alertHour: 11 }
+        ),
+        storage.unsnoozeEvent('remove-ev'),
+      ]);
+
+      expect(clearResult.clearedKeys).toContain('expired-ev');
+      expect(snoozeA && snoozeA.eventKey).toBe('fresh-ev-1');
+      expect(snoozeB && snoozeB.eventKey).toBe('fresh-ev-2');
+
+      const stored = await storage.getSnoozedEvents({ includeExpired: true, now });
+      expect(stored['expired-ev']).toBeUndefined();
+      expect(stored['remove-ev']).toBeUndefined();
+      expect(stored['fresh-ev-1']).toBeDefined();
+      expect(stored['fresh-ev-1'].wakeAt).toBe(now + 3_600_000);
+      expect(stored['fresh-ev-2']).toBeDefined();
+      expect(stored['fresh-ev-2'].wakeAt).toBe(now + 7_200_000);
+    });
+
+    it('serializes overlapping logGiftSent, updateGiftHistoryRecord, and undoGiftSent calls', async () => {
+      await storage.logGiftSent({
+        eventId: 'ev-keep',
+        recipientName: 'Maya',
+        eventDate: '2026-05-10',
+        year: 2026,
+        giftName: 'Orchid',
+        status: 'ordered',
+      });
+      await storage.logGiftSent({
+        eventId: 'ev-undo',
+        recipientName: 'Liam',
+        eventDate: '2026-05-11',
+        year: 2026,
+        giftName: 'Lilies',
+        status: 'ordered',
+      });
+
+      installStaggeredStorageDelays([25, 2, 18, 1], [20, 1, 12, 1]);
+
+      const [, updateRes, undoRes] = await Promise.all([
+        storage.logGiftSent({
+          eventId: 'ev-new-1',
+          recipientName: 'Noah',
+          eventDate: '2026-05-12',
+          year: 2026,
+          giftName: 'Sunflowers',
+          status: 'ordered',
+        }),
+        storage.updateGiftHistoryRecord('ev-keep', {
+          status: 'delivered',
+          thankYouNote: 'Loved them!',
+        }),
+        storage.undoGiftSent({ eventId: 'ev-undo', year: 2026 }),
+        storage.logGiftSent({
+          eventId: 'ev-new-2',
+          recipientName: 'Emma',
+          eventDate: '2026-05-13',
+          year: 2026,
+          giftName: 'Peonies',
+          status: 'shipped',
+        }),
+      ]);
+
+      expect(updateRes.ok).toBe(true);
+      expect(undoRes).toEqual({ ok: true, removedCount: 1 });
+
+      const history = await storage.getCelebrationHistory();
+      const byId = new Map(history.map((r: any) => [r.eventId, r]));
+      expect(byId.has('ev-undo')).toBe(false);
+      expect(byId.get('ev-keep')).toMatchObject({
+        recipientName: 'Maya',
+        status: 'delivered',
+        thankYouNote: 'Loved them!',
+      });
+      expect(byId.get('ev-new-1')).toMatchObject({
+        recipientName: 'Noah',
+        giftName: 'Sunflowers',
+      });
+      expect(byId.get('ev-new-2')).toMatchObject({
+        recipientName: 'Emma',
+        giftName: 'Peonies',
+        status: 'shipped',
+      });
+    });
+
+    it('preserves concurrent saveEnrichmentSnapshot and removeEnrichmentSnapshot calls executed while enrichment PATCH workers are in flight', async () => {
+      const mockLocks = createMockWebLocks();
+      const originalNavigator = (global as any).navigator;
+      Object.defineProperty(global, 'navigator', {
+        value: { locks: mockLocks },
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        // Seed two pre-existing snapshots: one to remove mid-PATCH, one existing for an event in the batch
+        await storage.saveEnrichmentSnapshot('primary', 'ev-to-remove', {
+          originalDescription: 'Should be removed while PATCH is in flight',
+          originalReminders: null,
+        });
+        await storage.saveEnrichmentSnapshot('primary', 'ev-preexisting', {
+          originalDescription: 'Original before any enrichment',
+          originalReminders: null,
+        });
+
+        await storage.saveSettings({ autoEnrichOnSync: true, reminders: [7] });
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('valid-token-delta-merge')
+        );
+
+        const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+        let lockHeldDuringPatch = false;
+        let concurrentOpsDone: Promise<void> | null = null;
+
+        (global as any).fetch = jest.fn().mockImplementation(async (url: string, opts?: any) => {
+          if (opts?.method === 'PATCH') {
+            // Snapshot domain lock must NOT be held across Calendar PATCH network requests
+            if (mockLocks.getActiveCount() > 0) {
+              lockHeldDuringPatch = true;
+            }
+            if (!concurrentOpsDone) {
+              concurrentOpsDone = (async () => {
+                await storage.saveEnrichmentSnapshot('primary', 'ev-concurrent-add', {
+                  originalDescription: 'Added while PATCH was in flight',
+                  originalReminders: null,
+                });
+                await storage.removeEnrichmentSnapshot('primary', 'ev-to-remove');
+              })();
+            }
+            await concurrentOpsDone;
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+          if (url.includes('/calendarList')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                items: [{ id: 'primary', primary: true, accessRole: 'owner' }],
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                {
+                  id: 'ev-batch-new',
+                  summary: "Jordan's Birthday",
+                  description: 'Original Jordan notes',
+                  start: { date: futureDate },
+                },
+                {
+                  id: 'ev-preexisting',
+                  summary: "Taylor's Birthday",
+                  description: 'Already modified description',
+                  start: { date: futureDate },
+                },
+              ],
+            }),
+          };
+        });
+
+        const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+        expect(res.ok).toBe(true);
+        expect(lockHeldDuringPatch).toBe(false);
+
+        // Newly enriched event got its snapshot
+        const newSnap = await storage.getEnrichmentSnapshot('primary', 'ev-batch-new');
+        expect(newSnap).toBeDefined();
+        expect(newSnap.originalDescription).toBe('Original Jordan notes');
+
+        // Concurrent addition during PATCH survived batch persistence
+        const concurrentSnap = await storage.getEnrichmentSnapshot('primary', 'ev-concurrent-add');
+        expect(concurrentSnap).toBeDefined();
+        expect(concurrentSnap.originalDescription).toBe('Added while PATCH was in flight');
+
+        // Concurrent removal during PATCH was NOT resurrected by a stale map
+        const removedSnap = await storage.getEnrichmentSnapshot('primary', 'ev-to-remove');
+        expect(removedSnap).toBeNull();
+
+        // Pre-existing snapshot was NOT overwritten by the batch delta merge
+        const preexistingSnap = await storage.getEnrichmentSnapshot('primary', 'ev-preexisting');
+        expect(preexistingSnap).toBeDefined();
+        expect(preexistingSnap.originalDescription).toBe('Original before any enrichment');
+      } finally {
+        Object.defineProperty(global, 'navigator', {
+          value: originalNavigator,
+          configurable: true,
+          writable: true,
+        });
+      }
+    });
+
+    it('uses navigator.locks.request with exclusive per-domain lock names when available', async () => {
+      const mockLocks = createMockWebLocks();
+      const originalNavigator = (global as any).navigator;
+      Object.defineProperty(global, 'navigator', {
+        value: { locks: mockLocks },
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        await storage.saveRecipientProfile('Sarah', { tags: ['Peonies'] });
+        await storage.snoozeEvent(
+          { id: 'ev-lock-1', recipientName: 'Sarah' },
+          { preset: 'custom', wakeAt: Date.now() + 60_000, alertHour: 11 }
+        );
+        await storage.logGiftSent({
+          eventId: 'ev-lock-1',
+          recipientName: 'Sarah',
+          giftName: 'Roses',
+        });
+        await storage.saveEnrichmentSnapshot('primary', 'ev-lock-1', {
+          originalDescription: 'Notes',
+          originalReminders: null,
+        });
+
+        expect(mockLocks.acquired).toEqual([
+          { name: 'yearly_storage_lock:recipient-profiles', mode: 'exclusive' },
+          { name: 'yearly_storage_lock:snoozed-events', mode: 'exclusive' },
+          { name: 'yearly_storage_lock:gift-history', mode: 'exclusive' },
+          { name: 'yearly_storage_lock:enrichment-snapshots', mode: 'exclusive' },
+        ]);
+      } finally {
+        Object.defineProperty(global, 'navigator', {
+          value: originalNavigator,
+          configurable: true,
+          writable: true,
+        });
+      }
+    });
+
+    it('releases fallback queue lock on error so only the failing caller rejects and subsequent queued mutations succeed', async () => {
+      const chromeStorage = require('../../extension/shared/chromeStorage.js');
+      const getSpy = jest.spyOn(chromeStorage, 'get').mockImplementationOnce(() => {
+        throw new Error('Simulated storage read crash');
+      });
+
+      const p1 = storage.saveRecipientProfile('FailingUser', { tags: ['Crash'] });
+      const p2 = storage.saveRecipientProfile('RecoveredUser', { tags: ['Safe'] });
+
+      await expect(p1).rejects.toThrow('Simulated storage read crash');
+      const recovered = await p2;
+      expect(recovered).toBeDefined();
+      expect(recovered.tags).toEqual(['Safe']);
+
+      const loaded = await storage.getRecipientProfile('RecoveredUser');
+      expect(loaded).toBeDefined();
+      expect(loaded.tags).toEqual(['Safe']);
+      getSpy.mockRestore();
+    });
+
+    it('releases Web Lock on error so only the failing caller rejects and subsequent queued mutations succeed', async () => {
+      const mockLocks = createMockWebLocks();
+      const originalNavigator = (global as any).navigator;
+      Object.defineProperty(global, 'navigator', {
+        value: { locks: mockLocks },
+        configurable: true,
+        writable: true,
+      });
+
+      const chromeStorage = require('../../extension/shared/chromeStorage.js');
+      const getSpy = jest
+        .spyOn(chromeStorage, 'get')
+        .mockRejectedValueOnce(new Error('Simulated Web Lock read crash'));
+
+      try {
+        const p1 = storage.saveEnrichmentSnapshot('primary', 'ev-fail', {
+          originalDescription: 'Boom',
+        });
+        const p2 = storage.saveEnrichmentSnapshot('primary', 'ev-ok', {
+          originalDescription: 'Recovered',
+        });
+
+        await expect(p1).rejects.toThrow('Simulated Web Lock read crash');
+        const saved = await p2;
+        expect(saved).toBeDefined();
+        expect(saved.originalDescription).toBe('Recovered');
+        expect(mockLocks.getActiveCount()).toBe(0);
+      } finally {
+        getSpy.mockRestore();
+        Object.defineProperty(global, 'navigator', {
+          value: originalNavigator,
+          configurable: true,
+          writable: true,
+        });
+      }
+    });
+  });
 });
