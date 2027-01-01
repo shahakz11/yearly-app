@@ -3146,4 +3146,114 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.isFloristCode('')).toBe(false);
     });
   });
+
+  describe('Lazy Classification Regex Initialization', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const vm = require('vm');
+    const coreEngineSrc = fs.readFileSync(path.resolve(__dirname, '../CoreEngine.js'), 'utf8');
+
+    function loadInstrumentedCore() {
+      let regExpCalls = 0;
+      const OrigRegExp = RegExp;
+      const TrackedRegExp = function (...args: any[]) {
+        regExpCalls += 1;
+        return new (OrigRegExp as any)(...args);
+      };
+      TrackedRegExp.prototype = OrigRegExp.prototype;
+
+      const sandbox: Record<string, any> = {
+        console,
+        Date,
+        Math,
+        Object,
+        Array,
+        String,
+        Number,
+        Boolean,
+        Error,
+        TypeError,
+        parseInt,
+        parseFloat,
+        isNaN,
+        isFinite,
+        encodeURIComponent,
+        decodeURIComponent,
+        RegExp: TrackedRegExp,
+      };
+      sandbox.globalThis = sandbox;
+      vm.createContext(sandbox);
+      vm.runInContext(coreEngineSrc, sandbox, { filename: 'CoreEngine.js' });
+
+      return {
+        core: sandbox.AutoGifterCore,
+        getRegExpCalls: () => regExpCalls,
+      };
+    }
+
+    it('records zero new RegExp() calls during module load and non-classification popup helper calls', () => {
+      const { core, getRegExpCalls } = loadInstrumentedCore();
+      expect(getRegExpCalls()).toBe(0);
+
+      // Exercise popup / non-classification helpers
+      expect(Array.isArray(core.getCatalog())).toBe(true);
+      expect(
+        core
+          .buildPartnerUrl('B07', { surface: 'ext_popup', occasion: 'birthday' })
+          .startsWith('https://')
+      ).toBe(true);
+      expect(core.parseLocalDateString('2026-11-15')).toEqual({ year: 2026, month: 11, day: 15 });
+      expect(core.normalizeRecipientKey("Sarah's")).toBe('sarah');
+      expect(typeof core.detectUserRegion('en-US')).toBe('string');
+      expect(core.formatReminderSummary([7, 1])).toBeTruthy();
+      expect(core.resolveOccasionCategory('birthday')).toBe('birthday');
+      expect(core.resolveOccasionCategory('milestone', '')).toBe('everyday');
+
+      expect(getRegExpCalls()).toBe(0);
+
+      // First classification call lazily compiles regexes once
+      const bday = core.classifyEvent("Sarah's Birthday 🎂");
+      expect(bday.isCelebration).toBe(true);
+      expect(bday.celebrationType).toBe('birthday');
+      expect(bday.recipientName).toBe('Sarah');
+      const compiledCount = getRegExpCalls();
+      expect(compiledCount).toBeGreaterThan(0);
+
+      // Subsequent calls reuse the cached regexes without recompiling
+      const anniv = core.classifyEvent('Wedding Anniversary 💍');
+      expect(anniv.isCelebration).toBe(true);
+      expect(anniv.celebrationType).toBe('anniversary');
+      expect(core.extractRecipientName("Dad's 60th Bday")).toBe('Dad');
+      expect(getRegExpCalls()).toBe(compiledCount);
+    });
+
+    it('lazily initializes regexes on first direct call to extractRecipientName, extractRecipientNameFromLine, cleanAndValidateName, or milestone resolveOccasionCategory', () => {
+      const env1 = loadInstrumentedCore();
+      expect(env1.getRegExpCalls()).toBe(0);
+      expect(env1.core.extractRecipientName("Sarah's Birthday 🎂")).toBe('Sarah');
+      const count1 = env1.getRegExpCalls();
+      expect(count1).toBeGreaterThan(0);
+      expect(env1.core.extractRecipientName("Mom's Birthday")).toBe('Mom');
+      expect(env1.getRegExpCalls()).toBe(count1);
+
+      const env2 = loadInstrumentedCore();
+      expect(env2.getRegExpCalls()).toBe(0);
+      expect(env2.core.extractRecipientNameFromLine('Birthday for Emma')).toBe('Emma');
+      expect(env2.getRegExpCalls()).toBe(count1);
+
+      const env3 = loadInstrumentedCore();
+      expect(env3.getRegExpCalls()).toBe(0);
+      expect(env3.core.cleanAndValidateName('Sarah')).toBe('Sarah');
+      expect(env3.core.cleanAndValidateName('Birthday')).toBeNull();
+      expect(env3.getRegExpCalls()).toBe(count1);
+
+      const env4 = loadInstrumentedCore();
+      expect(env4.getRegExpCalls()).toBe(0);
+      expect(env4.core.resolveOccasionCategory('milestone', 'Sympathy visit for Sarah')).toBe(
+        'sympathy'
+      );
+      expect(env4.core.resolveOccasionCategory('milestone', 'Get well soon John')).toBe('get_well');
+      expect(env4.getRegExpCalls()).toBe(count1);
+    });
+  });
 });
