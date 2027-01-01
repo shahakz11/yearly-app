@@ -456,7 +456,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     expect(flMetrics!.bouquetsHasVerticalScroll).toBe(false);
     expect(flMetrics!.heroCardFullyVisible).toBe(true);
 
-    // Verify Gift Cards tab is disabled by default (no verified gift card partner) and ArrowRight skips directly to Flowers
+    // Verify Gift Cards tab is hidden & disabled by default (no verified gift card partner) and ArrowRight skips directly to Flowers
+    await expect(gcTab).toBeHidden();
     await expect(gcTab).toBeDisabled();
     await expect(modal.locator('.autogifter-btn-giftcard')).toHaveCount(0);
     await expect(modal.locator('.autogifter-modal-disclosure')).toContainText('FloristOne');
@@ -4351,6 +4352,137 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await stubServiceWorkerAuthToken(null);
       if (!popup1.isClosed()) await popup1.close();
       if (popup2 && !popup2.isClosed()) await popup2.close();
+    }
+  });
+
+  test('Calendar gift modal hides unconfigured Gift Cards tab in North America, shows International empty state in GLOBAL, and switches cleanly when configured', async () => {
+    const popupPage = await context.newPage();
+    await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await popupPage.evaluate(async () => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.remove?.(['autogifter_partner_credentials'], () => resolve())
+      );
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.sync.set({ recipientRegion: 'US' }, () => resolve())
+      );
+    });
+
+    let calPage = await context.newPage();
+    try {
+      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+      const sarahBadge = calPage.locator(
+        '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+      );
+      await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+      await sarahBadge.click();
+
+      const modal = calPage.locator('#autogifter-modal');
+      await expect(modal).toBeVisible({ timeout: 5000 });
+
+      const allTab = modal.locator('#autogifter-tab-all');
+      const gcTab = modal.locator('#autogifter-tab-giftcards');
+      const flTab = modal.locator('#autogifter-tab-flowers');
+      const usPill = modal.locator('.autogifter-region-pill[data-region="US"]');
+      const globalPill = modal.locator('.autogifter-region-pill[data-region="GLOBAL"]');
+
+      // 1. North America (unconfigured): Gift Cards tab is hidden (no dead clickable button)
+      await expect(usPill).toHaveClass(/active/);
+      await expect(allTab).toBeVisible();
+      await expect(flTab).toBeVisible();
+      await expect(gcTab).toBeHidden();
+      await expect(gcTab).toBeDisabled();
+      await expect(allTab).toHaveAttribute('aria-selected', 'true');
+
+      // Clicking Flowers and back to All Gifts switches panels cleanly
+      await flTab.click();
+      await expect(flTab).toHaveAttribute('aria-selected', 'true');
+      await expect(modal.locator('#autogifter-panel-flowers')).toBeVisible();
+      await allTab.click();
+      await expect(allTab).toHaveAttribute('aria-selected', 'true');
+
+      // Verify :disabled CSS rule exists on .autogifter-tab-btn
+      const disabledCssPresent = await calPage.evaluate(() => {
+        const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+        const styleEl = root?.querySelector('style');
+        const css = styleEl?.textContent || '';
+        return css.includes('.autogifter-tab-btn:disabled') && css.includes('cursor: not-allowed');
+      });
+      expect(disabledCssPresent).toBe(true);
+
+      // 2. Switch to GLOBAL (International): Gift Cards tab unhides, activates, and renders International empty state
+      await globalPill.click();
+      await expect(globalPill).toHaveClass(/active/);
+      await expect(flTab).toBeHidden();
+      await expect(gcTab).toBeVisible();
+      await expect(gcTab).toBeEnabled();
+      await expect(gcTab).toHaveAttribute('aria-selected', 'true');
+      await expect(modal.locator('.autogifter-intl-empty-state')).toBeVisible();
+
+      // 3. Switch back to US & Canada: Gift Cards tab hides again and activeTab falls back from giftcards to all
+      await usPill.click();
+      await expect(usPill).toHaveClass(/active/);
+      await expect(gcTab).toBeHidden();
+      await expect(flTab).toBeVisible();
+      await expect(allTab).toHaveAttribute('aria-selected', 'true');
+      await expect(modal.locator('#autogifter-panel-flowers')).toBeVisible();
+
+      await calPage.close();
+
+      // 4. Configure verified gift card partner credentials and verify Gift Cards tab is visible & interactive in North America
+      await popupPage.evaluate(async () => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_partner_credentials: {
+                GIFTCARDS_COM_AFFILIATE_ID: 'pw_gc_test_id',
+              },
+            },
+            () => resolve()
+          )
+        );
+      });
+
+      calPage = await context.newPage();
+      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+      const sarahBadgeConfigured = calPage.locator(
+        '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+      );
+      await expect(sarahBadgeConfigured).toBeVisible({ timeout: 5000 });
+      await sarahBadgeConfigured.click();
+
+      const configuredModal = calPage.locator('#autogifter-modal');
+      await expect(configuredModal).toBeVisible({ timeout: 5000 });
+      const configuredGcTab = configuredModal.locator('#autogifter-tab-giftcards');
+      const configuredGcPanel = configuredModal.locator('#autogifter-panel-giftcards');
+      const configuredFlPanel = configuredModal.locator('#autogifter-panel-flowers');
+
+      await expect(configuredGcTab).toBeVisible();
+      await expect(configuredGcTab).toBeEnabled();
+      await configuredGcTab.click();
+      await expect(configuredGcTab).toHaveAttribute('aria-selected', 'true');
+      await expect(configuredGcPanel).toBeVisible();
+      await expect(configuredFlPanel).toBeHidden();
+      await expect(configuredModal.locator('.autogifter-btn-giftcard').first()).toBeVisible();
+    } finally {
+      await popupPage.evaluate(async () => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.remove?.(['autogifter_partner_credentials'], () => resolve())
+        );
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.sync.set({ recipientRegion: 'US' }, () => resolve())
+        );
+      });
+      if (!calPage.isClosed()) await calPage.close();
+      if (!popupPage.isClosed()) await popupPage.close();
     }
   });
 });
