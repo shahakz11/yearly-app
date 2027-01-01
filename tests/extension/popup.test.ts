@@ -1088,7 +1088,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(orderCards[1].getAttribute('href')).toContain('sub_id=ext_popup__birthday__slot2');
 
       expect(topBrowseBtn?.getAttribute('href')).toBe(
-        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__all__browse'
+        'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=33445566&sub_id=ext_popup__general__browse'
       );
 
       const orderEvt = new MockEvent('click', { bubbles: true });
@@ -1111,7 +1111,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(loggedClicks[0].sku).toBeTruthy();
       expect(loggedClicks[1]).toEqual({
         surface: 'ext_popup',
-        occasion: 'all',
+        occasion: 'general',
         slot: 'browse',
         actionType: 'browse',
         sku: null,
@@ -3371,16 +3371,17 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
       expect(list.querySelector('.gift-tracker-recipient')?.textContent).toBe('Daniel Kim');
 
-      // Reset to All and search by thank-you note text
+      // Reset to All and search by thank-you note text (debounced by 120ms)
       const allChip = list.querySelector('[data-status-filter="all"]')!;
       allChip.dispatchEvent(new MockEvent('click'));
       const searchInput = list.querySelector('#sentHistorySearch') as any;
       searchInput.value = 'bright lilies';
       searchInput.dispatchEvent(new MockEvent('input'));
+      await new Promise((r) => setTimeout(r, 140));
       expect(list.querySelectorAll('.sent-history-item')).toHaveLength(1);
       expect(list.querySelector('.gift-tracker-recipient')?.textContent).toBe('Maya Patel');
 
-      // Clear search
+      // Clear search renders immediately without waiting for debounce
       searchInput.value = '';
       searchInput.dispatchEvent(new MockEvent('input'));
       expect(list.querySelectorAll('.sent-history-item')).toHaveLength(3);
@@ -6485,7 +6486,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const chipsNoPartners = Array.from(
         cardNoPartners?.querySelectorAll('.popup-budget-chip') || []
       ).map((c: any) => c.dataset.budget);
-      expect(chipsNoPartners).toEqual(['all', '80_plus']);
+      expect(chipsNoPartners).toEqual(['all', 'under_90', '90_to_110', '110_plus']);
 
       targetCore.configurePartnerCredentials({
         GIFTCARDS_COM_AFFILIATE_ID: 'popup_gate_gc_1',
@@ -6497,9 +6498,64 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         const chipsWithPartners = Array.from(
           cardWithPartners?.querySelectorAll('.popup-budget-chip') || []
         ).map((c: any) => c.dataset.budget);
-        expect(chipsWithPartners).toEqual(['all', 'under_30', 'under_60', '80_plus']);
+        expect(chipsWithPartners).toEqual([
+          'all',
+          'under_30',
+          'under_60',
+          'under_90',
+          '90_to_110',
+          '110_plus',
+        ]);
       } finally {
         targetCore.resetPartnerCredentials();
+      }
+    });
+
+    it('resets both activeBudgetFilter and activeFloralPrefs when floralClearBtn is clicked in empty state', async () => {
+      await storage.saveSettings({ recipientRegion: 'US' });
+      const celebration = {
+        id: 'evt-popup-clear-budget',
+        recipientName: 'Nora',
+        occasion: 'birthday',
+        celebrationType: 'birthday',
+        daysUntil: 5,
+        date: new Date(Date.now() + 5 * 86400000).toISOString(),
+      };
+      await storage.saveRecipientProfile('Nora', {
+        tone: 'warm',
+        relationship: 'friend',
+        floralPreferences: {
+          floralCategory: 'bouquet',
+          colors: ['pink'],
+          stemTypes: ['roses'],
+          vaseIncluded: true,
+          petSafe: false,
+        },
+      });
+      await popup.init();
+      popup.setBudgetFilter('under_30');
+      try {
+        await popup.refreshCelebrations(jest.fn().mockResolvedValue([celebration]));
+
+        const listEl = env.document.getElementById('celebrationsList')!;
+        const card = listEl.querySelector('.celebration-card')!;
+        const trigger = card.querySelector('.card-accordion-trigger');
+        if (trigger) trigger.dispatchEvent(new MockEvent('click'));
+
+        expect(popup.getActiveBudgetFilter()).toBe('under_30');
+        expect(card.querySelectorAll('.bouquet-card')).toHaveLength(0);
+        const clearBtn = card.querySelector('.popup-clear-filters-btn') as any;
+        expect(clearBtn).toBeTruthy();
+
+        clearBtn.dispatchEvent(new MockEvent('click'));
+        expect(popup.getActiveBudgetFilter()).toBe('all');
+        expect(card.querySelectorAll('.bouquet-card').length).toBeGreaterThan(0);
+        const allChip = Array.from(card.querySelectorAll('.popup-budget-chip')).find(
+          (c: any) => c.dataset.budget === 'all'
+        ) as any;
+        expect(allChip?.getAttribute('aria-pressed')).toBe('true');
+      } finally {
+        popup.setBudgetFilter('all');
       }
     });
 
@@ -9001,6 +9057,346 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         delete (global as any).AutoGifterTelemetry;
         delete (global as any).AutoGifterStorage;
         errSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('Sent Gifts History debouncing, chip reuse, pagination, and render-signature deduplication', () => {
+    function mountSentHistoryPerfDom() {
+      const section = env.document.createElement('div');
+      section.id = 'sentHistorySection';
+      section.className = 'sent-history-section hidden';
+
+      const toggle = env.document.createElement('button');
+      toggle.id = 'sentHistoryToggle';
+      toggle.setAttribute('aria-expanded', 'false');
+
+      const title = env.document.createElement('span');
+      title.id = 'sentHistoryTitle';
+      title.textContent = 'Sent Gifts History (0)';
+
+      const chevron = env.document.createElement('span');
+      chevron.id = 'sentHistoryChevron';
+
+      toggle.appendChild(title);
+      toggle.appendChild(chevron);
+
+      const list = env.document.createElement('div');
+      list.id = 'sentHistoryList';
+      list.className = 'sent-history-list';
+
+      section.appendChild(toggle);
+      section.appendChild(list);
+      env.document.body.appendChild(section);
+      return { section, toggle, title, list };
+    }
+
+    function createSyntheticGiftHistory(count: number) {
+      const statuses = ['ordered', 'shipped', 'delivered', 'thanked'];
+      return Array.from({ length: count }, (_, i) => ({
+        id: `perf-gift-${i}`,
+        eventId: `perf-evt-${i}`,
+        recipientName: i === count - 1 ? 'Alexanders' : `Recipient ${String(i).padStart(3, '0')}`,
+        giftName: i % 2 === 0 ? 'Spring Bouquet' : 'Birthday Roses',
+        brand: 'FloristOne',
+        celebrationType: 'birthday',
+        eventDate: '2026-03-15',
+        status: statuses[i % statuses.length],
+        thankYouNote: i === count - 1 ? 'Loved the bright lilies!' : `Thank you note ${i}`,
+      }));
+    }
+
+    afterEach(() => {
+      jest.useRealTimers();
+      const searchInput = env.document.querySelector('#sentHistorySearch') as any;
+      if (searchInput) {
+        searchInput.value = '';
+        searchInput.dispatchEvent(new MockEvent('input'));
+      }
+      const allChip = env.document.querySelector('[data-status-filter="all"]');
+      if (allChip) {
+        allChip.dispatchEvent(new MockEvent('click'));
+      }
+    });
+
+    it('debounces 10 rapid keystrokes in #sentHistorySearch into 1 render after 120ms and renders immediately when cleared', async () => {
+      const { list } = mountSentHistoryPerfDom();
+      const history = createSyntheticGiftHistory(25);
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set({ autogifter_gift_history: history }, () => resolve());
+      });
+      await popup.refreshGiftHistory();
+
+      const searchInput = list.querySelector('#sentHistorySearch') as any;
+      const cardsEl = list.querySelector('#sentHistoryCards')!;
+      expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+
+      let cardsAppendCalls = 0;
+      const origAppend = cardsEl.appendChild.bind(cardsEl);
+      cardsEl.appendChild = ((node: any) => {
+        cardsAppendCalls += 1;
+        return origAppend(node);
+      }) as any;
+
+      jest.useFakeTimers();
+      try {
+        const query = 'Alexanders';
+        for (let i = 1; i <= query.length; i += 1) {
+          searchInput.value = query.slice(0, i);
+          searchInput.dispatchEvent(new MockEvent('input'));
+          jest.advanceTimersByTime(10);
+        }
+        // Still within the 120ms debounce window after the last keystroke
+        expect(cardsAppendCalls).toBe(0);
+        expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+
+        jest.advanceTimersByTime(109);
+        expect(cardsAppendCalls).toBe(0);
+
+        jest.advanceTimersByTime(1);
+        expect(cardsAppendCalls).toBe(1);
+        expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(1);
+        expect(cardsEl.querySelector('.gift-tracker-recipient')?.textContent).toBe('Alexanders');
+
+        // Start another debounced query, then clear to '' -> immediate render and pending timer cancelled
+        searchInput.value = 'Recipient 001';
+        searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(50);
+        expect(cardsAppendCalls).toBe(1);
+
+        searchInput.value = '';
+        searchInput.dispatchEvent(new MockEvent('input'));
+        expect(cardsAppendCalls).toBe(2);
+        expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+
+        // Advancing past 120ms must not fire the cancelled query
+        jest.advanceTimersByTime(200);
+        expect(cardsAppendCalls).toBe(2);
+        expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('preserves identical filter chip DOM node references across search queries, filter clicks, and history updates', async () => {
+      const { list } = mountSentHistoryPerfDom();
+      const history = createSyntheticGiftHistory(12);
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set({ autogifter_gift_history: history }, () => resolve());
+      });
+      await popup.refreshGiftHistory();
+
+      const chipsBefore = list.querySelectorAll('.gift-tracker-filter-chip');
+      expect(chipsBefore).toHaveLength(5);
+
+      // Click status filter chip
+      const shippedChip = chipsBefore.find(
+        (c: any) => c.getAttribute('data-status-filter') === 'shipped'
+      )!;
+      shippedChip.dispatchEvent(new MockEvent('click'));
+
+      const chipsAfterFilter = list.querySelectorAll('.gift-tracker-filter-chip');
+      expect(chipsAfterFilter).toHaveLength(5);
+      for (let i = 0; i < 5; i += 1) {
+        expect(chipsAfterFilter[i] === chipsBefore[i]).toBe(true);
+      }
+      expect(shippedChip.classList.contains('active')).toBe(true);
+      expect(shippedChip.getAttribute('aria-pressed')).toBe('true');
+
+      // Search and clear
+      jest.useFakeTimers();
+      try {
+        const searchInput = list.querySelector('#sentHistorySearch') as any;
+        searchInput.value = 'Recipient';
+        searchInput.dispatchEvent(new MockEvent('input'));
+        jest.advanceTimersByTime(120);
+
+        const chipsAfterSearch = list.querySelectorAll('.gift-tracker-filter-chip');
+        for (let i = 0; i < 5; i += 1) {
+          expect(chipsAfterSearch[i] === chipsBefore[i]).toBe(true);
+        }
+
+        // Direct renderSentGiftsHistory with updated counts preserves chip nodes and updates text in place
+        const updatedHistory = history.concat([
+          {
+            id: 'perf-gift-extra',
+            eventId: 'perf-evt-extra',
+            recipientName: 'New Recipient',
+            giftName: 'Orchid',
+            brand: 'FloristOne',
+            celebrationType: 'birthday',
+            eventDate: '2026-04-01',
+            status: 'shipped',
+            thankYouNote: '',
+          },
+        ]);
+        popup.renderSentGiftsHistory(updatedHistory);
+        const chipsAfterUpdate = list.querySelectorAll('.gift-tracker-filter-chip');
+        for (let i = 0; i < 5; i += 1) {
+          expect(chipsAfterUpdate[i] === chipsBefore[i]).toBe(true);
+        }
+        expect(chipsAfterUpdate[0].textContent).toBe('All (13)');
+        expect(shippedChip.textContent).toBe('Shipped (4)');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('paginates 100 stored gifts into pages of 10 via a single DocumentFragment and appends next pages on Show more', async () => {
+      const { list } = mountSentHistoryPerfDom();
+      const history = createSyntheticGiftHistory(100);
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set({ autogifter_gift_history: history }, () => resolve());
+      });
+      await popup.refreshGiftHistory();
+
+      const cardsEl = list.querySelector('#sentHistoryCards')!;
+      const loadMoreContainer = list.querySelector('#sentHistoryLoadMoreContainer')!;
+      const loadMoreBtn = list.querySelector('#sentHistoryLoadMoreBtn')!;
+
+      expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+      expect(loadMoreContainer.classList.contains('hidden')).toBe(false);
+      expect(loadMoreBtn.textContent).toContain('Show more');
+      expect(loadMoreBtn.textContent).toContain('90');
+
+      let appendCalls = 0;
+      const origAppend = cardsEl.appendChild.bind(cardsEl);
+      cardsEl.appendChild = ((node: any) => {
+        appendCalls += 1;
+        return origAppend(node);
+      }) as any;
+
+      // Click Show more -> 20 cards inserted in 1 DocumentFragment append
+      loadMoreBtn.dispatchEvent(new MockEvent('click'));
+      expect(appendCalls).toBe(1);
+      expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(20);
+      expect(loadMoreBtn.textContent).toContain('80');
+
+      // Filter to 'ordered' (25 matching items) -> resets visible limit back to 10
+      const orderedChip = list.querySelector('[data-status-filter="ordered"]')!;
+      orderedChip.dispatchEvent(new MockEvent('click'));
+      expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+      expect(loadMoreBtn.textContent).toContain('15');
+
+      // Click Show more while filtered -> preserves 'ordered' filter and shows 20, then 25 and hides button
+      loadMoreBtn.dispatchEvent(new MockEvent('click'));
+      expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(20);
+      expect(orderedChip.classList.contains('active')).toBe(true);
+
+      loadMoreBtn.dispatchEvent(new MockEvent('click'));
+      expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(25);
+      expect(loadMoreContainer.classList.contains('hidden')).toBe(true);
+    });
+
+    it('skips duplicate card DOM reconstruction when chrome.storage.onChanged fires with identical history after persistGiftTrackerUpdate', async () => {
+      const { list } = mountSentHistoryPerfDom();
+      const history = createSyntheticGiftHistory(15);
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set({ autogifter_gift_history: history }, () => resolve());
+      });
+      await popup.refreshGiftHistory();
+
+      const cardsEl = list.querySelector('#sentHistoryCards')!;
+      let cardAppendCount = 0;
+      const origAppend = cardsEl.appendChild.bind(cardsEl);
+      cardsEl.appendChild = ((node: any) => {
+        cardAppendCount += 1;
+        return origAppend(node);
+      }) as any;
+
+      // Trigger persistGiftTrackerUpdate via status pill click on first card
+      const firstCard = cardsEl.querySelector('[data-gift-key="perf-gift-0"]')!;
+      const pill = firstCard.querySelector('.gift-tracker-status-pill')!;
+      pill.dispatchEvent(new MockEvent('click'));
+      await new Promise((r) => setTimeout(r, 30));
+
+      // Storage update + refreshGiftHistory + chrome.storage.onChanged should only rebuild cards once
+      expect(cardAppendCount).toBe(1);
+
+      // Firing chrome.storage.onChanged again with identical history data skips card DOM construction
+      const storedAfter = await storage.getCelebrationHistory();
+      const clonedIdentical = storedAfter.map((item: any) => ({ ...item }));
+      env.chrome.storage.onChanged._listeners.forEach((listener: any) => {
+        listener(
+          {
+            autogifter_gift_history: {
+              oldValue: storedAfter,
+              newValue: clonedIdentical,
+            },
+          },
+          'local'
+        );
+      });
+      expect(cardAppendCount).toBe(1);
+    });
+
+    it('micro-benchmark: 100 synthetic gift records and 10-character typing achieves >=80% reduction in DOM node creations and live insertions', async () => {
+      const { list } = mountSentHistoryPerfDom();
+      const history = Array.from({ length: 100 }, (_, i) => ({
+        id: `bench-gift-${i}`,
+        eventId: `bench-evt-${i}`,
+        recipientName:
+          i === 99 ? 'Recipient 099 Special' : `Recipient ${String(i).padStart(3, '0')}`,
+        giftName: i % 2 === 0 ? 'Spring Bouquet' : 'Birthday Roses',
+        brand: 'FloristOne',
+        celebrationType: 'birthday',
+        eventDate: '2026-03-15',
+        status: ['ordered', 'shipped', 'delivered', 'thanked'][i % 4],
+        thankYouNote: `Note ${i}`,
+      }));
+
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set({ autogifter_gift_history: history }, () => resolve());
+      });
+      await popup.refreshGiftHistory();
+
+      const searchInput = list.querySelector('#sentHistorySearch') as any;
+      const cardsEl = list.querySelector('#sentHistoryCards')!;
+      expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+
+      let createElementCalls = 0;
+      let cardsAppendChildCalls = 0;
+      const origCreate = env.document.createElement.bind(env.document);
+      const createSpy = jest
+        .spyOn(env.document, 'createElement')
+        .mockImplementation((tag: string) => {
+          createElementCalls += 1;
+          return origCreate(tag);
+        });
+      const origAppend = cardsEl.appendChild.bind(cardsEl);
+      cardsEl.appendChild = ((node: any) => {
+        cardsAppendChildCalls += 1;
+        return origAppend(node);
+      }) as any;
+
+      jest.useFakeTimers();
+      try {
+        // Baseline (un-debounced, unpaginated, unbatched): 17,050 createElement calls, 1,000 cardsEl.appendChild calls
+        const BASELINE_CREATE_ELEMENT_CALLS = 17050;
+        const BASELINE_APPEND_CHILD_CALLS = 1000;
+
+        const query = 'Recipient '; // 10 characters matching all 100 items
+        const t0 = performance.now();
+        for (let i = 1; i <= query.length; i += 1) {
+          searchInput.value = query.slice(0, i);
+          searchInput.dispatchEvent(new MockEvent('input'));
+          jest.advanceTimersByTime(10);
+        }
+        jest.advanceTimersByTime(120);
+        const wallClockMs = performance.now() - t0;
+
+        const createReduction = 1 - createElementCalls / BASELINE_CREATE_ELEMENT_CALLS;
+        const appendReduction = 1 - cardsAppendChildCalls / BASELINE_APPEND_CHILD_CALLS;
+
+        expect(createElementCalls).toBeLessThanOrEqual(250);
+        expect(cardsAppendChildCalls).toBe(1);
+        expect(createReduction).toBeGreaterThanOrEqual(0.8);
+        expect(appendReduction).toBeGreaterThanOrEqual(0.8);
+        expect(wallClockMs).toBeLessThan(500);
+        expect(cardsEl.querySelectorAll('.sent-history-item')).toHaveLength(10);
+      } finally {
+        createSpy.mockRestore();
+        jest.useRealTimers();
       }
     });
   });

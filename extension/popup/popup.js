@@ -155,6 +155,48 @@
       return cleanLabel.replace(/:+$/, '').trim() + ': ' + cleanSuffix;
     }
 
+    function escapeCssAttrValue(val) {
+      return String(val || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"');
+    }
+
+    function restorePopupFocus(candidates, fallback, rootNode) {
+      var a11y = getA11yHelpers();
+      var queryRoot = rootNode || (typeof document !== 'undefined' ? document : null);
+      if (a11y && typeof a11y.restoreFocusAfterRender === 'function') {
+        return a11y.restoreFocusAfterRender({
+          rootNode: queryRoot,
+          candidates: candidates,
+          fallback: fallback,
+        });
+      }
+      var list = Array.isArray(candidates) ? candidates : [candidates];
+      for (var i = 0; i < list.length; i++) {
+        var el =
+          typeof list[i] === 'string' && queryRoot && typeof queryRoot.querySelector === 'function'
+            ? queryRoot.querySelector(list[i])
+            : list[i];
+        if (el && typeof el.focus === 'function') {
+          el.focus();
+          return el;
+        }
+      }
+      if (fallback) {
+        var fb =
+          typeof fallback === 'string' && queryRoot && typeof queryRoot.querySelector === 'function'
+            ? queryRoot.querySelector(fallback)
+            : fallback;
+        if (fb && typeof fb.focus === 'function') {
+          fb.focus();
+          return fb;
+        }
+      }
+      return null;
+    }
+
+    var pendingGiftTrackerFocus = null;
+
     function getAriaCompositeController() {
       if (typeof AutoGifterAriaCompositeController !== 'undefined')
         return AutoGifterAriaCompositeController;
@@ -771,6 +813,22 @@
     var giftTrackerEditingNoteKey = null;
     var giftTrackerEditingTrackingKey = null;
     var giftTrackerFeedback = null;
+    var SENT_HISTORY_PAGE_SIZE = 10;
+    var sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+    var sentHistorySearchDebounceTimer = null;
+    var sentHistoryCacheRef = null;
+    var sentHistoryCache = null;
+    var lastSentHistoryRenderSignature = null;
+    var lastSentHistoryCardsEl = null;
+    var lastSentHistoryListEl = null;
+    var lastSentHistoryInputRef = null;
+    var SENT_HISTORY_FILTER_DEFS = [
+      { id: 'all', label: 'All' },
+      { id: 'ordered', label: 'Ordered' },
+      { id: 'shipped', label: 'Shipped' },
+      { id: 'delivered', label: 'Delivered' },
+      { id: 'thanked', label: 'Thanked' },
+    ];
     var loadedRecipientProfiles = {};
     var renderedProfileControllers = [];
     var activeDeliveryCountdownTimers = [];
@@ -793,8 +851,14 @@
     }
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('pagehide', clearDeliveryCountdownTimers);
-      window.addEventListener('unload', clearDeliveryCountdownTimers);
+      window.addEventListener('pagehide', function () {
+        clearDeliveryCountdownTimers();
+        clearSentHistorySearchDebounceTimer();
+      });
+      window.addEventListener('unload', function () {
+        clearDeliveryCountdownTimers();
+        clearSentHistorySearchDebounceTimer();
+      });
     }
     var NOTES_SAVE_DEBOUNCE_MS = 400;
     var SEARCH_DEBOUNCE_MS = 120;
@@ -813,6 +877,13 @@
       if (searchDebounceTimer) {
         clearTimeout(searchDebounceTimer);
         searchDebounceTimer = null;
+      }
+    }
+
+    function clearSentHistorySearchDebounceTimer() {
+      if (sentHistorySearchDebounceTimer) {
+        clearTimeout(sentHistorySearchDebounceTimer);
+        sentHistorySearchDebounceTimer = null;
       }
     }
 
@@ -2156,7 +2227,7 @@
               ? normalizeHttpsUrl(
                   core.getFloristOneBrowseUrl({
                     surface: 'ext_popup',
-                    occasion: 'all',
+                    occasion: 'general',
                     slot: 'browse',
                     affiliateId: getConfiguredAffiliateId(core),
                   })
@@ -2925,6 +2996,68 @@
       return '';
     }
 
+    function resolveUpcomingReorderDeliveryDate(entry, core) {
+      var now = new Date();
+      var todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      var entryNameKey = normalizeProfileRecipientKey(entry && entry.recipientName);
+      var entryType = String((entry && entry.celebrationType) || '')
+        .trim()
+        .toLowerCase();
+      var list = Array.isArray(loadedCelebrations) ? loadedCelebrations : [];
+      var bestMatchDate = '';
+      var bestMatchDiff = Infinity;
+      for (var i = 0; i < list.length; i++) {
+        var ev = list[i];
+        if (!ev || !ev.date) continue;
+        var evNameKey = normalizeProfileRecipientKey(ev.recipientName);
+        if (!entryNameKey || evNameKey !== entryNameKey) continue;
+        var evType = String(ev.celebrationType || '')
+          .trim()
+          .toLowerCase();
+        if (entryType && evType && entryType !== evType) continue;
+        var m = String(ev.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) continue;
+        var evUtc = Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+        var diff = evUtc - todayUtc;
+        if (diff >= 0 && diff < bestMatchDiff) {
+          bestMatchDiff = diff;
+          bestMatchDate = m[1] + '-' + m[2] + '-' + m[3];
+        }
+      }
+      if (bestMatchDate) {
+        return bestMatchDate;
+      }
+      var rawDate = String((entry && (entry.eventDate || entry.date)) || '').trim();
+      var dm = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!dm) return '';
+      var year = parseInt(dm[1], 10);
+      var month = parseInt(dm[2], 10);
+      var day = parseInt(dm[3], 10);
+      var isLeap = function (y) {
+        return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+      };
+      var eventUtc = Date.UTC(year, month - 1, day);
+      if (eventUtc < todayUtc) {
+        year = now.getFullYear();
+        if (month === 2 && day === 29) {
+          if (!isLeap(year) || Date.UTC(year, 1, 29) < todayUtc) {
+            year += 1;
+            while (!isLeap(year)) year += 1;
+          }
+        } else if (Date.UTC(year, month - 1, day) < todayUtc) {
+          year += 1;
+        }
+      }
+      var pad2 = function (n) {
+        return n < 10 ? '0' + n : String(n);
+      };
+      var candidateIso = String(year) + '-' + pad2(month) + '-' + pad2(day);
+      if (core && typeof core.resolveSafeDeliveryDateIso === 'function') {
+        return core.resolveSafeDeliveryDateIso(candidateIso, { now: now }) || candidateIso;
+      }
+      return candidateIso;
+    }
+
     function buildGiftReorderUrl(entry) {
       var core = getCoreEngine();
       var region = getActiveRegion();
@@ -2939,6 +3072,15 @@
         core && typeof core.FLORIST_ONE_AFFILIATE_ID === 'string'
           ? core.FLORIST_ONE_AFFILIATE_ID
           : '2026097209';
+      var reorderDeliveryDate = resolveUpcomingReorderDeliveryDate(entry, core);
+      var recipientProfile =
+        entry && entry.recipientName ? getLoadedRecipientProfile(entry.recipientName) : null;
+      var reorderDeliveryZip =
+        (entry && typeof entry.deliveryZip === 'string' && entry.deliveryZip.trim()) ||
+        (recipientProfile &&
+          typeof recipientProfile.deliveryZip === 'string' &&
+          recipientProfile.deliveryZip.trim()) ||
+        '';
 
       var safeStoredReorder = sanitizePopupHttpsUrl(entry && entry.reorderUrl, 200);
       if (safeStoredReorder) {
@@ -2953,6 +3095,9 @@
                 surface: 'ext_popup',
                 occasion: occasion,
                 slot: 'reorder',
+                deliveryDate: reorderDeliveryDate || undefined,
+                deliveryZip: reorderDeliveryZip || undefined,
+                region: region,
               }),
               512
             );
@@ -2990,6 +3135,9 @@
             surface: 'ext_popup',
             occasion: occasion,
             slot: 'reorder',
+            deliveryDate: reorderDeliveryDate || undefined,
+            deliveryZip: reorderDeliveryZip || undefined,
+            region: region,
           }),
           512
         );
@@ -3017,11 +3165,185 @@
       );
     }
 
+    function getNormalizedSentHistoryCache(rawItems) {
+      if (sentHistoryCacheRef === rawItems && sentHistoryCache !== null) {
+        return sentHistoryCache;
+      }
+      var items = [];
+      var haystacks = [];
+      var counts = {
+        all: rawItems.length,
+        ordered: 0,
+        shipped: 0,
+        delivered: 0,
+        thanked: 0,
+      };
+      for (var i = 0; i < rawItems.length; i++) {
+        var rec = rawItems[i];
+        var st = normalizePopupGiftStatus(rec && rec.status);
+        var normalized = Object.assign({}, rec, { status: st });
+        items.push(normalized);
+        if (typeof counts[st] === 'number') {
+          counts[st] += 1;
+        }
+        haystacks.push(
+          [
+            normalized.recipientName || '',
+            normalized.giftName || '',
+            normalized.brand || '',
+            normalized.thankYouNote || '',
+          ]
+            .join(' ')
+            .toLowerCase()
+        );
+      }
+      sentHistoryCacheRef = rawItems;
+      sentHistoryCache = {
+        items: items,
+        counts: counts,
+        haystacks: haystacks,
+      };
+      return sentHistoryCache;
+    }
+
+    function ensureSentHistoryFilterChips(chipsEl) {
+      if (!chipsEl) return [];
+      var existing =
+        typeof chipsEl.querySelectorAll === 'function'
+          ? chipsEl.querySelectorAll('.gift-tracker-filter-chip')
+          : [];
+      if (existing.length === SENT_HISTORY_FILTER_DEFS.length) {
+        return existing;
+      }
+      chipsEl.innerHTML = '';
+      var chipNodes = [];
+      SENT_HISTORY_FILTER_DEFS.forEach(function (def) {
+        var chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className =
+          'gift-tracker-filter-chip' + (giftTrackerStatusFilter === def.id ? ' active' : '');
+        chip.setAttribute('data-status-filter', def.id);
+        chip.setAttribute('aria-pressed', giftTrackerStatusFilter === def.id ? 'true' : 'false');
+        chip.textContent = def.label + ' (0)';
+        chip.addEventListener('click', function () {
+          clearSentHistorySearchDebounceTimer();
+          if (giftTrackerStatusFilter !== def.id) {
+            giftTrackerStatusFilter = def.id;
+            sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+          }
+          renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
+        });
+        chipsEl.appendChild(chip);
+        chipNodes.push(chip);
+      });
+      return chipNodes;
+    }
+
+    function updateSentHistoryFilterChips(chipsEl, counts) {
+      if (!chipsEl) return;
+      var chipNodes = ensureSentHistoryFilterChips(chipsEl);
+      for (var i = 0; i < SENT_HISTORY_FILTER_DEFS.length; i++) {
+        var def = SENT_HISTORY_FILTER_DEFS[i];
+        var chip = chipNodes[i];
+        if (!chip) continue;
+        var nextText = def.label + ' (' + counts[def.id] + ')';
+        if (chip.textContent !== nextText) {
+          chip.textContent = nextText;
+        }
+        var isActive = giftTrackerStatusFilter === def.id;
+        if (isActive && !chip.classList.contains('active')) {
+          chip.classList.add('active');
+        } else if (!isActive && chip.classList.contains('active')) {
+          chip.classList.remove('active');
+        }
+        var nextPressed = isActive ? 'true' : 'false';
+        if (chip.getAttribute('aria-pressed') !== nextPressed) {
+          chip.setAttribute('aria-pressed', nextPressed);
+        }
+      }
+    }
+
+    function buildSentHistoryRenderSignature(
+      visibleItems,
+      filteredCount,
+      counts,
+      normalizedQuery,
+      statusFilter,
+      visibleLimit
+    ) {
+      var list = Array.isArray(visibleItems) ? visibleItems : [];
+      var activeReg = String(getActiveRegion() || '');
+      var core = getCoreEngine();
+      var activePartnerIds = '';
+      if (core && typeof core.getActivePartners === 'function') {
+        try {
+          var partners = core.getActivePartners({
+            category: 'digital_gift_card',
+            region: activeReg,
+          });
+          if (Array.isArray(partners) && partners.length > 0) {
+            activePartnerIds = partners
+              .map(function (p) {
+                return p && p.id ? String(p.id) : '';
+              })
+              .join(',');
+          }
+        } catch (_) {}
+      }
+      var feedbackSig = giftTrackerFeedback
+        ? [
+            giftTrackerFeedback.key || '',
+            giftTrackerFeedback.message || '',
+            giftTrackerFeedback.isError ? '1' : '0',
+          ].join('\u001f')
+        : '';
+      var parts = [
+        String((counts && counts.all) || 0),
+        String((counts && counts.ordered) || 0),
+        String((counts && counts.shipped) || 0),
+        String((counts && counts.delivered) || 0),
+        String((counts && counts.thanked) || 0),
+        String(statusFilter || 'all'),
+        String(normalizedQuery || ''),
+        String(visibleLimit || SENT_HISTORY_PAGE_SIZE),
+        String(filteredCount || 0),
+        String(giftTrackerEditingNoteKey || ''),
+        String(giftTrackerEditingTrackingKey || ''),
+        feedbackSig,
+        activeReg,
+        activePartnerIds,
+      ];
+      for (var i = 0; i < list.length; i++) {
+        var entry = list[i] || {};
+        var entryKey = getGiftHistoryEntryKey(entry, i);
+        parts.push(
+          [
+            entryKey,
+            normalizePopupGiftStatus(entry.status),
+            entry.recipientName || '',
+            entry.giftName || '',
+            entry.brand || '',
+            entry.celebrationType || '',
+            entry.eventDate || '',
+            entry.timestamp != null ? String(entry.timestamp) : '',
+            entry.trackingUrl || '',
+            entry.thankYouNote || '',
+            entry.giftCode || '',
+            entry.reorderUrl || '',
+            entry.partnerId || '',
+          ].join('\u001f')
+        );
+      }
+      return parts.join('\u001e');
+    }
+
     function ensureSentHistoryContainers(listEl) {
       var controlsEl = listEl.querySelector('#sentHistoryControls');
       var searchInput = listEl.querySelector('#sentHistorySearch');
       var chipsEl = listEl.querySelector('#sentHistoryFilterChips');
       var cardsEl = listEl.querySelector('#sentHistoryCards');
+      var loadMoreContainer = listEl.querySelector('#sentHistoryLoadMoreContainer');
+      var loadMoreBtn = listEl.querySelector('#sentHistoryLoadMoreBtn');
 
       if (!controlsEl) {
         controlsEl = document.createElement('div');
@@ -3045,9 +3367,12 @@
         chipsEl.className = 'gift-tracker-filter-chips';
         chipsEl.setAttribute('role', 'group');
         chipsEl.setAttribute('aria-label', 'Filter sent gifts by status');
+        ensureSentHistoryFilterChips(chipsEl);
         controlsEl.appendChild(chipsEl);
 
         listEl.appendChild(controlsEl);
+      } else if (chipsEl) {
+        ensureSentHistoryFilterChips(chipsEl);
       }
 
       if (!cardsEl) {
@@ -3057,11 +3382,42 @@
         listEl.appendChild(cardsEl);
       }
 
+      if (!loadMoreContainer) {
+        loadMoreContainer = document.createElement('div');
+        loadMoreContainer.id = 'sentHistoryLoadMoreContainer';
+        loadMoreContainer.className = 'load-more-container sent-history-load-more hidden';
+
+        loadMoreBtn = document.createElement('button');
+        loadMoreBtn.type = 'button';
+        loadMoreBtn.id = 'sentHistoryLoadMoreBtn';
+        loadMoreBtn.className = 'btn-load-more sent-history-load-more-btn';
+        loadMoreBtn.textContent = 'Show more';
+        loadMoreContainer.appendChild(loadMoreBtn);
+        listEl.appendChild(loadMoreContainer);
+      }
+
       if (searchInput && !searchInput.dataset.trackerSearchBound) {
         searchInput.dataset.trackerSearchBound = 'true';
         searchInput.addEventListener('input', function () {
+          clearSentHistorySearchDebounceTimer();
           giftTrackerSearchQuery = String(searchInput.value || '');
-          renderSentGiftsHistory(loadedGiftHistory);
+          sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+          if (giftTrackerSearchQuery === '') {
+            renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
+          } else {
+            sentHistorySearchDebounceTimer = setTimeout(function () {
+              sentHistorySearchDebounceTimer = null;
+              renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
+            }, SEARCH_DEBOUNCE_MS);
+          }
+        });
+      }
+
+      if (loadMoreBtn && !loadMoreBtn.dataset.trackerLoadMoreBound) {
+        loadMoreBtn.dataset.trackerLoadMoreBound = 'true';
+        loadMoreBtn.addEventListener('click', function () {
+          sentHistoryVisibleLimit += SENT_HISTORY_PAGE_SIZE;
+          renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
         });
       }
 
@@ -3070,6 +3426,8 @@
         searchInput: searchInput,
         chipsEl: chipsEl,
         cardsEl: cardsEl,
+        loadMoreContainer: loadMoreContainer,
+        loadMoreBtn: loadMoreBtn,
       };
     }
 
@@ -3124,31 +3482,59 @@
       );
     }
 
+    function giftCardChildSelector(entryKey, childSelector) {
+      return (
+        '.gift-tracker-card[data-gift-key="' + escapeCssAttrValue(entryKey) + '"] ' + childSelector
+      );
+    }
+
+    function consumePendingGiftTrackerFocus(listEl) {
+      if (!pendingGiftTrackerFocus) return;
+      var pending = pendingGiftTrackerFocus;
+      pendingGiftTrackerFocus = null;
+      restorePopupFocus(
+        pending.candidates,
+        pending.fallback || '#sentHistorySearch',
+        pending.rootNode || listEl || (typeof document !== 'undefined' ? document : null)
+      );
+    }
+
     function renderSentGiftsHistory(historyList) {
-      if (typeof document === 'undefined') return;
+      if (typeof document === 'undefined') return false;
       var section = document.getElementById('sentHistorySection');
       var titleEl = document.getElementById('sentHistoryTitle');
       var listEl = document.getElementById('sentHistoryList');
-      if (!section || !titleEl || !listEl) return;
+      if (!section || !titleEl || !listEl) return false;
 
       var rawItems = Array.isArray(historyList) ? historyList : loadedGiftHistory;
-      var items = rawItems.map(function (rec) {
-        return Object.assign({}, rec, {
-          status: normalizePopupGiftStatus(rec && rec.status),
-        });
-      });
+      lastSentHistoryInputRef = rawItems;
+      var cached = getNormalizedSentHistoryCache(rawItems);
+      var items = cached.items;
+      var counts = cached.counts;
+      var haystacks = cached.haystacks;
 
-      titleEl.textContent = 'Sent Gifts History (' + items.length + ')';
+      var nextTitle = 'Sent Gifts History (' + items.length + ')';
+      if (titleEl.textContent !== nextTitle) {
+        titleEl.textContent = nextTitle;
+      }
 
       if (items.length === 0) {
         section.classList.add('hidden');
+        sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+        lastSentHistoryRenderSignature = null;
+        lastSentHistoryCardsEl = null;
+        lastSentHistoryListEl = null;
         var existingCards = listEl.querySelector('#sentHistoryCards');
         if (existingCards) {
           existingCards.innerHTML = '';
         } else {
           listEl.innerHTML = '';
         }
-        return;
+        var existingLoadMore = listEl.querySelector('#sentHistoryLoadMoreContainer');
+        if (existingLoadMore) {
+          existingLoadMore.classList.add('hidden');
+        }
+        return true;
       }
 
       section.classList.remove('hidden');
@@ -3156,76 +3542,101 @@
       var searchInput = containers.searchInput;
       var chipsEl = containers.chipsEl;
       var cardsEl = containers.cardsEl;
+      var loadMoreContainer = containers.loadMoreContainer;
+      var loadMoreBtn = containers.loadMoreBtn;
 
       if (searchInput && searchInput.value !== giftTrackerSearchQuery) {
         searchInput.value = giftTrackerSearchQuery;
       }
 
-      // Compute accurate counts across all tracked gifts
-      var counts = {
-        all: items.length,
-        ordered: 0,
-        shipped: 0,
-        delivered: 0,
-        thanked: 0,
-      };
-      items.forEach(function (entry) {
-        var st = normalizePopupGiftStatus(entry.status);
-        if (typeof counts[st] === 'number') {
-          counts[st] += 1;
-        }
-      });
+      // Update persistent status filter chips in place
+      updateSentHistoryFilterChips(chipsEl, counts);
 
-      // Render status filter chips
-      if (chipsEl) {
-        chipsEl.innerHTML = '';
-        var filterDefs = [
-          { id: 'all', label: 'All' },
-          { id: 'ordered', label: 'Ordered' },
-          { id: 'shipped', label: 'Shipped' },
-          { id: 'delivered', label: 'Delivered' },
-          { id: 'thanked', label: 'Thanked' },
-        ];
-        filterDefs.forEach(function (def) {
-          var chip = document.createElement('button');
-          chip.type = 'button';
-          chip.className =
-            'gift-tracker-filter-chip' + (giftTrackerStatusFilter === def.id ? ' active' : '');
-          chip.setAttribute('data-status-filter', def.id);
-          chip.setAttribute('aria-pressed', giftTrackerStatusFilter === def.id ? 'true' : 'false');
-          chip.textContent = def.label + ' (' + counts[def.id] + ')';
-          chip.addEventListener('click', function () {
-            giftTrackerStatusFilter = def.id;
-            renderSentGiftsHistory(loadedGiftHistory);
-          });
-          chipsEl.appendChild(chip);
-        });
-      }
-
-      // Apply search and status filter
+      // Apply status and cached-haystack search filter
       var q = String(giftTrackerSearchQuery || '')
         .trim()
         .toLowerCase();
-      var filteredItems = items.filter(function (entry) {
-        var st = normalizePopupGiftStatus(entry.status);
-        if (giftTrackerStatusFilter !== 'all' && st !== giftTrackerStatusFilter) {
-          return false;
+      var filteredItems = [];
+      for (var i = 0; i < items.length; i++) {
+        var candidate = items[i];
+        if (giftTrackerStatusFilter !== 'all' && candidate.status !== giftTrackerStatusFilter) {
+          continue;
         }
-        if (q) {
-          var haystack = [
-            entry.recipientName || '',
-            entry.giftName || '',
-            entry.brand || '',
-            entry.thankYouNote || '',
-          ]
-            .join(' ')
-            .toLowerCase();
-          if (haystack.indexOf(q) === -1) {
-            return false;
+        if (q && haystacks[i].indexOf(q) === -1) {
+          continue;
+        }
+        filteredItems.push(candidate);
+      }
+
+      var visibleItems = filteredItems.slice(0, sentHistoryVisibleLimit);
+      var nextSignature = buildSentHistoryRenderSignature(
+        visibleItems,
+        filteredItems.length,
+        counts,
+        q,
+        giftTrackerStatusFilter,
+        sentHistoryVisibleLimit
+      );
+
+      if (
+        lastSentHistoryRenderSignature !== null &&
+        nextSignature === lastSentHistoryRenderSignature &&
+        lastSentHistoryCardsEl === cardsEl &&
+        lastSentHistoryListEl === listEl
+      ) {
+        consumePendingGiftTrackerFocus(listEl);
+        return false;
+      }
+
+      var autoCapturedGiftFocus = null;
+      if (
+        !pendingGiftTrackerFocus &&
+        typeof document !== 'undefined' &&
+        document.activeElement &&
+        typeof cardsEl.contains === 'function' &&
+        cardsEl.contains(document.activeElement)
+      ) {
+        var activeNode = document.activeElement;
+        var activeCard =
+          typeof activeNode.closest === 'function'
+            ? activeNode.closest('.gift-tracker-card[data-gift-key]')
+            : null;
+        var activeGiftKey = activeCard ? activeCard.getAttribute('data-gift-key') || '' : '';
+        var controlSelectors = [
+          '.gift-tracker-status-pill',
+          '.gift-tracker-tracking-input',
+          '.gift-tracker-note-input',
+          '.gift-tracker-edit-tracking-btn',
+          '.gift-tracker-add-tracking-btn',
+          '.gift-tracker-edit-note-btn',
+          '.gift-tracker-add-note-btn',
+          '.gift-tracker-save-tracking-btn',
+          '.gift-tracker-save-note-btn',
+          '.gift-tracker-cancel-btn',
+          '.gift-tracker-undo-btn',
+        ];
+        var matchedCtrlSel = '';
+        for (var csi = 0; csi < controlSelectors.length; csi++) {
+          if (
+            typeof activeNode.matches === 'function' &&
+            activeNode.matches(controlSelectors[csi])
+          ) {
+            matchedCtrlSel = controlSelectors[csi];
+            break;
           }
         }
-        return true;
-      });
+        if (activeGiftKey && matchedCtrlSel) {
+          autoCapturedGiftFocus = {
+            candidates: [
+              giftCardChildSelector(activeGiftKey, matchedCtrlSel),
+              giftCardChildSelector(activeGiftKey, '.gift-tracker-status-pill'),
+              '.gift-tracker-status-pill',
+            ],
+            fallback: '#sentHistorySearch',
+            rootNode: listEl,
+          };
+        }
+      }
 
       cardsEl.innerHTML = '';
       if (filteredItems.length === 0) {
@@ -3233,10 +3644,22 @@
         emptyEl.className = 'gift-tracker-empty';
         emptyEl.textContent = 'No sent gifts match your filter.';
         cardsEl.appendChild(emptyEl);
-        return;
+        if (loadMoreContainer) {
+          loadMoreContainer.classList.add('hidden');
+        }
+        lastSentHistoryRenderSignature = nextSignature;
+        lastSentHistoryCardsEl = cardsEl;
+        lastSentHistoryListEl = listEl;
+        consumePendingGiftTrackerFocus(listEl);
+        return true;
       }
 
-      filteredItems.forEach(function (entry, idx) {
+      var cardsFragment =
+        typeof document.createDocumentFragment === 'function'
+          ? document.createDocumentFragment()
+          : cardsEl;
+
+      visibleItems.forEach(function (entry, idx) {
         var entryKey = getGiftHistoryEntryKey(entry, idx);
         var status = normalizePopupGiftStatus(entry.status);
         var statusLabel = GIFT_TRACKER_STATUS_LABELS[status] || 'Ordered';
@@ -3313,6 +3736,15 @@
         statusPill.addEventListener('click', async function () {
           var nextStatus = getNextPopupGiftStatus(status);
           statusPill.disabled = true;
+          pendingGiftTrackerFocus = {
+            candidates: [
+              giftCardChildSelector(entryKey, '.gift-tracker-status-pill'),
+              '.gift-tracker-status-pill',
+              '#sentHistoryFilterChips button.active',
+            ],
+            fallback: '#sentHistorySearch',
+            rootNode: listEl,
+          };
           await persistGiftTrackerUpdate(
             entry,
             entryKey,
@@ -3339,7 +3771,19 @@
           editTrackBtn.textContent = 'Edit';
           editTrackBtn.setAttribute('aria-label', 'Edit tracking URL');
           editTrackBtn.addEventListener('click', function () {
-            giftTrackerEditingTrackingKey = isEditingTracking ? null : entryKey;
+            var opening = !isEditingTracking;
+            giftTrackerEditingTrackingKey = opening ? entryKey : null;
+            pendingGiftTrackerFocus = {
+              candidates: opening
+                ? [giftCardChildSelector(entryKey, '.gift-tracker-tracking-input')]
+                : [
+                    giftCardChildSelector(entryKey, '.gift-tracker-edit-tracking-btn'),
+                    giftCardChildSelector(entryKey, '.gift-tracker-add-tracking-btn'),
+                    giftCardChildSelector(entryKey, '.gift-tracker-status-pill'),
+                  ],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             renderSentGiftsHistory(loadedGiftHistory);
           });
           trackingWrap.appendChild(editTrackBtn);
@@ -3349,13 +3793,44 @@
           addTrackBtn.className = 'gift-tracker-inline-link gift-tracker-add-tracking-btn';
           addTrackBtn.textContent = '+ Add tracking';
           addTrackBtn.addEventListener('click', function () {
-            giftTrackerEditingTrackingKey = isEditingTracking ? null : entryKey;
+            var opening = !isEditingTracking;
+            giftTrackerEditingTrackingKey = opening ? entryKey : null;
+            pendingGiftTrackerFocus = {
+              candidates: opening
+                ? [giftCardChildSelector(entryKey, '.gift-tracker-tracking-input')]
+                : [
+                    giftCardChildSelector(entryKey, '.gift-tracker-add-tracking-btn'),
+                    giftCardChildSelector(entryKey, '.gift-tracker-edit-tracking-btn'),
+                    giftCardChildSelector(entryKey, '.gift-tracker-status-pill'),
+                  ],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             renderSentGiftsHistory(loadedGiftHistory);
           });
           trackingWrap.appendChild(addTrackBtn);
         }
         statusRow.appendChild(trackingWrap);
         card.appendChild(statusRow);
+
+        var trackErrorId =
+          'gift-tracker-error-' + String(entryKey || idx).replace(/[^a-zA-Z0-9_-]/g, '-');
+        var cardFeedbackEl = null;
+        function ensureCardFeedbackEl() {
+          if (cardFeedbackEl && cardFeedbackEl.parentNode === card) {
+            return cardFeedbackEl;
+          }
+          cardFeedbackEl = document.createElement('div');
+          cardFeedbackEl.id = trackErrorId;
+          cardFeedbackEl.className = 'gift-tracker-feedback hidden';
+          cardFeedbackEl.setAttribute('role', 'status');
+          if (footerRow && footerRow.parentNode === card) {
+            card.insertBefore(cardFeedbackEl, footerRow);
+          } else {
+            card.appendChild(cardFeedbackEl);
+          }
+          return cardFeedbackEl;
+        }
 
         // Inline tracking URL editor
         if (isEditingTracking) {
@@ -3364,11 +3839,34 @@
 
           var trackInput = document.createElement('input');
           trackInput.type = 'url';
+          trackInput.id = trackErrorId + '-input';
           trackInput.className = 'gift-tracker-inline-input gift-tracker-tracking-input';
           trackInput.placeholder = 'https://carrier.example/track/123';
           trackInput.maxLength = 200;
           trackInput.value = validTrackingUrl || '';
           trackInput.setAttribute('aria-label', 'Order tracking HTTPS URL');
+          trackInput.addEventListener('input', function () {
+            if (trackInput.getAttribute('aria-invalid') === 'true') {
+              var a11y = getA11yHelpers();
+              if (a11y && typeof a11y.clearFieldValidationError === 'function') {
+                a11y.clearFieldValidationError(trackInput, cardFeedbackEl);
+              } else {
+                trackInput.removeAttribute('aria-invalid');
+                trackInput.removeAttribute('aria-describedby');
+                if (cardFeedbackEl) {
+                  cardFeedbackEl.textContent = '';
+                  cardFeedbackEl.classList.add('hidden');
+                }
+              }
+              if (
+                giftTrackerFeedback &&
+                giftTrackerFeedback.key === entryKey &&
+                giftTrackerFeedback.isError
+              ) {
+                giftTrackerFeedback = null;
+              }
+            }
+          });
           trackEditor.appendChild(trackInput);
 
           var trackEditorBtns = document.createElement('div');
@@ -3381,11 +3879,37 @@
           saveTrackBtn.addEventListener('click', async function () {
             var val = String(trackInput.value || '').trim();
             if (val && !sanitizePopupHttpsUrl(val, 200)) {
-              setGiftTrackerFeedback(entryKey, 'Tracking link must be a valid https:// URL.', true);
-              renderSentGiftsHistory(loadedGiftHistory);
+              var errMsg = 'Tracking link must be a valid https:// URL.';
+              setGiftTrackerFeedback(entryKey, errMsg, true);
+              var fbNode = ensureCardFeedbackEl();
+              fbNode.className = 'gift-tracker-feedback gift-tracker-feedback--error';
+              fbNode.setAttribute('role', 'alert');
+              var a11y = getA11yHelpers();
+              if (a11y && typeof a11y.setFieldValidationError === 'function') {
+                a11y.setFieldValidationError(trackInput, fbNode, errMsg, {
+                  errorId: trackErrorId,
+                  role: 'alert',
+                });
+              } else {
+                fbNode.id = trackErrorId;
+                fbNode.textContent = errMsg;
+                fbNode.classList.remove('hidden');
+                trackInput.setAttribute('aria-invalid', 'true');
+                trackInput.setAttribute('aria-describedby', trackErrorId);
+                if (typeof trackInput.focus === 'function') trackInput.focus();
+              }
               return;
             }
             giftTrackerEditingTrackingKey = null;
+            pendingGiftTrackerFocus = {
+              candidates: [
+                giftCardChildSelector(entryKey, '.gift-tracker-edit-tracking-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-add-tracking-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-status-pill'),
+              ],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             await persistGiftTrackerUpdate(
               entry,
               entryKey,
@@ -3400,6 +3924,22 @@
           cancelTrackBtn.textContent = 'Cancel';
           cancelTrackBtn.addEventListener('click', function () {
             giftTrackerEditingTrackingKey = null;
+            if (
+              giftTrackerFeedback &&
+              giftTrackerFeedback.key === entryKey &&
+              giftTrackerFeedback.isError
+            ) {
+              giftTrackerFeedback = null;
+            }
+            pendingGiftTrackerFocus = {
+              candidates: [
+                giftCardChildSelector(entryKey, '.gift-tracker-edit-tracking-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-add-tracking-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-status-pill'),
+              ],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             renderSentGiftsHistory(loadedGiftHistory);
           });
 
@@ -3435,6 +3975,15 @@
               .trim()
               .slice(0, 140);
             giftTrackerEditingNoteKey = null;
+            pendingGiftTrackerFocus = {
+              candidates: [
+                giftCardChildSelector(entryKey, '.gift-tracker-edit-note-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-add-note-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-status-pill'),
+              ],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             await persistGiftTrackerUpdate(
               entry,
               entryKey,
@@ -3449,6 +3998,15 @@
           cancelNoteBtn.textContent = 'Cancel';
           cancelNoteBtn.addEventListener('click', function () {
             giftTrackerEditingNoteKey = null;
+            pendingGiftTrackerFocus = {
+              candidates: [
+                giftCardChildSelector(entryKey, '.gift-tracker-edit-note-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-add-note-btn'),
+                giftCardChildSelector(entryKey, '.gift-tracker-status-pill'),
+              ],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             renderSentGiftsHistory(loadedGiftHistory);
           });
 
@@ -3471,6 +4029,11 @@
           editNoteBtn.textContent = 'Edit';
           editNoteBtn.addEventListener('click', function () {
             giftTrackerEditingNoteKey = entryKey;
+            pendingGiftTrackerFocus = {
+              candidates: [giftCardChildSelector(entryKey, '.gift-tracker-note-input')],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             renderSentGiftsHistory(loadedGiftHistory);
           });
           noteBox.appendChild(editNoteBtn);
@@ -3480,11 +4043,13 @@
         // Inline confirmation / validation feedback
         if (giftTrackerFeedback && giftTrackerFeedback.key === entryKey) {
           var fbEl = document.createElement('div');
+          fbEl.id = trackErrorId;
           fbEl.className =
             'gift-tracker-feedback' +
             (giftTrackerFeedback.isError ? ' gift-tracker-feedback--error' : '');
-          fbEl.setAttribute('role', 'status');
+          fbEl.setAttribute('role', giftTrackerFeedback.isError ? 'alert' : 'status');
           fbEl.textContent = giftTrackerFeedback.message;
+          cardFeedbackEl = fbEl;
           card.appendChild(fbEl);
         }
 
@@ -3513,6 +4078,11 @@
           addNoteBtn.textContent = '+ Add thank-you note';
           addNoteBtn.addEventListener('click', function () {
             giftTrackerEditingNoteKey = entryKey;
+            pendingGiftTrackerFocus = {
+              candidates: [giftCardChildSelector(entryKey, '.gift-tracker-note-input')],
+              fallback: '#sentHistorySearch',
+              rootNode: listEl,
+            };
             renderSentGiftsHistory(loadedGiftHistory);
           });
           leftActions.appendChild(addNoteBtn);
@@ -3536,6 +4106,14 @@
             await refreshGiftHistory();
             syncToolbarBadge(currentSettings);
             renderCelebrationsPage();
+            restorePopupFocus(
+              [
+                '.gift-tracker-status-pill',
+                '.celebration-card .card-accordion-trigger',
+                '#sentHistorySearch',
+              ],
+              '#syncAllEventsBtn'
+            );
           } catch (err) {
             capturePopupError('undoGiftSent', err);
             undoBtn.disabled = false;
@@ -3544,8 +4122,32 @@
         footerRow.appendChild(undoBtn);
 
         card.appendChild(footerRow);
-        cardsEl.appendChild(card);
+        cardsFragment.appendChild(card);
       });
+
+      if (cardsFragment !== cardsEl) {
+        cardsEl.appendChild(cardsFragment);
+      }
+
+      if (loadMoreContainer && loadMoreBtn) {
+        if (filteredItems.length > visibleItems.length) {
+          var remaining = filteredItems.length - visibleItems.length;
+          var nextCount = Math.min(SENT_HISTORY_PAGE_SIZE, remaining);
+          loadMoreBtn.textContent = 'Show more (+' + nextCount + ' of ' + remaining + ')';
+          loadMoreContainer.classList.remove('hidden');
+        } else {
+          loadMoreContainer.classList.add('hidden');
+        }
+      }
+
+      lastSentHistoryRenderSignature = nextSignature;
+      lastSentHistoryCardsEl = cardsEl;
+      lastSentHistoryListEl = listEl;
+      if (!pendingGiftTrackerFocus && autoCapturedGiftFocus) {
+        pendingGiftTrackerFocus = autoCapturedGiftFocus;
+      }
+      consumePendingGiftTrackerFocus(listEl);
+      return true;
     }
 
     function getCelebrationItemKey(item) {
@@ -3575,7 +4177,17 @@
       if (targetBudget === null || targetBudget === undefined || targetBudget === '') return 'all';
       if (typeof targetBudget === 'string') {
         var norm = targetBudget.trim().toLowerCase();
-        if (norm === 'under_30' || norm === 'under_60' || norm === '80_plus') return norm;
+        if (
+          norm === 'under_30' ||
+          norm === 'under_60' ||
+          norm === 'under_90' ||
+          norm === '90_to_110' ||
+          norm === '110_plus' ||
+          norm === '75_plus' ||
+          norm === '80_plus'
+        ) {
+          return norm;
+        }
         var numStr = norm.replace(/[$,\s]/g, '');
         if (/^\d+(?:\.\d{1,2})?$/.test(numStr)) {
           targetBudget = Number(numStr);
@@ -3649,17 +4261,19 @@
       var chipsWrap = document.createElement('div');
       chipsWrap.className = 'popup-budget-chips';
 
-      var allBudgetOptions = [
-        { value: 'all', label: 'All' },
-        { value: 'under_30', label: '<$30' },
-        { value: 'under_60', label: '<$60' },
-        { value: '80_plus', label: '$80+' },
-      ];
-      var budgetOptions = allBudgetOptions.filter(function (opt) {
-        if (opt.value === 'all' || opt.value === currentBudget) return true;
-        if (!budgetTiers) return true;
-        return Boolean(budgetTiers[opt.value]);
-      });
+      var budgetOptions =
+        core && typeof core.getActiveBudgetPresets === 'function'
+          ? core.getActiveBudgetPresets({
+              region: opts.region || activeRegion || 'US',
+              activeBudget: currentBudget,
+              surface: 'popup',
+            })
+          : [
+              { value: 'all', label: 'All' },
+              { value: 'under_90', label: 'Under $90' },
+              { value: '90_to_110', label: '$90-$110' },
+              { value: '110_plus', label: '$110+' },
+            ];
       budgetOptions.forEach(function (opt) {
         var chip = document.createElement('button');
         chip.type = 'button';
@@ -4694,11 +5308,12 @@
         );
         var queryCardFlowers = function () {
           if (!surfaceInfo.isNorthAmerica) return [];
+          var currentCardBudget = getActiveBudgetFilter();
           if (core && typeof core.queryUnifiedCatalog === 'function') {
             return core.queryUnifiedCatalog({
               occasion: occasionCategory,
               category: 'flowers',
-              budget: budgetFilter,
+              budget: currentCardBudget,
               sort: sortOrder,
               region: region,
               surface: 'ext_popup',
@@ -5859,6 +6474,7 @@
               facetResetBtn: 'popup-facet-clear-btn',
             },
             zipPlaceholder: 'ZIP / Postal (e.g. 10001)',
+            facetsBodyId: panelId + '-facets-body',
             zipSaveLabel: 'Save',
             showFacetSaveButton: true,
             facetSaveLabel: 'Save preferences',
@@ -5949,6 +6565,11 @@
           floralClearBtn.addEventListener('click', function (e) {
             e.stopPropagation();
             activeFloralPrefs = floralControlsUI.sanitizeFloralPrefs(null, core);
+            budgetFilter = 'all';
+            if (getActiveBudgetFilter() !== 'all') {
+              activeBudgetFilter = 'all';
+              updateBudgetFilterButtons();
+            }
             renderPopupFloralView();
           });
           floralEmptyState.appendChild(floralEmptyText);
@@ -5976,12 +6597,13 @@
 
             items.forEach(function (b, index) {
               var slot = 'slot' + (index + 1);
+              var cartOccasion = occasionCategory || celebrationType;
               var rawCartUrl =
                 core && typeof core.getFloristOneCartUrl === 'function'
                   ? core.getFloristOneCartUrl(b.id, {
                       affiliateId: affiliateId,
                       surface: 'ext_popup',
-                      occasion: celebrationType,
+                      occasion: cartOccasion,
                       slot: slot,
                       deliveryDate: deliveryDateForUrls,
                       now: baseNowDate || undefined,
@@ -5992,13 +6614,14 @@
                     ? core.buildGiftUrl(
                         b.id,
                         undefined,
-                        'ext_popup__' + celebrationType + '__' + slot,
+                        'ext_popup__' + cartOccasion + '__' + slot,
                         undefined,
                         affiliateId,
                         undefined,
-                        deliveryDateForUrls
+                        deliveryDateForUrls || validZip
                           ? {
                               deliveryDate: deliveryDateForUrls,
+                              deliveryZip: validZip || undefined,
                               now: baseNowDate || undefined,
                               region: region,
                             }
@@ -6106,7 +6729,7 @@
                   try {
                     telemetry.logOutboundClick({
                       surface: 'ext_popup',
-                      occasion: celebrationType,
+                      occasion: occasionCategory || celebrationType,
                       slot: slot,
                       actionType: 'order',
                       sku: b.id,
@@ -6317,8 +6940,19 @@
           if (activeInlineEditController && activeInlineEditController.host === inlineEditHost) {
             activeInlineEditController = null;
           }
-          if (opts.restoreFocus && trigger && typeof trigger.focus === 'function') {
-            trigger.focus();
+          if (opts.restoreFocus) {
+            restorePopupFocus(
+              [
+                trigger,
+                function () {
+                  return card.querySelector('.card-edit-btn');
+                },
+                function () {
+                  return card.querySelector('.card-accordion-trigger');
+                },
+              ],
+              '#syncAllEventsBtn'
+            );
           }
         }
 
@@ -6331,8 +6965,16 @@
           if (trigger && typeof trigger.setAttribute === 'function') {
             trigger.setAttribute('aria-expanded', 'false');
           }
-          if (opts.restoreFocus && trigger && typeof trigger.focus === 'function') {
-            trigger.focus();
+          if (opts.restoreFocus) {
+            restorePopupFocus(
+              [
+                trigger,
+                function () {
+                  return card.querySelector('.card-accordion-trigger');
+                },
+              ],
+              '#syncAllEventsBtn'
+            );
           }
         }
 
@@ -6466,6 +7108,17 @@
                 closeFooterDeleteConfirm();
                 renderCardCalendarActions();
                 showCardFeedback('✓ Yearly reminder copy deleted.', false);
+                restorePopupFocus(
+                  [
+                    function () {
+                      return actionsRow.querySelector('.btn-create-copy');
+                    },
+                    function () {
+                      return card.querySelector('.card-accordion-trigger');
+                    },
+                  ],
+                  '#syncAllEventsBtn'
+                );
                 return;
               }
 
@@ -6510,12 +7163,27 @@
                 });
                 if (restoreRes && restoreRes.ok && restoreRes.celebration) {
                   if (!Array.isArray(loadedCelebrations)) loadedCelebrations = [];
+                  var restoredId = restoreRes.celebration.id;
+                  loadedCelebrations = loadedCelebrations.filter(function (ev) {
+                    return ev && (!restoredId || ev.id !== restoredId);
+                  });
                   loadedCelebrations.push(restoreRes.celebration);
                   loadedCelebrations.sort(function (a, b) {
                     return (a.daysUntil || 0) - (b.daysUntil || 0);
                   });
                   syncToolbarBadge(currentSettings);
                   renderCelebrationsPage();
+                  restorePopupFocus(
+                    [
+                      restoredId
+                        ? '.celebration-card[data-event-id="' +
+                          escapeCssAttrValue(restoredId) +
+                          '"] .card-accordion-trigger'
+                        : null,
+                      '.celebration-card .card-accordion-trigger',
+                    ],
+                    '#syncAllEventsBtn'
+                  );
                   return { ok: true, action: 'undoDeleteCelebration' };
                 }
                 return {
@@ -6525,6 +7193,14 @@
                     (restoreRes && restoreRes.error) || 'Could not restore deleted celebration.',
                 };
               });
+              restorePopupFocus(
+                [
+                  '#undoDismissBtn',
+                  '.celebration-card .card-accordion-trigger',
+                  '#toggleQuickAddBtn',
+                ],
+                '#syncAllEventsBtn'
+              );
             } else {
               if (typeof opts.onError === 'function') {
                 opts.onError((delRes && delRes.error) || 'Could not delete celebration.');
@@ -6639,12 +7315,19 @@
             { value: 'other', label: 'Other' },
           ];
           var occButtons = [];
+          var occController = null;
           function syncEditOccasionPills() {
+            var matchedBtn = null;
             occButtons.forEach(function (btn) {
               var isActive = btn.dataset.occasion === selectedOccasion;
+              if (isActive) matchedBtn = btn;
               btn.classList.toggle('active', isActive);
               btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+              btn.setAttribute('tabindex', isActive ? '0' : '-1');
             });
+            if (occController) {
+              occController.sync(matchedBtn || occButtons[0]);
+            }
           }
           occChoices.forEach(function (choice) {
             var btn = document.createElement('button');
@@ -6653,15 +7336,33 @@
             btn.dataset.occasion = choice.value;
             btn.setAttribute('role', 'radio');
             btn.textContent = choice.label;
-            btn.addEventListener('click', function (e) {
-              if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-              selectedOccasion = choice.value;
-              syncEditOccasionPills();
-            });
             occButtons.push(btn);
             occGroup.appendChild(btn);
           });
           syncEditOccasionPills();
+          if (
+            compositeCtrlApi &&
+            typeof compositeCtrlApi.createCompositeController === 'function'
+          ) {
+            occController = compositeCtrlApi.createCompositeController({
+              container: occGroup,
+              mode: 'radiogroup',
+              items: occButtons,
+              stopPropagation: true,
+              onSelect: function (selectedBtn) {
+                if (!selectedBtn || !selectedBtn.dataset) return;
+                selectedOccasion = selectedBtn.dataset.occasion || 'other';
+              },
+            });
+          } else {
+            occButtons.forEach(function (btn) {
+              btn.addEventListener('click', function (e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                selectedOccasion = btn.dataset.occasion || 'other';
+                syncEditOccasionPills();
+              });
+            });
+          }
           occField.appendChild(occLabel);
           occField.appendChild(occGroup);
           form.appendChild(occField);
@@ -6762,9 +7463,68 @@
           form.appendChild(notesField);
 
           var editFeedback = document.createElement('div');
+          var editFeedbackId = panelId + '-edit-error';
+          editFeedback.id = editFeedbackId;
           editFeedback.className = 'inline-edit-feedback hidden';
           editFeedback.setAttribute('role', 'alert');
           form.appendChild(editFeedback);
+
+          function clearInlineEditErrors() {
+            var a11y = getA11yHelpers();
+            if (a11y && typeof a11y.clearFieldValidationError === 'function') {
+              a11y.clearFieldValidationError([nameInput, monthSelect, daySelect], editFeedback);
+            } else {
+              nameInput.removeAttribute('aria-invalid');
+              nameInput.removeAttribute('aria-describedby');
+              monthSelect.removeAttribute('aria-invalid');
+              monthSelect.removeAttribute('aria-describedby');
+              daySelect.removeAttribute('aria-invalid');
+              daySelect.removeAttribute('aria-describedby');
+              editFeedback.textContent = '';
+              editFeedback.classList.add('hidden');
+            }
+          }
+
+          function setInlineEditError(fieldEl, message) {
+            var a11y = getA11yHelpers();
+            if (a11y && typeof a11y.setFieldValidationError === 'function') {
+              a11y.setFieldValidationError(fieldEl, editFeedback, message, {
+                errorId: editFeedbackId,
+              });
+            } else {
+              editFeedback.textContent = message;
+              editFeedback.classList.remove('hidden');
+              if (fieldEl && typeof fieldEl.setAttribute === 'function') {
+                fieldEl.setAttribute('aria-invalid', 'true');
+                fieldEl.setAttribute('aria-describedby', editFeedbackId);
+              }
+              if (fieldEl && typeof fieldEl.focus === 'function') {
+                fieldEl.focus();
+              }
+            }
+          }
+
+          nameInput.addEventListener('input', function () {
+            if (nameInput.getAttribute('aria-invalid') === 'true') {
+              clearInlineEditErrors();
+            }
+          });
+          monthSelect.addEventListener('change', function () {
+            if (
+              monthSelect.getAttribute('aria-invalid') === 'true' ||
+              daySelect.getAttribute('aria-invalid') === 'true'
+            ) {
+              clearInlineEditErrors();
+            }
+          });
+          daySelect.addEventListener('change', function () {
+            if (
+              monthSelect.getAttribute('aria-invalid') === 'true' ||
+              daySelect.getAttribute('aria-invalid') === 'true'
+            ) {
+              clearInlineEditErrors();
+            }
+          });
 
           // Action Row
           var actionRow = document.createElement('div');
@@ -6810,9 +7570,7 @@
             initiallyHidden: !startInDeleteConfirm,
             onDismiss: function () {
               editDeleteConfirm.box.classList.add('hidden');
-              if (typeof deleteBtn.focus === 'function') {
-                deleteBtn.focus();
-              }
+              restorePopupFocus([deleteBtn, cancelBtn], '#syncAllEventsBtn');
             },
             onError: function (message) {
               editFeedback.textContent = message;
@@ -6827,15 +7585,14 @@
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
             deleteConfirmBox.classList.remove('hidden');
             scrollElementIntoViewNearest(deleteConfirmBox);
-            if (typeof confirmDeleteBtn.focus === 'function') {
-              confirmDeleteBtn.focus();
-            }
+            restorePopupFocus([confirmDeleteBtn, editDeleteConfirm.cancelDeleteBtn], deleteBtn);
           });
 
           form.addEventListener('submit', async function (e) {
             if (e && typeof e.preventDefault === 'function') e.preventDefault();
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
 
+            clearInlineEditErrors();
             var storage = getStorage();
             if (!storage || typeof storage.updateCelebrationEvent !== 'function') {
               capturePopupError('editCelebration', 'Edit action unavailable.', {
@@ -6848,8 +7605,7 @@
 
             var nextName = String(nameInput.value || '').trim();
             if (!nextName) {
-              editFeedback.textContent = 'Recipient name is required.';
-              editFeedback.classList.remove('hidden');
+              setInlineEditError(nameInput, 'Recipient name is required.');
               return;
             }
             var monthVal = parseInt(monthSelect.value, 10);
@@ -6857,8 +7613,7 @@
             if (typeof storage.validateCelebrationDate === 'function') {
               var dateCheck = storage.validateCelebrationDate(monthVal, dayVal);
               if (!dateCheck.ok) {
-                editFeedback.textContent = dateCheck.error;
-                editFeedback.classList.remove('hidden');
+                setInlineEditError(daySelect, dateCheck.error);
                 return;
               }
             }
@@ -6900,7 +7655,7 @@
 
             if (updateRes && updateRes.ok) {
               if (isCompanionEdit) {
-                closeInlineEditHost();
+                closeInlineEditHost({ restoreFocus: true });
                 showCardFeedback('✓ Yearly reminder copy updated.', false);
                 return;
               }
@@ -6924,6 +7679,7 @@
               var updatedTitle =
                 (updatedItem && (updatedItem.rawTitle || updatedItem.recipientName)) || nextName;
               var editUndoSnap = updateRes.undoSnapshot;
+              var editedEventId = editTarget.id || updateRes.targetEventId || '';
               showUndoToast('Updated ' + updatedTitle, async function () {
                 var undoStorage = getStorage();
                 if (!undoStorage || typeof undoStorage.undoCelebrationEdit !== 'function') {
@@ -6953,6 +7709,18 @@
                   }
                   syncToolbarBadge(currentSettings);
                   renderCelebrationsPage();
+                  var revertedId = revertRes.eventId || editedEventId;
+                  restorePopupFocus(
+                    [
+                      revertedId
+                        ? '.celebration-card[data-event-id="' +
+                          escapeCssAttrValue(revertedId) +
+                          '"] .card-edit-btn'
+                        : null,
+                      '.celebration-card .card-accordion-trigger',
+                    ],
+                    '#syncAllEventsBtn'
+                  );
                   return { ok: true, action: 'undoEditCelebration' };
                 }
                 return {
@@ -6961,26 +7729,35 @@
                   error: (revertRes && revertRes.error) || 'Could not undo celebration edit.',
                 };
               });
+              restorePopupFocus(
+                [
+                  '#undoDismissBtn',
+                  editedEventId
+                    ? '.celebration-card[data-event-id="' +
+                      escapeCssAttrValue(editedEventId) +
+                      '"] .card-edit-btn'
+                    : null,
+                  '.celebration-card .card-accordion-trigger',
+                ],
+                '#syncAllEventsBtn'
+              );
             } else {
               editFeedback.textContent =
                 (updateRes && updateRes.error) || 'Could not update celebration.';
               editFeedback.classList.remove('hidden');
               saveBtn.disabled = false;
               saveBtn.textContent = 'Save Changes';
+              restorePopupFocus([saveBtn, nameInput], cancelBtn);
             }
           });
 
           inlineEditHost.appendChild(form);
           if (startInDeleteConfirm) {
             scrollElementIntoViewNearest(deleteConfirmBox);
-            if (typeof confirmDeleteBtn.focus === 'function') {
-              confirmDeleteBtn.focus();
-            }
+            restorePopupFocus([confirmDeleteBtn, editDeleteConfirm.cancelDeleteBtn], cancelBtn);
           } else {
             scrollElementIntoViewNearest(inlineEditHost);
-            if (typeof nameInput.focus === 'function') {
-              nameInput.focus();
-            }
+            restorePopupFocus([nameInput, saveBtn], cancelBtn);
           }
         }
 
@@ -7369,7 +8146,7 @@
                 ? core.getFloristOneCartUrl(defaultGiftCode, {
                     affiliateId: affiliateId,
                     surface: 'ext_popup',
-                    occasion: celebrationType,
+                    occasion: occasionCategory || celebrationType,
                     slot: 'reorder',
                   })
                 : ''
@@ -10786,7 +11563,7 @@
         var headerBrowseUrl = normalizeHttpsUrl(
           core.getFloristOneBrowseUrl({
             surface: 'ext_popup',
-            occasion: 'all',
+            occasion: 'general',
             slot: 'browse',
             affiliateId: getConfiguredAffiliateId(core),
           })
@@ -10803,7 +11580,7 @@
               try {
                 telemetry.logOutboundClick({
                   surface: 'ext_popup',
-                  occasion: 'all',
+                  occasion: 'general',
                   slot: 'browse',
                   actionType: 'browse',
                   sku: null,
@@ -12821,6 +13598,7 @@
       handleUndoAllRecentEdits: handleUndoAllRecentEdits,
       renderCelebrationCard: renderCelebrationCard,
       buildCelebrationsRenderSignature: buildCelebrationsRenderSignature,
+      buildSentHistoryRenderSignature: buildSentHistoryRenderSignature,
       renderCelebrationsPage: renderCelebrationsPage,
       renderSentGiftsHistory: renderSentGiftsHistory,
       refreshGiftHistory: refreshGiftHistory,

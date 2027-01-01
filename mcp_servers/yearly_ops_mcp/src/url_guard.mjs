@@ -1,10 +1,12 @@
 import dns from 'node:dns/promises';
 import https from 'node:https';
 import net from 'node:net';
-import { Readable } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_REDIRECTS = 5;
+const DEFAULT_ACCEPT_ENCODING = 'br, gzip, deflate';
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
@@ -333,7 +335,55 @@ export async function resolveAndValidateUrl(
   return { url: parsed, resolvedAddresses };
 }
 
-function pinnedHttpsFetch(parsedUrl, resolvedAddresses, { method = 'GET', headers = {}, signal }) {
+function hasHeaderCaseInsensitive(headers, targetName) {
+  if (!headers || typeof headers !== 'object') return false;
+  const lowerTarget = targetName.toLowerCase();
+  return Object.entries(headers).some(
+    ([key, value]) => key.toLowerCase() === lowerTarget && value !== undefined,
+  );
+}
+
+function buildDecompressionStreams(contentEncodingHeader) {
+  if (!contentEncodingHeader || typeof contentEncodingHeader !== 'string') {
+    return null;
+  }
+
+  const encodings = contentEncodingHeader
+    .split(',')
+    .map((token) => token.trim().toLowerCase())
+    .filter((token) => token.length > 0 && token !== 'identity');
+
+  if (encodings.length === 0) {
+    return null;
+  }
+
+  const decoders = [];
+  // RFC 9110 Section 8.4: decode chained content-codings in reverse order of application.
+  for (let i = encodings.length - 1; i >= 0; i -= 1) {
+    const encoding = encodings[i];
+    if (encoding === 'br') {
+      decoders.push(createBrotliDecompress());
+    } else if (encoding === 'gzip' || encoding === 'x-gzip') {
+      decoders.push(createGunzip());
+    } else if (encoding === 'deflate') {
+      decoders.push(createInflate());
+    } else {
+      // Unrecognized encoding: destroy any already-created decoders and pass body through raw.
+      for (const decoder of decoders) {
+        decoder.destroy();
+      }
+      return null;
+    }
+  }
+
+  return decoders;
+}
+
+export function pinnedHttpsFetch(
+  parsedUrl,
+  resolvedAddresses,
+  { method = 'GET', headers = {}, signal, ca } = {},
+) {
   return new Promise((resolve, reject) => {
     const lookup = (_hostname, options, callback) => {
       const cb = typeof options === 'function' ? options : callback;
@@ -346,52 +396,75 @@ function pinnedHttpsFetch(parsedUrl, resolvedAddresses, { method = 'GET', header
       }
     };
 
-    const req = https.request(
-      parsedUrl,
-      {
-        method,
-        headers: {
-          Connection: 'close',
-          ...headers,
-        },
-        lookup,
-        agent: false,
-        signal,
-      },
-      (res) => {
-        const status = res.statusCode || 500;
-        const responseHeaders = new Headers();
-        for (const [key, value] of Object.entries(res.headers)) {
-          if (value === undefined) continue;
-          if (Array.isArray(value)) {
-            for (const item of value) {
-              responseHeaders.append(key, item);
-            }
-          } else {
-            responseHeaders.set(key, String(value));
+    const requestHeaders = {
+      Connection: 'close',
+      ...(hasHeaderCaseInsensitive(headers, 'accept-encoding')
+        ? {}
+        : { 'Accept-Encoding': DEFAULT_ACCEPT_ENCODING }),
+      ...headers,
+    };
+
+    const requestOptions = {
+      method,
+      headers: requestHeaders,
+      lookup,
+      agent: false,
+      signal,
+    };
+    if (ca !== undefined) {
+      requestOptions.ca = ca;
+    }
+
+    const req = https.request(parsedUrl, requestOptions, (res) => {
+      const status = res.statusCode || 500;
+      const responseHeaders = new Headers();
+      for (const [key, value] of Object.entries(res.headers)) {
+        if (value === undefined) continue;
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            responseHeaders.append(key, item);
           }
+        } else {
+          responseHeaders.set(key, String(value));
         }
+      }
 
-        if (REDIRECT_STATUSES.has(status) || NULL_BODY_STATUSES.has(status) || method === 'HEAD') {
-          res.resume();
-          const response = new Response(null, {
-            status,
-            statusText: res.statusMessage || '',
-            headers: responseHeaders,
-          });
-          resolve(response);
-          return;
-        }
-
-        const webStream = Readable.toWeb(res);
-        const response = new Response(webStream, {
+      if (
+        REDIRECT_STATUSES.has(status) ||
+        NULL_BODY_STATUSES.has(status) ||
+        String(method).toUpperCase() === 'HEAD'
+      ) {
+        res.resume();
+        const response = new Response(null, {
           status,
           statusText: res.statusMessage || '',
           headers: responseHeaders,
         });
         resolve(response);
-      },
-    );
+        return;
+      }
+
+      const decoders = buildDecompressionStreams(responseHeaders.get('content-encoding'));
+      let bodyStream = res;
+
+      if (decoders && decoders.length > 0) {
+        responseHeaders.delete('content-encoding');
+        responseHeaders.delete('content-length');
+        bodyStream = decoders[decoders.length - 1];
+        pipeline(res, ...decoders, () => {
+          // Errors are propagated through bodyStream to Readable.toWeb and rejected on consumers;
+          // premature close from resp.body.cancel() tears down upstream decoders and socket cleanly.
+        });
+      }
+
+      const webStream = Readable.toWeb(bodyStream);
+      const response = new Response(webStream, {
+        status,
+        statusText: res.statusMessage || '',
+        headers: responseHeaders,
+      });
+      resolve(response);
+    });
 
     req.on('error', (err) => {
       if (signal?.aborted) {

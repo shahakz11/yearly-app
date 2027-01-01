@@ -26,6 +26,47 @@
   function () {
     'use strict';
 
+    var facetsBodyIdCounter = 0;
+
+    function escapeAttrValue(val) {
+      return String(val || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"');
+    }
+
+    function isNodeInside(container, node) {
+      if (!container || !node) return false;
+      if (typeof container.contains === 'function') {
+        try {
+          return container.contains(node);
+        } catch (_) {}
+      }
+      var cur = node;
+      while (cur) {
+        if (cur === container) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+
+    function getActiveElementForNode(node, shadowRoot) {
+      if (shadowRoot && shadowRoot.activeElement) {
+        return shadowRoot.activeElement;
+      }
+      if (node && typeof node.getRootNode === 'function') {
+        try {
+          var root = node.getRootNode();
+          if (root && root.activeElement) {
+            return root.activeElement;
+          }
+        } catch (_) {}
+      }
+      if (typeof document !== 'undefined' && document.activeElement) {
+        return document.activeElement;
+      }
+      return null;
+    }
+
     var FALLBACK_FLORAL_FACET_OPTIONS = {
       categories: [
         { value: 'bouquet', label: 'Bouquets' },
@@ -309,13 +350,20 @@
       var facetsWrap = document.createElement('div');
       facetsWrap.className = clsFacetsWrap;
 
+      var facetsBodyId =
+        typeof opts.facetsBodyId === 'string' && opts.facetsBodyId.trim()
+          ? opts.facetsBodyId.trim()
+          : 'autogifter-facets-body-' + ++facetsBodyIdCounter;
+
       var facetsToggle = document.createElement('button');
       facetsToggle.type = 'button';
       facetsToggle.className = clsFacetsToggle;
       facetsToggle.setAttribute('aria-expanded', 'false');
+      facetsToggle.setAttribute('aria-controls', facetsBodyId);
       facetsWrap.appendChild(facetsToggle);
 
       var facetsBody = document.createElement('div');
+      facetsBody.id = facetsBodyId;
       facetsBody.className = clsFacetsBody + ' ' + hiddenClass;
       facetsWrap.appendChild(facetsBody);
 
@@ -365,34 +413,136 @@
         return check;
       }
 
-      function renderFacetControls(facetCounts) {
-        facetsBody.innerHTML = '';
-        var counts = facetCounts || {
-          floralCategory: {},
-          colors: {},
-          stemTypes: {},
-          vaseIncluded: 0,
-          petSafe: 0,
+      function orderFacetOptionsFallback(facetOptions, facetCounts, currentPrefs) {
+        var hasCounts = Boolean(facetCounts && typeof facetCounts === 'object');
+        var buildList = function (rawList, countMap, isSelectedFn) {
+          var out = [];
+          for (var i = 0; i < rawList.length; i++) {
+            var opt = rawList[i];
+            var cnt = countMap && countMap[opt.value] ? countMap[opt.value] : 0;
+            var selected = Boolean(isSelectedFn(opt.value));
+            if (hasCounts && cnt <= 0 && !selected) continue;
+            out.push({ value: opt.value, label: opt.label, count: cnt, selected: selected });
+          }
+          if (hasCounts) {
+            out.sort(function (a, b) {
+              return b.count !== a.count
+                ? b.count - a.count
+                : a.label.toLowerCase().localeCompare(b.label.toLowerCase());
+            });
+          }
+          return out;
         };
-        var facetOptions = (core && core.FLORAL_FACET_OPTIONS) || FALLBACK_FLORAL_FACET_OPTIONS;
+        var attrDefs = [
+          { value: 'vaseIncluded', label: 'Vase Included' },
+          { value: 'petSafe', label: 'Pet-Safe' },
+        ];
+        var attrMap = hasCounts
+          ? {
+              vaseIncluded: facetCounts.vaseIncluded || 0,
+              petSafe: facetCounts.petSafe || 0,
+            }
+          : null;
+        return {
+          categories: buildList(
+            facetOptions.categories,
+            hasCounts ? facetCounts.floralCategory : null,
+            function (v) {
+              return currentPrefs.floralCategory === v;
+            }
+          ),
+          colors: buildList(
+            facetOptions.colors,
+            hasCounts ? facetCounts.colors : null,
+            function (v) {
+              return currentPrefs.colors.indexOf(v) !== -1;
+            }
+          ),
+          stemTypes: buildList(
+            facetOptions.stemTypes,
+            hasCounts ? facetCounts.stemTypes : null,
+            function (v) {
+              return currentPrefs.stemTypes.indexOf(v) !== -1;
+            }
+          ),
+          attributes: buildList(attrDefs, attrMap, function (v) {
+            return v === 'vaseIncluded' ? currentPrefs.vaseIncluded : currentPrefs.petSafe;
+          }),
+        };
+      }
 
-        var buildGroup = function (label, list, isSelectedFn, onToggleFn, countMap) {
+      function renderFacetControls(facetCounts) {
+        var activeElBeforeRender = getActiveElementForNode(facetsBody, shadowRoot);
+        var hadFocusInsideFacets = isNodeInside(facetsBody, activeElBeforeRender);
+        var restoreSelector = '';
+        if (hadFocusInsideFacets && activeElBeforeRender) {
+          var activeFacetKey =
+            (activeElBeforeRender.dataset && activeElBeforeRender.dataset.facetKey) ||
+            (typeof activeElBeforeRender.getAttribute === 'function'
+              ? activeElBeforeRender.getAttribute('data-facet-key')
+              : '');
+          var activeFacetVal =
+            (activeElBeforeRender.dataset && activeElBeforeRender.dataset.facetValue) ||
+            (typeof activeElBeforeRender.getAttribute === 'function'
+              ? activeElBeforeRender.getAttribute('data-facet-value')
+              : '');
+          if (activeFacetKey && activeFacetVal) {
+            restoreSelector =
+              'button[data-facet-key="' +
+              escapeAttrValue(activeFacetKey) +
+              '"][data-facet-value="' +
+              escapeAttrValue(activeFacetVal) +
+              '"]';
+          } else if (
+            activeElBeforeRender.classList &&
+            activeElBeforeRender.classList.contains(clsFacetResetBtn)
+          ) {
+            restoreSelector = '.' + clsFacetResetBtn;
+          } else if (
+            activeElBeforeRender.classList &&
+            activeElBeforeRender.classList.contains(clsFacetSaveBtn)
+          ) {
+            restoreSelector = '.' + clsFacetSaveBtn;
+          }
+        }
+
+        facetsBody.innerHTML = '';
+        var currentPrefs = getFloralPrefs();
+        var facetOptions = (core && core.FLORAL_FACET_OPTIONS) || FALLBACK_FLORAL_FACET_OPTIONS;
+        var ordered =
+          core && typeof core.getOrderedFloralFacetOptions === 'function'
+            ? core.getOrderedFloralFacetOptions({
+                facetCounts: facetCounts,
+                activePrefs: currentPrefs,
+                facetOptions: facetOptions,
+              })
+            : orderFacetOptionsFallback(facetOptions, facetCounts, currentPrefs);
+
+        var buildGroup = function (label, list, onToggleFn) {
+          if (!Array.isArray(list) || list.length === 0) return;
+          var groupSlug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          var groupLabelId = facetsBodyId + '-group-' + groupSlug;
           var group = document.createElement('div');
           group.className = clsFacetGroup;
+          group.setAttribute('role', 'group');
+          group.setAttribute('aria-labelledby', groupLabelId);
           var lbl = document.createElement('span');
+          lbl.id = groupLabelId;
           lbl.className = clsFacetGroupLabel;
           lbl.textContent = label;
           group.appendChild(lbl);
           var row = document.createElement('div');
           row.className = clsFacetPills;
           list.forEach(function (opt) {
-            var active = isSelectedFn(opt.value);
-            var cnt = countMap ? countMap[opt.value] || 0 : 0;
+            var active = Boolean(opt.selected);
+            var cnt = typeof opt.count === 'number' ? opt.count : 0;
             var pill = document.createElement('button');
             pill.type = 'button';
             pill.className = clsFacetPill + (active ? ' active' : '');
             pill.dataset.facetKey = label.toLowerCase();
             pill.dataset.facetValue = opt.value;
+            pill.setAttribute('data-facet-key', label.toLowerCase());
+            pill.setAttribute('data-facet-value', opt.value);
             pill.setAttribute('aria-pressed', active ? 'true' : 'false');
             pill.textContent = cnt > 0 ? opt.label + ' (' + cnt + ')' : opt.label;
             pill.addEventListener('click', function (e) {
@@ -408,103 +558,71 @@
           facetsBody.appendChild(group);
         };
 
-        buildGroup(
-          'Category',
-          facetOptions.categories,
-          function (v) {
-            return getFloralPrefs().floralCategory === v;
-          },
-          function (v) {
-            var prefs = getFloralPrefs();
-            prefs.floralCategory = prefs.floralCategory === v ? '' : v;
-            setFloralPrefs(prefs);
-          },
-          counts.floralCategory
-        );
-
-        buildGroup(
-          'Color',
-          facetOptions.colors.slice(0, 7),
-          function (v) {
-            return getFloralPrefs().colors.indexOf(v) !== -1;
-          },
-          function (v) {
-            var prefs = getFloralPrefs();
-            var idx = prefs.colors.indexOf(v);
-            if (idx !== -1) prefs.colors.splice(idx, 1);
-            else prefs.colors.push(v);
-            setFloralPrefs(prefs);
-          },
-          counts.colors
-        );
-
-        buildGroup(
-          'Stem Type',
-          facetOptions.stemTypes.slice(0, 7),
-          function (v) {
-            return getFloralPrefs().stemTypes.indexOf(v) !== -1;
-          },
-          function (v) {
-            var prefs = getFloralPrefs();
-            var idx = prefs.stemTypes.indexOf(v);
-            if (idx !== -1) prefs.stemTypes.splice(idx, 1);
-            else prefs.stemTypes.push(v);
-            setFloralPrefs(prefs);
-          },
-          counts.stemTypes
-        );
-
-        var currentPrefs = getFloralPrefs();
-        var attrGroup = document.createElement('div');
-        attrGroup.className = clsFacetGroup;
-        var attrLbl = document.createElement('span');
-        attrLbl.className = clsFacetGroupLabel;
-        attrLbl.textContent = 'Attributes';
-        attrGroup.appendChild(attrLbl);
-        var attrRow = document.createElement('div');
-        attrRow.className = clsFacetPills;
-        [
-          {
-            key: 'vaseIncluded',
-            label: 'Vase Included',
-            count: counts.vaseIncluded || 0,
-            active: currentPrefs.vaseIncluded,
-            toggle: function () {
-              var prefs = getFloralPrefs();
-              prefs.vaseIncluded = !prefs.vaseIncluded;
-              setFloralPrefs(prefs);
-            },
-          },
-          {
-            key: 'petSafe',
-            label: 'Pet-Safe',
-            count: counts.petSafe || 0,
-            active: currentPrefs.petSafe,
-            toggle: function () {
-              var prefs = getFloralPrefs();
-              prefs.petSafe = !prefs.petSafe;
-              setFloralPrefs(prefs);
-            },
-          },
-        ].forEach(function (attr) {
-          var pill = document.createElement('button');
-          pill.type = 'button';
-          pill.className = clsFacetPill + (attr.active ? ' active' : '');
-          pill.dataset.facetKey = attr.key;
-          pill.dataset.facetValue = 'true';
-          pill.setAttribute('aria-pressed', attr.active ? 'true' : 'false');
-          pill.textContent = attr.count > 0 ? attr.label + ' (' + attr.count + ')' : attr.label;
-          pill.addEventListener('click', function (e) {
-            e.stopPropagation();
-            attr.toggle();
-            if (onFilterChange) {
-              onFilterChange();
-            }
-          });
-          attrRow.appendChild(pill);
+        buildGroup('Category', ordered.categories, function (v) {
+          var prefs = getFloralPrefs();
+          prefs.floralCategory = prefs.floralCategory === v ? '' : v;
+          setFloralPrefs(prefs);
         });
-        attrGroup.appendChild(attrRow);
-        facetsBody.appendChild(attrGroup);
+
+        buildGroup('Color', ordered.colors, function (v) {
+          var prefs = getFloralPrefs();
+          var idx = prefs.colors.indexOf(v);
+          if (idx !== -1) prefs.colors.splice(idx, 1);
+          else prefs.colors.push(v);
+          setFloralPrefs(prefs);
+        });
+
+        buildGroup('Stem Type', ordered.stemTypes, function (v) {
+          var prefs = getFloralPrefs();
+          var idx = prefs.stemTypes.indexOf(v);
+          if (idx !== -1) prefs.stemTypes.splice(idx, 1);
+          else prefs.stemTypes.push(v);
+          setFloralPrefs(prefs);
+        });
+
+        if (Array.isArray(ordered.attributes) && ordered.attributes.length > 0) {
+          var attrGroupLabelId = facetsBodyId + '-group-attributes';
+          var attrGroup = document.createElement('div');
+          attrGroup.className = clsFacetGroup;
+          attrGroup.setAttribute('role', 'group');
+          attrGroup.setAttribute('aria-labelledby', attrGroupLabelId);
+          var attrLbl = document.createElement('span');
+          attrLbl.id = attrGroupLabelId;
+          attrLbl.className = clsFacetGroupLabel;
+          attrLbl.textContent = 'Attributes';
+          attrGroup.appendChild(attrLbl);
+          var attrRow = document.createElement('div');
+          attrRow.className = clsFacetPills;
+          ordered.attributes.forEach(function (attr) {
+            var active = Boolean(attr.selected);
+            var cnt = typeof attr.count === 'number' ? attr.count : 0;
+            var pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = clsFacetPill + (active ? ' active' : '');
+            pill.dataset.facetKey = attr.value;
+            pill.dataset.facetValue = 'true';
+            pill.setAttribute('data-facet-key', attr.value);
+            pill.setAttribute('data-facet-value', 'true');
+            pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+            pill.textContent = cnt > 0 ? attr.label + ' (' + cnt + ')' : attr.label;
+            pill.addEventListener('click', function (e) {
+              e.stopPropagation();
+              var prefs = getFloralPrefs();
+              if (attr.value === 'vaseIncluded') {
+                prefs.vaseIncluded = !prefs.vaseIncluded;
+              } else if (attr.value === 'petSafe') {
+                prefs.petSafe = !prefs.petSafe;
+              }
+              setFloralPrefs(prefs);
+              if (onFilterChange) {
+                onFilterChange();
+              }
+            });
+            attrRow.appendChild(pill);
+          });
+          attrGroup.appendChild(attrRow);
+          facetsBody.appendChild(attrGroup);
+        }
 
         var actionsRow = document.createElement('div');
         actionsRow.className = clsFacetActions;
@@ -541,6 +659,28 @@
         });
         actionsRow.appendChild(resetBtn);
         facetsBody.appendChild(actionsRow);
+
+        if (hadFocusInsideFacets) {
+          var a11y = getA11yHelpers();
+          var restoreCandidates = [];
+          if (restoreSelector) restoreCandidates.push(restoreSelector);
+          restoreCandidates.push('.' + clsFacetPill);
+          restoreCandidates.push('.' + clsFacetResetBtn);
+          if (a11y && typeof a11y.restoreFocusAfterRender === 'function') {
+            a11y.restoreFocusAfterRender({
+              rootNode: facetsBody,
+              candidates: restoreCandidates,
+              fallback: facetsToggle,
+            });
+          } else if (restoreSelector && typeof facetsBody.querySelector === 'function') {
+            var rebuilt = facetsBody.querySelector(restoreSelector);
+            if (rebuilt && typeof rebuilt.focus === 'function') {
+              rebuilt.focus();
+            } else if (typeof facetsToggle.focus === 'function') {
+              facetsToggle.focus();
+            }
+          }
+        }
       }
 
       zipInput.addEventListener('click', function (e) {

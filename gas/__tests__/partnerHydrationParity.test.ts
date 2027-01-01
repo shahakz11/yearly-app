@@ -202,7 +202,12 @@ describe('GAS Partner Credential Hydration Parity (all 8 entry points)', () => {
     };
     const dropdownBefore = findBudgetDropdown(cardNoPartners);
     expect(dropdownBefore).not.toBeNull();
-    expect(dropdownBefore.items.map((it: any) => it.value)).toEqual(['all', '80_plus']);
+    expect(dropdownBefore.items.map((it: any) => it.value)).toEqual([
+      'all',
+      'under_90',
+      '90_to_110',
+      '110_plus',
+    ]);
 
     // Provisioning partner keys writes to ScriptProperties, hydrates CoreEngine, and unlocks sub-$60 tiers
     const result = AddOn.provisionPartnerScriptProperties({
@@ -233,7 +238,88 @@ describe('GAS Partner Credential Hydration Parity (all 8 entry points)', () => {
       'all',
       'under_30',
       'under_60',
-      '80_plus',
+      'under_90',
+      '90_to_110',
+      '110_plus',
     ]);
+  });
+
+  it('omits zero-count unselected floral facet dropdown/checkbox options across all 21 occasions and surfaces green, chrysanthemums, and plants', () => {
+    const catalog = require('../../shared/catalog.json') as Record<string, any[]>;
+    for (const occ of Object.keys(catalog)) {
+      const card = AddOn.buildCelebrationCard(
+        {
+          id: `evt-gas-facet-${occ}`,
+          summary: `${occ} Celebration`,
+          start: { date: '2026-07-04' },
+          description: '',
+        },
+        {
+          isCelebration: true,
+          recipientName: 'Alex',
+          type: occ,
+          occasionCategory: occ,
+        },
+        AutoGifterCore,
+        'primary',
+        `evt-gas-facet-${occ}`,
+        'en-US'
+      );
+      const counts = AutoGifterCore.getCatalogFacetCounts({ occasion: occ });
+      const getWidget = (fieldName: string) => {
+        for (const sec of card.sections || []) {
+          for (const w of sec.widgets || []) {
+            if (w.type === 'SelectionInput' && w.fieldName === fieldName) return w;
+          }
+        }
+        return null;
+      };
+
+      const catW = getWidget('floralCategory');
+      const colW = getWidget('floralColor');
+      const stemW = getWidget('floralStemType');
+      const attrW = getWidget('floralAttributes');
+
+      for (const w of [catW, colW, stemW]) {
+        if (!w) continue;
+        const nonEmpty = w.items.filter((it: any) => it.value !== '');
+        for (const it of nonEmpty) {
+          expect(it.text).toMatch(/\(\d+\)$/);
+        }
+      }
+      if (attrW) {
+        for (const it of attrW.items) {
+          expect(it.text).toMatch(/\(\d+\)$/);
+        }
+      }
+      if ((counts.colors.green || 0) > 0) {
+        expect(colW.items.some((it: any) => it.value === 'green')).toBe(true);
+      }
+      if ((counts.stemTypes.chrysanthemums || 0) > 0) {
+        expect(stemW.items.some((it: any) => it.value === 'chrysanthemums')).toBe(true);
+      }
+      if ((counts.stemTypes.plants || 0) > 0) {
+        expect(stemW.items.some((it: any) => it.value === 'plants')).toBe(true);
+      }
+    }
+
+    // Verify onSelectBudgetFilter accepts new floral budget tiers
+    for (const [tier, label] of [
+      ['under_90', 'Under $90'],
+      ['90_to_110', '$90-$110'],
+      ['110_plus', '$110+'],
+    ]) {
+      const resp = AddOn.onSelectBudgetFilter({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt-gas-tier',
+          recipientName: 'Alex',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          budgetFilter: tier,
+        },
+      });
+      expect(resp.notification.text).toContain(label);
+    }
   });
 });

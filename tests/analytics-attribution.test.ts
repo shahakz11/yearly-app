@@ -1288,7 +1288,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
 
   it('idempotently decorates FloristOne sub_id with sanitized, length-bounded UTM campaign tokens and enriches quiz affiliate clicks with quiz_tier and score via setContext', () => {
     const browseHref =
-      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__browse';
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__general__browse';
     const slotHref =
       'https://www.floristone.com/cart.cfm?dcode=F1-120&source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__slot1';
     const browseAnchor = createMockAnchor(browseHref, {
@@ -1320,7 +1320,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     const parsedBrowse = new URL(firstBrowseHref);
     const decoratedBrowseSubId = parsedBrowse.searchParams.get('sub_id') || '';
     expect(
-      decoratedBrowseSubId.startsWith('web_quiz__result__browse__src_instagram_reels__cmp_')
+      decoratedBrowseSubId.startsWith('web_quiz__general__browse__src_instagram_reels__cmp_')
     ).toBe(true);
     expect(decoratedBrowseSubId).toMatch(/^[a-zA-Z0-9_-]+$/);
     expect(decoratedBrowseSubId.length).toBeLessThanOrEqual(100);
@@ -1362,7 +1362,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
 
   it('omits dcode on FloristOne browse link clicks while preserving sub_id and beacon metadata', () => {
     const browseHref =
-      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__browse';
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__general__browse';
     const browseAnchor = createMockAnchor(browseHref);
 
     const { windowMock, dataLayer, dispatchClick } = runAnalyticsSandbox({
@@ -1389,7 +1389,7 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
       link_url: browseHref,
       page_path: '/quiz/',
       transport_type: 'beacon',
-      sub_id: 'web_quiz__result__browse',
+      sub_id: 'web_quiz__general__browse',
     });
     expect(floristClicks[0][2]).not.toHaveProperty('dcode');
     expect(events.filter((e) => e[1] === 'conversion')).toHaveLength(0);
@@ -2002,5 +2002,141 @@ describe('Shared Google Workspace Marketplace release flag (docs/assets/gwm-rele
       utm_source: 'google',
       utm_medium: 'organic',
     });
+  });
+
+  it('memoizes unchanged anchors via WeakMap, invalidates on href or attribution changes, supports scoped targets, and avoids registering a window load pass', () => {
+    const internalAnchor = createMockAnchor('/quiz/');
+    const storeAnchor = createMockAnchor(
+      'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn'
+    );
+    const floristAnchor = createMockAnchor(
+      'https://www.floristone.com/cart.cfm?dcode=T1-1A&source_id=aff&affiliateid=123&sub_id=web_home__slot1'
+    );
+    const hashAnchor = createMockAnchor('#install');
+
+    const anchors = [internalAnchor, storeAnchor, floristAnchor, hashAnchor];
+    const sessionMap = new Map<string, string>();
+    const windowListeners: Record<string, Array<() => void>> = {};
+    let fullDocScans = 0;
+    let urlParses = 0;
+
+    const CountingURL = function (input: string, base?: string) {
+      urlParses += 1;
+      return new URL(input, base);
+    };
+
+    const documentMock: Record<string, unknown> = {
+      readyState: 'interactive',
+      cookie: '',
+      head: { appendChild: () => {} },
+      body: { appendChild: () => {} },
+      getElementsByTagName: () => [{ appendChild: () => {} }],
+      createElement: () => createMockUiElement('div'),
+      createTextNode: (text: string) => ({ textContent: text }),
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: (selector: string) => {
+        if (selector === 'a[href]') {
+          fullDocScans += 1;
+          return anchors;
+        }
+        return [];
+      },
+      addEventListener: () => {},
+    };
+
+    const windowMock: Record<string, unknown> = {
+      location: new URL(
+        'https://yearly.click/?utm_source=google&utm_medium=cpc&utm_campaign=spring&gclid=gclid_1'
+      ),
+      sessionStorage: {
+        getItem: (k: string) => (sessionMap.has(k) ? sessionMap.get(k)! : null),
+        setItem: (k: string, v: string) => sessionMap.set(k, String(v)),
+        removeItem: (k: string) => sessionMap.delete(k),
+      },
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+        removeItem: () => {},
+      },
+      addEventListener: (type: string, cb: () => void) => {
+        if (!windowListeners[type]) windowListeners[type] = [];
+        windowListeners[type].push(cb);
+      },
+      Intl,
+      URL: CountingURL,
+      URLSearchParams,
+      WeakMap,
+    };
+    windowMock.window = windowMock;
+    windowMock.document = documentMock;
+
+    const code = fs.readFileSync(ANALYTICS_PATH, 'utf8');
+    const context = vm.createContext({
+      window: windowMock,
+      document: documentMock,
+      URL: CountingURL,
+      URLSearchParams,
+      Intl,
+      WeakMap,
+      console,
+    });
+    vm.runInContext(code, context);
+
+    const api = windowMock.YearlyAnalytics as {
+      decorateLinks: (target?: unknown) => void;
+    };
+
+    // Initial pass: 1 full-document scan, 3 URL parses (#install skipped before new URL), no load listener
+    expect(fullDocScans).toBe(1);
+    expect(urlParses).toBe(3);
+    expect(windowListeners.load || []).toHaveLength(0);
+
+    // Repeat full-document decorateLinks() skips all URL parses due to WeakMap memoization
+    api.decorateLinks();
+    api.decorateLinks();
+    expect(fullDocScans).toBe(3);
+    expect(urlParses).toBe(3);
+
+    // Overwriting storeAnchor href invalidates only that anchor; scoped array avoids full-document scan
+    storeAnchor.setAttribute(
+      'href',
+      'https://workspace.google.com/marketplace/app/yearly/729862306327'
+    );
+    api.decorateLinks([storeAnchor]);
+    expect(fullDocScans).toBe(3);
+    expect(urlParses).toBe(4);
+    expect(new URL(storeAnchor.getAttribute('href') || '').searchParams.get('utm_source')).toBe(
+      'google'
+    );
+
+    // Scoped container element queries only inside that container (0 document.querySelectorAll calls)
+    const dynamicAnchor = createMockAnchor('/support.html');
+    const container = {
+      tagName: 'DIV',
+      getAttribute: () => null,
+      querySelectorAll: (sel: string) => (sel === 'a[href]' ? [dynamicAnchor] : []),
+    };
+    api.decorateLinks(container);
+    expect(fullDocScans).toBe(3);
+    expect(urlParses).toBe(5);
+    expect(dynamicAnchor.getAttribute('href')).toContain('utm_source=google');
+
+    // Empty anchor list short-circuits with 0 scans and 0 parses
+    api.decorateLinks([]);
+    expect(fullDocScans).toBe(3);
+    expect(urlParses).toBe(5);
+
+    // Changing sessionStorage attribution invalidates cached signature and updates FloristOne sub_id
+    sessionMap.set(
+      'yearly_attribution_params',
+      JSON.stringify({ utm_source: 'instagram', utm_campaign: 'reel_q2' })
+    );
+    api.decorateLinks([floristAnchor]);
+    expect(fullDocScans).toBe(3);
+    expect(urlParses).toBe(6);
+    expect(new URL(floristAnchor.getAttribute('href') || '').searchParams.get('sub_id')).toBe(
+      'web_home__slot1__src_instagram__cmp_reel_q2'
+    );
   });
 });

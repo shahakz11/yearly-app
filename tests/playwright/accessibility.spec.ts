@@ -1,46 +1,18 @@
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as http from 'http';
-import * as os from 'os';
 import * as path from 'path';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, chromium, BrowserContext, Page } from '@playwright/test';
-
-interface ChromeStorageArea {
-  clear(callback: () => void): void;
-  set(items: Record<string, unknown>, callback: () => void): void;
-}
-
-interface ChromeIdentityApi {
-  getAuthToken: (
-    opts: Record<string, unknown>,
-    cb?: (token: string) => void
-  ) => Promise<{ token: string }>;
-}
-
-interface ChromeExtensionGlobal {
-  chrome: {
-    identity?: ChromeIdentityApi;
-    storage: {
-      local: ChromeStorageArea;
-      sync: ChromeStorageArea;
-    };
-  };
-}
+import { test, expect, BrowserContext, Page } from '@playwright/test';
+import {
+  ChromeExtensionGlobal,
+  ExtensionTestHarness,
+  launchExtensionHarness,
+} from './helpers/extensionHarness';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
 const DOCS_DIR = path.resolve(__dirname, '../../docs');
 const BUILD_DOCS_CSS_SCRIPT = path.resolve(__dirname, '../../scripts/build-docs-css.mjs');
-const FIXTURE_HTML = fs.readFileSync(
-  path.resolve(__dirname, './fixtures/google-calendar.html'),
-  'utf8'
-);
-
-const PLACEHOLDER_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">' +
-  '<rect width="96" height="96" rx="10" fill="#ffe4e6"/>' +
-  '<text x="48" y="58" font-size="38" text-anchor="middle">💐</text></svg>';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -54,36 +26,6 @@ const MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
-
-function resolveChromiumExecutable(): string | undefined {
-  if (
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH &&
-    fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
-  ) {
-    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-  }
-  const defaultPath = chromium.executablePath();
-  if (defaultPath && fs.existsSync(defaultPath)) {
-    return defaultPath;
-  }
-  const cacheBase = path.join(os.homedir(), '.cache', 'ms-playwright');
-  if (fs.existsSync(cacheBase)) {
-    for (const entry of fs.readdirSync(cacheBase)) {
-      if (entry.startsWith('chromium-')) {
-        for (const subdir of ['chrome-linux64', 'chrome-linux']) {
-          const candidate = path.join(cacheBase, entry, subdir, 'chrome');
-          if (fs.existsSync(candidate)) {
-            return candidate;
-          }
-        }
-      }
-    }
-  }
-  if (fs.existsSync('/usr/bin/google-chrome')) {
-    return '/usr/bin/google-chrome';
-  }
-  return undefined;
-}
 
 function startStaticDocsServer(rootDir: string): Promise<{ server: http.Server; port: number }> {
   return new Promise((resolve, reject) => {
@@ -198,8 +140,8 @@ async function openSeededPopup(
 }
 
 test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)', () => {
+  let harness: ExtensionTestHarness;
   let context: BrowserContext;
-  let userDataDir: string;
   let extensionId: string;
   let docsServer: http.Server;
   let docsPort: number;
@@ -214,74 +156,21 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
     docsServer = started.server;
     docsPort = started.port;
 
-    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pw-a11y-'));
-    const executablePath = resolveChromiumExecutable();
-
-    context = await chromium.launchPersistentContext(userDataDir, {
-      headless: false,
-      executablePath,
-      viewport: { width: 1280, height: 800 },
-      args: [
-        `--disable-extensions-except=${EXTENSION_DIR}`,
-        `--load-extension=${EXTENSION_DIR}`,
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-      ],
+    harness = await launchExtensionHarness({
+      profilePrefix: 'yearly-pw-a11y-',
+      allowedUrlPrefixes: [`http://127.0.0.1:${docsPort}`],
+      stubAllFloristOneUrls: true,
     });
-
-    await context.route('**/*', async (route) => {
-      const url = route.request().url();
-      if (
-        url.startsWith('chrome-extension://') ||
-        url.startsWith(`http://127.0.0.1:${docsPort}`) ||
-        url.startsWith('data:') ||
-        url.startsWith('about:')
-      ) {
-        return route.continue();
-      }
-      if (url.startsWith('https://calendar.google.com/')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'text/html; charset=utf-8',
-          body: FIXTURE_HTML,
-        });
-      }
-      if (/\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url) || url.includes('floristone.com')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'image/svg+xml',
-          body: PLACEHOLDER_SVG,
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: false, offlineStub: true }),
-      });
-    });
-
-    let [sw] = context.serviceWorkers();
-    if (!sw) {
-      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
-    }
-    const match = sw.url().match(/^chrome-extension:\/\/([^/]+)\//);
-    if (!match) {
-      throw new Error(`Could not determine extension ID from service worker URL: ${sw.url()}`);
-    }
-    extensionId = match[1];
+    context = harness.context;
+    extensionId = harness.extensionId;
   });
 
   test.afterAll(async () => {
-    if (context) {
-      await context.close();
+    if (harness) {
+      await harness.close();
     }
     if (docsServer) {
       await new Promise<void>((resolve) => docsServer.close(() => resolve()));
-    }
-    if (userDataDir && fs.existsSync(userDataDir)) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
     }
   });
 
@@ -1092,6 +981,842 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
         } finally {
           await page.close();
         }
+      }
+    }
+  });
+
+  test('Popup inline edit preserves keyboard focus, validates with aria-invalid/aria-describedby, supports occasion radiogroup arrow keys, and renders visible focus outlines', async () => {
+    await harness.stubServiceWorkerAuthToken('fake-a11y-token');
+    harness.setCalendarApiMock((url, _headers, method) => {
+      if (url.includes('/events/') && (method === 'PATCH' || method === 'PUT')) {
+        return {
+          status: 200,
+          body: {
+            id: 'evt-a11y-sarah',
+            summary: "Sarah Updated's Birthday",
+            start: { date: '2027-06-15' },
+            end: { date: '2027-06-16' },
+          },
+        };
+      }
+      if (url.includes('/events/') && method === 'DELETE') {
+        return { status: 204, body: '' };
+      }
+      return null;
+    });
+
+    const popup = await openSeededPopup(context, extensionId, 'light');
+    try {
+      const editBtn = popup.locator('.celebration-card .card-edit-btn').first();
+      await expect(editBtn).toBeVisible();
+      await editBtn.click();
+
+      const form = popup.locator('.inline-edit-form').first();
+      await expect(form).toBeVisible();
+
+      const nameInput = form.locator('.inline-edit-input').first();
+      const monthSelect = form.locator('.inline-edit-select').nth(0);
+      const daySelect = form.locator('.inline-edit-select').nth(1);
+      await expect(nameInput).toBeFocused();
+
+      // Verify :focus-visible renders a visible outline on .inline-edit-input and .inline-edit-select
+      await popup.keyboard.press('Tab');
+      await popup.keyboard.press('Shift+Tab');
+      const inputOutline = await nameInput.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { style: s.outlineStyle, width: s.outlineWidth };
+      });
+      expect(inputOutline.style).not.toBe('none');
+      expect(parseFloat(inputOutline.width)).toBeGreaterThanOrEqual(2);
+
+      await monthSelect.focus();
+      await popup.keyboard.press('Shift+Tab');
+      await popup.keyboard.press('Tab');
+      const selectOutline = await monthSelect.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { style: s.outlineStyle, width: s.outlineWidth };
+      });
+      expect(selectOutline.style).not.toBe('none');
+      expect(parseFloat(selectOutline.width)).toBeGreaterThanOrEqual(2);
+
+      // Occasion radiogroup roving tabindex & arrow-key navigation
+      const occRadios = form.locator('[role="radiogroup"][aria-label="Occasion"] [role="radio"]');
+      await expect(occRadios).toHaveCount(3);
+      await occRadios.nth(0).focus();
+      await expect(occRadios.nth(0)).toHaveAttribute('tabindex', '0');
+      await expect(occRadios.nth(1)).toHaveAttribute('tabindex', '-1');
+      await expect(occRadios.nth(2)).toHaveAttribute('tabindex', '-1');
+
+      await popup.keyboard.press('ArrowRight');
+      await expect(occRadios.nth(1)).toBeFocused();
+      await expect(occRadios.nth(1)).toHaveAttribute('aria-checked', 'true');
+      await expect(occRadios.nth(1)).toHaveAttribute('tabindex', '0');
+      await expect(occRadios.nth(0)).toHaveAttribute('tabindex', '-1');
+
+      await popup.keyboard.press('End');
+      await expect(occRadios.nth(2)).toBeFocused();
+      await expect(occRadios.nth(2)).toHaveAttribute('aria-checked', 'true');
+      await expect(occRadios.nth(2)).toHaveAttribute('tabindex', '0');
+
+      await popup.keyboard.press('Home');
+      await expect(occRadios.nth(0)).toBeFocused();
+      await expect(occRadios.nth(0)).toHaveAttribute('aria-checked', 'true');
+
+      // Empty name validation sets aria-invalid, aria-describedby, and focuses nameInput
+      await nameInput.fill('   ');
+      await form.locator('.btn-inline-save').click();
+      const feedback = form.locator('.inline-edit-feedback');
+      await expect(feedback).toBeVisible();
+      const errId = await feedback.getAttribute('id');
+      expect(errId).toBeTruthy();
+      await expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(nameInput).toHaveAttribute('aria-describedby', errId!);
+      await expect(nameInput).toBeFocused();
+
+      // Typing clears validation error
+      await nameInput.fill('Sarah Updated');
+      await expect(nameInput).not.toHaveAttribute('aria-invalid', 'true');
+
+      // Invalid date (Feb 31) sets aria-invalid, aria-describedby, and focuses daySelect
+      await monthSelect.selectOption('2');
+      await daySelect.selectOption('31');
+      await form.locator('.btn-inline-save').click();
+      await expect(feedback).toBeVisible();
+      await expect(daySelect).toHaveAttribute('aria-invalid', 'true');
+      await expect(daySelect).toHaveAttribute('aria-describedby', errId!);
+      await expect(daySelect).toBeFocused();
+
+      await expectZeroWcagViolations(popup, 'Popup inline edit validation error state');
+
+      // Cancel returns focus to Edit button (never BODY)
+      await form.locator('.btn-inline-cancel').click();
+      await expect(form).toHaveCount(0);
+      await expect(editBtn).toBeFocused();
+
+      // Re-open, test two-step delete confirmation focus transitions
+      await editBtn.click();
+      const form2 = popup.locator('.inline-edit-form').first();
+      const deleteBtn = form2.locator('.btn-inline-delete');
+      await deleteBtn.click();
+      const confirmDeleteBtn = form2.locator('.btn-confirm-delete');
+      await expect(confirmDeleteBtn).toBeFocused();
+      await form2.locator('.btn-cancel-delete').click();
+      await expect(deleteBtn).toBeFocused();
+
+      // Save valid edit moves focus to Undo button or card control (never BODY)
+      await form2.locator('.inline-edit-input').first().fill('Sarah Updated');
+      await form2.locator('.inline-edit-select').nth(0).selectOption('6');
+      await form2.locator('.inline-edit-select').nth(1).selectOption('15');
+      await form2.locator('.btn-inline-save').click();
+      await expect(form2).toHaveCount(0);
+      const activeTagAfterSave = await popup.evaluate(() => document.activeElement?.tagName || '');
+      expect(activeTagAfterSave).not.toBe('BODY');
+      expect(activeTagAfterSave).not.toBe('');
+    } finally {
+      harness.clearCalendarApiMock();
+      await harness.stubServiceWorkerAuthToken('');
+      await popup.close();
+    }
+  });
+
+  test('Popup Gift Tracker preserves keyboard focus across status, tracking URL, and thank-you note updates and wires URL validation errors', async () => {
+    const popup = await openSeededPopup(context, extensionId, 'light');
+    try {
+      const targetDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+      await popup.evaluate(async (dateStr) => {
+        const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+        await new Promise<void>((resolve) =>
+          chromeApi.storage.local.set(
+            {
+              autogifter_gift_history: [
+                {
+                  id: 'gift-a11y-1',
+                  eventId: 'evt-a11y-sarah',
+                  recipientName: 'Sarah',
+                  celebrationType: 'birthday',
+                  eventDate: dateStr,
+                  giftName: 'Pink Peonies Bouquet',
+                  brand: 'FloristOne',
+                  status: 'ordered',
+                  timestamp: Date.now() - 3600000,
+                },
+              ],
+            },
+            () => resolve()
+          )
+        );
+      }, targetDate);
+
+      await popup.reload({ waitUntil: 'domcontentloaded' });
+      const sentToggle = popup.locator('#sentHistoryToggle');
+      await expect(sentToggle).toBeVisible({ timeout: 8000 });
+      await sentToggle.click();
+      const card = popup.locator('#sentHistoryCards .gift-tracker-card').first();
+      await expect(card).toBeVisible({ timeout: 8000 });
+
+      // Cycle status pill and verify focus stays on the rebuilt status pill
+      const statusPill = card.locator('.gift-tracker-status-pill');
+      await statusPill.focus();
+      await statusPill.click();
+      await expect(card.locator('.gift-tracker-status-pill')).toHaveAttribute(
+        'data-status',
+        'shipped'
+      );
+      await expect(card.locator('.gift-tracker-status-pill')).toBeFocused();
+
+      // Open tracking URL editor -> focus moves to input
+      await card.locator('.gift-tracker-add-tracking-btn').click();
+      const trackInput = card.locator('.gift-tracker-tracking-input');
+      await expect(trackInput).toBeFocused();
+
+      // Invalid tracking URL sets aria-invalid, aria-describedby, and focuses input
+      await trackInput.fill('http://insecure.example/123');
+      await card.locator('.gift-tracker-save-tracking-btn').click();
+      const trackError = card.locator('.gift-tracker-feedback--error');
+      await expect(trackError).toBeVisible();
+      const trackErrorId = await trackError.getAttribute('id');
+      expect(trackErrorId).toBeTruthy();
+      await expect(trackInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(trackInput).toHaveAttribute('aria-describedby', trackErrorId!);
+      await expect(trackInput).toBeFocused();
+
+      await expectZeroWcagViolations(popup, 'Popup Gift Tracker tracking URL validation error');
+
+      // Cancel returns focus to + Add tracking button
+      await card.locator('.gift-tracker-tracking-editor .gift-tracker-cancel-btn').click();
+      await expect(card.locator('.gift-tracker-add-tracking-btn')).toBeFocused();
+
+      // Save valid HTTPS tracking URL returns focus to Edit tracking button
+      await card.locator('.gift-tracker-add-tracking-btn').click();
+      await card.locator('.gift-tracker-tracking-input').fill('https://carrier.example/track/999');
+      await card.locator('.gift-tracker-save-tracking-btn').click();
+      await expect(card.locator('.gift-tracker-edit-tracking-btn')).toBeFocused();
+
+      // Thank-you note open -> input focused -> save -> Edit note button focused
+      await card.locator('.gift-tracker-add-note-btn').click();
+      const noteInput = card.locator('.gift-tracker-note-input');
+      await expect(noteInput).toBeFocused();
+      await noteInput.fill('Loved the peonies!');
+      await card.locator('.gift-tracker-save-note-btn').click();
+      await expect(card.locator('.gift-tracker-edit-note-btn')).toBeFocused();
+
+      // Edit note cancel returns focus to Edit note button
+      await card.locator('.gift-tracker-edit-note-btn').click();
+      await expect(card.locator('.gift-tracker-note-input')).toBeFocused();
+      await card.locator('.gift-tracker-note-editor .gift-tracker-cancel-btn').click();
+      await expect(card.locator('.gift-tracker-edit-note-btn')).toBeFocused();
+    } finally {
+      await popup
+        .evaluate(async () => {
+          const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+          await new Promise<void>((resolve) =>
+            chromeApi.storage.local.set({ autogifter_gift_history: [] }, () => resolve())
+          );
+        })
+        .catch(() => {});
+      await popup.close();
+    }
+  });
+
+  test('Google Calendar modal exposes facet ARIA controls/groups, preserves focus on facet & edit flows, validates fields, and supports occasion radiogroup keys', async () => {
+    await harness.stubServiceWorkerAuthToken('fake-a11y-token');
+    harness.setCalendarApiMock((url, _headers, method) => {
+      if (url.includes('/users/me/calendarList/')) {
+        return {
+          status: 200,
+          body: {
+            id: 'primary',
+            primary: true,
+            accessRole: 'owner',
+          },
+        };
+      }
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [{ id: 'primary', primary: true, accessRole: 'owner' }],
+          },
+        };
+      }
+      if (url.includes('/events/') && method === 'GET') {
+        return {
+          status: 200,
+          body: {
+            id: 'evt-sarah-bday',
+            summary: "Sarah's Birthday 🎂",
+            start: { date: '2027-06-15' },
+            end: { date: '2027-06-16' },
+            status: 'confirmed',
+          },
+        };
+      }
+      return null;
+    });
+
+    const page = await context.newPage();
+    try {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+
+      const sarahBadge = page.locator(
+        '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+      );
+      await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+      await sarahBadge.click();
+
+      const modalCard = page.locator('.autogifter-modal-card');
+      await expect(modalCard).toBeVisible({ timeout: 5000 });
+
+      // Switch to Flowers tab so floral facets are visible
+      const flowersTab = page.locator('#autogifter-tab-flowers');
+      if (await flowersTab.isVisible()) {
+        await flowersTab.click();
+      }
+
+      // Verify facets toggle aria-controls links to facetsBody id
+      const facetsToggle = page.locator('.autogifter-floral-facets-toggle').first();
+      await expect(facetsToggle).toBeVisible();
+      const controlsId = await facetsToggle.getAttribute('aria-controls');
+      expect(controlsId).toBe('autogifter-modal-facets-body');
+      await facetsToggle.click();
+
+      const facetsBody = page.locator(`#${controlsId}`);
+      await expect(facetsBody).toBeVisible();
+
+      // Verify all 4 facet groups have role="group" and aria-labelledby linked to their label
+      const facetGroupChecks = await page.evaluate((bodyId) => {
+        const host = document.getElementById('autogifter-modal-host');
+        const root = host?.shadowRoot;
+        const body = root?.getElementById(bodyId);
+        if (!body) return [];
+        return Array.from(body.querySelectorAll('.autogifter-facet-group')).map((grp) => {
+          const labelledBy = grp.getAttribute('aria-labelledby') || '';
+          const lbl = labelledBy ? root?.getElementById(labelledBy) : null;
+          return {
+            role: grp.getAttribute('role'),
+            labelledBy,
+            labelText: lbl ? lbl.textContent?.trim() : null,
+          };
+        });
+      }, controlsId!);
+      expect(facetGroupChecks).toHaveLength(4);
+      for (const grp of facetGroupChecks) {
+        expect(grp.role).toBe('group');
+        expect(grp.labelledBy).toBeTruthy();
+        expect(grp.labelText).toBeTruthy();
+      }
+
+      // Toggling a facet pill preserves focus on the rebuilt pill inside ShadowRoot
+      const firstFacetPill = facetsBody.locator('.autogifter-facet-pill').first();
+      const targetKey = await firstFacetPill.getAttribute('data-facet-key');
+      const targetVal = await firstFacetPill.getAttribute('data-facet-value');
+      await firstFacetPill.focus();
+      await firstFacetPill.click();
+
+      const activeAfterFacetToggle = await page.evaluate(() => {
+        const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+        const active = root?.activeElement as HTMLElement | null;
+        return active
+          ? {
+              tag: active.tagName,
+              key: active.getAttribute('data-facet-key'),
+              val: active.getAttribute('data-facet-value'),
+              pressed: active.getAttribute('aria-pressed'),
+            }
+          : null;
+      });
+      expect(activeAfterFacetToggle).not.toBeNull();
+      expect(activeAfterFacetToggle?.key).toBe(targetKey);
+      expect(activeAfterFacetToggle?.val).toBe(targetVal);
+      expect(activeAfterFacetToggle?.pressed).toBe('true');
+
+      // Clicking Clear all filters preserves focus inside ShadowRoot (never drops to null or BODY)
+      const clearFiltersBtn = facetsBody.locator('.autogifter-empty-reset-btn').first();
+      await clearFiltersBtn.focus();
+      await clearFiltersBtn.click();
+      const activeAfterClear = await page.evaluate(() => {
+        const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+        return root?.activeElement?.tagName || null;
+      });
+      expect(activeAfterClear).toBe('BUTTON');
+
+      await expectZeroWcagViolations(page, 'Google Calendar modal expanded floral facets');
+
+      // Open inline edit form -> focuses recipient name input
+      const modalEditBtn = page.locator('.autogifter-btn-modal-edit').first();
+      await modalEditBtn.click();
+      const editForm = page.locator('.autogifter-modal-edit-form').first();
+      await expect(editForm).toBeVisible();
+      const modalNameInput = editForm.locator('#autogifter-modal-edit-name');
+      await expect(modalNameInput).toBeFocused();
+
+      // Occasion radiogroup arrow-key navigation & roving tabindex
+      const modalOccRadios = editForm.locator('.autogifter-modal-occasion-pills [role="radio"]');
+      await expect(modalOccRadios).toHaveCount(3);
+      await modalOccRadios.nth(0).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(modalOccRadios.nth(1)).toBeFocused();
+      await expect(modalOccRadios.nth(1)).toHaveAttribute('aria-checked', 'true');
+      await expect(modalOccRadios.nth(1)).toHaveAttribute('tabindex', '0');
+      await expect(modalOccRadios.nth(0)).toHaveAttribute('tabindex', '-1');
+
+      // Empty recipient name sets aria-invalid, aria-describedby, and focuses name input
+      await modalNameInput.fill('   ');
+      await editForm.locator('.autogifter-btn-modal-save').click();
+      const modalErr = editForm.locator('#autogifter-modal-edit-error');
+      await expect(modalErr).toBeVisible();
+      await expect(modalNameInput).toHaveAttribute('aria-invalid', 'true');
+      await expect(modalNameInput).toHaveAttribute(
+        'aria-describedby',
+        'autogifter-modal-edit-error'
+      );
+      await expect(modalNameInput).toBeFocused();
+
+      // Invalid date (Feb 31) sets aria-invalid, aria-describedby, and focuses day select
+      await modalNameInput.fill('Sarah');
+      await editForm.locator('#autogifter-modal-edit-month').selectOption('2');
+      await editForm.locator('#autogifter-modal-edit-day').selectOption('31');
+      await editForm.locator('.autogifter-btn-modal-save').click();
+      await expect(modalErr).toBeVisible();
+      const modalDaySel = editForm.locator('#autogifter-modal-edit-day');
+      await expect(modalDaySel).toHaveAttribute('aria-invalid', 'true');
+      await expect(modalDaySel).toHaveAttribute('aria-describedby', 'autogifter-modal-edit-error');
+      await expect(modalDaySel).toBeFocused();
+
+      // Two-step delete confirmation moves focus to Confirm Delete and Keep Event restores focus to Delete Event
+      const modalDelBtn = editForm.locator('.autogifter-btn-modal-delete');
+      await modalDelBtn.click();
+      await expect(editForm.locator('.autogifter-btn-modal-confirm-delete')).toBeFocused();
+      await editForm.locator('[data-action="modal-cancel-delete"]').click();
+      await expect(modalDelBtn).toBeFocused();
+
+      // Cancel inline edit restores focus to Edit Event button
+      await editForm.locator('[data-action="modal-cancel-edit"]').click();
+      await expect(editForm).toHaveCount(0);
+      await expect(modalEditBtn).toBeFocused();
+    } finally {
+      harness.clearCalendarApiMock();
+      await harness.stubServiceWorkerAuthToken('');
+      await page.close();
+    }
+  });
+
+  test('Popup light and dark interactive borders and rose rest/hover states meet WCAG 2.2 AA contrast', async () => {
+    test.setTimeout(60000);
+    for (const theme of ['light', 'dark'] as const) {
+      const popup = await openSeededPopup(context, extensionId, theme);
+      try {
+        // Seed a sent gift entry with tracking URL and reorder metadata so Gift Tracker controls render
+        await popup.evaluate(async () => {
+          const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+          await new Promise<void>((resolve) =>
+            chromeApi.storage.local.set(
+              {
+                autogifter_gift_history: [
+                  {
+                    id: 'gift-a11y-1',
+                    eventId: 'evt-a11y-sent-maya',
+                    recipientName: 'Maya',
+                    celebrationType: 'birthday',
+                    occasion: 'birthday',
+                    giftName: 'Best Day Bouquet',
+                    partnerId: 'floristone',
+                    productCode: 'F1-505',
+                    price: 59.99,
+                    status: 'shipped',
+                    trackingUrl: 'https://www.ups.com/track?tracknum=1Z999AA10123456784',
+                    sentAt: new Date().toISOString(),
+                  },
+                ],
+              },
+              () => resolve()
+            )
+          );
+        });
+        await popup.reload({ waitUntil: 'domcontentloaded' });
+        await expect(popup.locator('.celebration-card').first()).toBeVisible({ timeout: 8000 });
+
+        // Expand celebration card
+        await popup.locator('.celebration-card .card-accordion-trigger').first().click();
+
+        // Ensure Greeting subtab is active for Notes / Add Tag / Delivery Details controls
+        const greetingTab = popup.locator('.card-subtab-btn[data-subtab="greeting"]').first();
+        if (await greetingTab.isVisible().catch(() => false)) {
+          await greetingTab.click();
+        }
+        await expect(popup.locator('.popup-add-tag-btn').first()).toBeVisible();
+
+        // Expand delivery details if collapsed
+        const deliveryToggle = popup.locator('.popup-delivery-toggle-btn').first();
+        if (await deliveryToggle.isVisible().catch(() => false)) {
+          const expanded = await deliveryToggle.getAttribute('aria-expanded');
+          if (expanded !== 'true') {
+            await deliveryToggle.click();
+          }
+        }
+
+        // Expand Sent Gifts History section
+        await expect(popup.locator('#sentHistorySection')).toBeVisible();
+        await popup.locator('#sentHistoryToggle').click();
+        await expect(popup.locator('.gift-tracker-send-again-btn').first()).toBeVisible();
+
+        const computeContrast = async (
+          selector: string,
+          prop: 'color' | 'borderTopColor',
+          hover = false
+        ) => {
+          const loc = popup.locator(selector).first();
+          await expect(loc).toBeVisible();
+          if (hover) {
+            await loc.hover();
+          }
+          return popup.evaluate(
+            ({ sel, cssProp }) => {
+              const parseRgba = (str: string) => {
+                const m = str.match(
+                  /rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)/
+                );
+                if (!m) return null;
+                return {
+                  r: Number(m[1]),
+                  g: Number(m[2]),
+                  b: Number(m[3]),
+                  a: m[4] !== undefined ? Number(m[4]) : 1,
+                };
+              };
+              const blend = (
+                fg: { r: number; g: number; b: number; a: number },
+                bg: { r: number; g: number; b: number }
+              ) => ({
+                r: fg.r * fg.a + bg.r * (1 - fg.a),
+                g: fg.g * fg.a + bg.g * (1 - fg.a),
+                b: fg.b * fg.a + bg.b * (1 - fg.a),
+              });
+              const lum = (c: { r: number; g: number; b: number }) => {
+                const lin = [c.r, c.g, c.b].map((v) => {
+                  const s = v / 255;
+                  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+                });
+                return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+              };
+              const resolveEffectiveBg = (el: HTMLElement) => {
+                const layers: Array<{ r: number; g: number; b: number; a: number }> = [];
+                let cur: HTMLElement | null = el;
+                while (cur) {
+                  const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+                  if (bg && bg.a > 0) {
+                    layers.unshift(bg);
+                    if (bg.a >= 1) break;
+                  }
+                  cur = cur.parentElement;
+                }
+                let acc = { r: 255, g: 255, b: 255 };
+                for (const layer of layers) {
+                  acc = blend(layer, acc);
+                }
+                return acc;
+              };
+
+              const el = document.querySelector(sel) as HTMLElement | null;
+              if (!el) return 0;
+              const style = getComputedStyle(el);
+              const fgRaw = parseRgba(style[cssProp]);
+              if (!fgRaw) return 0;
+              const bgRef =
+                cssProp === 'borderTopColor' && el.parentElement
+                  ? resolveEffectiveBg(el.parentElement)
+                  : resolveEffectiveBg(el);
+              const fg = fgRaw.a < 1 ? blend(fgRaw, bgRef) : fgRaw;
+              const l1 = Math.max(lum(fg), lum(bgRef));
+              const l2 = Math.min(lum(fg), lum(bgRef));
+              return (l1 + 0.05) / (l2 + 0.05);
+            },
+            { sel: selector, cssProp: prop }
+          );
+        };
+
+        // Text / hover contrast >= 4.5:1 (SC 1.4.3) on Greeting subtab & Sent Gifts Tracker
+        expect(
+          await computeContrast('.gift-tracker-send-again-btn', 'color', false)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          await computeContrast('.gift-tracker-send-again-btn', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(await computeContrast('.popup-add-tag-btn', 'color', true)).toBeGreaterThanOrEqual(
+          4.5
+        );
+        expect(
+          await computeContrast('.gift-tracker-track-link', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          await computeContrast('.gift-tracker-inline-link', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+
+        // Interactive control border contrast >= 3.0:1 (SC 1.4.11) on Greeting subtab
+        expect(
+          await computeContrast('.popup-add-tag-btn', 'borderTopColor', false)
+        ).toBeGreaterThanOrEqual(3.0);
+        if (
+          await popup
+            .locator('.popup-delivery-input')
+            .first()
+            .isVisible()
+            .catch(() => false)
+        ) {
+          expect(
+            await computeContrast('.popup-delivery-input', 'borderTopColor', false)
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        await expectZeroWcagViolations(
+          popup,
+          `Popup Greeting subtab & gift tracker (${theme} theme)`
+        );
+
+        // Switch to Gifts subtab and verify budget chips, sort select, and checkout copy button contrast
+        const giftsTab = popup.locator('.card-subtab-btn[data-subtab="gifts"]').first();
+        await giftsTab.click();
+        await expect(popup.locator('.popup-budget-chip:not(.active)').first()).toBeVisible();
+        expect(
+          await computeContrast('.popup-budget-chip:not(.active)', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          await computeContrast('.popup-budget-chip:not(.active)', 'borderTopColor', false)
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          await computeContrast('.popup-sort-select', 'borderTopColor', false)
+        ).toBeGreaterThanOrEqual(3.0);
+        if (
+          await popup
+            .locator('.popup-checkout-copy-btn')
+            .first()
+            .isVisible()
+            .catch(() => false)
+        ) {
+          expect(
+            await computeContrast('.popup-checkout-copy-btn', 'borderTopColor', false)
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        await expectZeroWcagViolations(popup, `Popup Gifts subtab & gift tracker (${theme} theme)`);
+      } finally {
+        await popup.close();
+      }
+    }
+  });
+
+  test('Calendar Modal light and dark active chips, interactive borders, and reduced-motion meet WCAG 2.2 AA', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const page = await context.newPage();
+      try {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await page.goto('https://calendar.google.com/calendar/u/0/r', {
+          waitUntil: 'domcontentloaded',
+        });
+
+        if (theme === 'dark') {
+          await page.evaluate(() => {
+            const mainEl = document.querySelector('[role="main"]') as HTMLElement | null;
+            if (mainEl) mainEl.style.backgroundColor = '#131314';
+            document.body.style.backgroundColor = '#131314';
+            document.documentElement.style.backgroundColor = '#131314';
+          });
+        }
+
+        const sarahBadge = page.locator(
+          '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+        );
+        await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+        await sarahBadge.click();
+
+        const modalCard = page.locator('.autogifter-modal-card');
+        await expect(modalCard).toBeVisible({ timeout: 5000 });
+
+        const metrics = await page.evaluate(() => {
+          const parseRgba = (str: string) => {
+            const m = str.match(
+              /rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)/
+            );
+            if (!m) return null;
+            return {
+              r: Number(m[1]),
+              g: Number(m[2]),
+              b: Number(m[3]),
+              a: m[4] !== undefined ? Number(m[4]) : 1,
+            };
+          };
+          const blend = (
+            fg: { r: number; g: number; b: number; a: number },
+            bg: { r: number; g: number; b: number }
+          ) => ({
+            r: fg.r * fg.a + bg.r * (1 - fg.a),
+            g: fg.g * fg.a + bg.g * (1 - fg.a),
+            b: fg.b * fg.a + bg.b * (1 - fg.a),
+          });
+          const lum = (c: { r: number; g: number; b: number }) => {
+            const lin = [c.r, c.g, c.b].map((v) => {
+              const s = v / 255;
+              return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+          };
+          const resolveBg = (el: HTMLElement | null) => {
+            const layers: Array<{ r: number; g: number; b: number; a: number }> = [];
+            let cur: HTMLElement | null = el;
+            while (cur) {
+              const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+              if (bg && bg.a > 0) {
+                layers.unshift(bg);
+                if (bg.a >= 1) break;
+              }
+              cur = cur.parentElement;
+            }
+            let acc = { r: 255, g: 255, b: 255 };
+            for (const layer of layers) {
+              acc = blend(layer, acc);
+            }
+            return acc;
+          };
+          const contrast = (
+            fgRaw: { r: number; g: number; b: number; a: number } | null,
+            bg: { r: number; g: number; b: number }
+          ) => {
+            if (!fgRaw) return 0;
+            const fg = fgRaw.a < 1 ? blend(fgRaw, bg) : fgRaw;
+            const l1 = Math.max(lum(fg), lum(bg));
+            const l2 = Math.min(lum(fg), lum(bg));
+            return (l1 + 0.05) / (l2 + 0.05);
+          };
+
+          const host = document.getElementById('autogifter-modal-host');
+          const root = host?.shadowRoot;
+          if (!root) return null;
+
+          const card = root.querySelector('.autogifter-modal-card') as HTMLElement;
+          const activeChip = root.querySelector(
+            'button.autogifter-budget-chip.active'
+          ) as HTMLElement | null;
+          const inactiveTab = root.querySelector(
+            '.autogifter-tab-btn:not(.active)'
+          ) as HTMLElement | null;
+          const markSentBtn = root.querySelector(
+            '.autogifter-btn-mark-sent, .autogifter-btn-quick-log'
+          ) as HTMLElement | null;
+          const deleteBtn = root.querySelector(
+            '.autogifter-btn-modal-delete'
+          ) as HTMLElement | null;
+
+          return {
+            modalAnimationName: getComputedStyle(card).animationName,
+            activeChipTextContrast: activeChip
+              ? contrast(parseRgba(getComputedStyle(activeChip).color), resolveBg(activeChip))
+              : 0,
+            inactiveTabBorderContrast: inactiveTab
+              ? contrast(
+                  parseRgba(getComputedStyle(inactiveTab).borderTopColor),
+                  resolveBg(inactiveTab.parentElement)
+                )
+              : 0,
+            markSentBorderContrast: markSentBtn
+              ? contrast(
+                  parseRgba(getComputedStyle(markSentBtn).borderTopColor),
+                  resolveBg(markSentBtn.parentElement)
+                )
+              : 0,
+            deleteBorderContrast: deleteBtn
+              ? contrast(
+                  parseRgba(getComputedStyle(deleteBtn).borderTopColor),
+                  resolveBg(deleteBtn.parentElement)
+                )
+              : 0,
+          };
+        });
+
+        expect(metrics).not.toBeNull();
+        expect(metrics!.modalAnimationName).toBe('none');
+        expect(metrics!.activeChipTextContrast).toBeGreaterThanOrEqual(4.5);
+        expect(metrics!.inactiveTabBorderContrast).toBeGreaterThanOrEqual(3.0);
+        expect(metrics!.markSentBorderContrast).toBeGreaterThanOrEqual(3.0);
+        expect(metrics!.deleteBorderContrast).toBeGreaterThanOrEqual(3.0);
+
+        await expectZeroWcagViolations(
+          page,
+          `Calendar Modal Flowers/All tab (${theme}, reducedMotion)`
+        );
+
+        // Switch to Addressless tab and check .autogifter-addressless-chip border contrast >= 3.0:1
+        const addrTab = page.locator('#autogifter-tab-addressless');
+        if (await addrTab.isVisible().catch(() => false)) {
+          await addrTab.click();
+          const addrChipBorderContrast = await page.evaluate(() => {
+            const parseRgba = (str: string) => {
+              const m = str.match(
+                /rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)/
+              );
+              if (!m) return null;
+              return {
+                r: Number(m[1]),
+                g: Number(m[2]),
+                b: Number(m[3]),
+                a: m[4] !== undefined ? Number(m[4]) : 1,
+              };
+            };
+            const blend = (
+              fg: { r: number; g: number; b: number; a: number },
+              bg: { r: number; g: number; b: number }
+            ) => ({
+              r: fg.r * fg.a + bg.r * (1 - fg.a),
+              g: fg.g * fg.a + bg.g * (1 - fg.a),
+              b: fg.b * fg.a + bg.b * (1 - fg.a),
+            });
+            const lum = (c: { r: number; g: number; b: number }) => {
+              const lin = [c.r, c.g, c.b].map((v) => {
+                const s = v / 255;
+                return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+            };
+            const resolveBg = (el: HTMLElement | null) => {
+              const layers: Array<{ r: number; g: number; b: number; a: number }> = [];
+              let cur: HTMLElement | null = el;
+              while (cur) {
+                const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+                if (bg && bg.a > 0) {
+                  layers.unshift(bg);
+                  if (bg.a >= 1) break;
+                }
+                cur = cur.parentElement;
+              }
+              let acc = { r: 255, g: 255, b: 255 };
+              for (const layer of layers) {
+                acc = blend(layer, acc);
+              }
+              return acc;
+            };
+            const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+            const chip = root?.querySelector(
+              '.autogifter-addressless-chip:not(.active)'
+            ) as HTMLElement | null;
+            if (!chip) return 0;
+            const fgRaw = parseRgba(getComputedStyle(chip).borderTopColor);
+            if (!fgRaw) return 0;
+            const bg = resolveBg(chip.parentElement);
+            const fg = fgRaw.a < 1 ? blend(fgRaw, bg) : fgRaw;
+            const l1 = Math.max(lum(fg), lum(bg));
+            const l2 = Math.min(lum(fg), lum(bg));
+            return (l1 + 0.05) / (l2 + 0.05);
+          });
+          expect(addrChipBorderContrast).toBeGreaterThanOrEqual(3.0);
+          await expectZeroWcagViolations(
+            page,
+            `Calendar Modal Addressless tab (${theme}, reducedMotion)`
+          );
+        }
+      } finally {
+        await page.close();
       }
     }
   });

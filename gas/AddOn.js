@@ -45,6 +45,11 @@ var MAX_SNAPSHOT_TOTAL_BYTES = 450 * 1024;
 var SNAPSHOT_INDEX_PROP = 'autogifter_snapshot_index';
 var SNAPSHOT_PROP_PREFIX = 'autogifter_snap_';
 var SYNC_CURSOR_PROP_KEY = 'autogifter_sync_cursor';
+var SYNC_LEASE_PROP_KEY = 'AUTOGIFTER_SYNC_LEASE';
+var SYNC_LEASE_TTL_MS = 60000;
+var SYNC_LEASE_RENEW_INTERVAL_MS = 30000;
+var SYNC_LEASE_MAX_BYTES = 256;
+var _syncLeaseTokenSeq = 0;
 var YEARLY_SUPPORT_URL = 'https://yearly.click/support.html';
 var OPEN_LINK_URL_PREFIXES = [
   'https://www.floristone.com/',
@@ -285,6 +290,286 @@ function releaseUserLock(lock) {
     try {
       lock.releaseLock();
     } catch (_) {}
+  }
+}
+
+/**
+ * Generates a short, collision-resistant, PII-free token for sync lease ownership.
+ *
+ * @param {number} now
+ * @return {string}
+ */
+function generateSyncLeaseToken(now) {
+  _syncLeaseTokenSeq = (_syncLeaseTokenSeq + 1) % 1000000;
+  var tsPart = Math.max(0, Math.floor(Number(now) || Date.now())).toString(36);
+  var seqPart = _syncLeaseTokenSeq.toString(36);
+  var randPart = Math.floor(Math.random() * 1679616).toString(36);
+  return tsPart + '_' + seqPart + '_' + randPart;
+}
+
+/**
+ * Normalizes a sync lease owner identifier to a short, PII-free label.
+ *
+ * @param {*} owner
+ * @return {string}
+ */
+function normalizeSyncLeaseOwner(owner) {
+  var raw = typeof owner === 'string' ? owner.trim().toLowerCase() : '';
+  var safe = raw.replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+  return safe || 'sync';
+}
+
+/**
+ * Safely parses the persisted sync lease JSON payload from UserProperties.
+ *
+ * @param {Object|null} userProps
+ * @return {{ token: string, owner: string, acquiredAt: number, expiresAt: number }|null}
+ */
+function readSyncLeaseRecord(userProps) {
+  if (!userProps || typeof userProps.getProperty !== 'function') {
+    return null;
+  }
+  try {
+    var raw = userProps.getProperty(SYNC_LEASE_PROP_KEY);
+    if (!raw || typeof raw !== 'string') {
+      return null;
+    }
+    var parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.token !== 'string' ||
+      !parsed.token ||
+      typeof parsed.expiresAt !== 'number' ||
+      !isFinite(parsed.expiresAt)
+    ) {
+      return null;
+    }
+    return {
+      token: parsed.token,
+      owner: typeof parsed.owner === 'string' ? parsed.owner : 'sync',
+      acquiredAt:
+        typeof parsed.acquiredAt === 'number' && isFinite(parsed.acquiredAt)
+          ? parsed.acquiredAt
+          : 0,
+      expiresAt: parsed.expiresAt,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Acquires the per-user sync lease stored in UserProperties under AUTOGIFTER_SYNC_LEASE.
+ * Takes LockService.getUserLock() only for the brief check-and-write critical section
+ * and always releases it in finally before returning.
+ *
+ * Returns:
+ * - lease handle object when acquired
+ * - false when an unexpired lease exists or LockService.getUserLock() timed out
+ *
+ * @param {string} owner Short PII-free owner label (e.g. 'manual', 'weekly')
+ * @param {Object} [options] Optional { waitMs, ttlMs }
+ * @return {{ token: string, owner: string, acquiredAt: number, expiresAt: number, ttlMs: number, lastRenewedAt: number }|boolean}
+ */
+function acquireSyncLease(owner, options) {
+  var opts = options || {};
+  var waitMs = typeof opts.waitMs === 'number' && opts.waitMs >= 0 ? Math.floor(opts.waitMs) : 1000;
+  var ttlMs =
+    typeof opts.ttlMs === 'number' && opts.ttlMs > 0 ? Math.floor(opts.ttlMs) : SYNC_LEASE_TTL_MS;
+  var normalizedOwner = normalizeSyncLeaseOwner(owner);
+
+  var lock = acquireUserLock(waitMs);
+  if (lock === false) {
+    return false;
+  }
+
+  try {
+    var now = Date.now();
+    var userProps =
+      typeof PropertiesService !== 'undefined' &&
+      PropertiesService &&
+      typeof PropertiesService.getUserProperties === 'function'
+        ? PropertiesService.getUserProperties()
+        : null;
+
+    if (userProps) {
+      var existing = readSyncLeaseRecord(userProps);
+      if (existing && existing.expiresAt > now) {
+        return false;
+      }
+    }
+
+    var token = generateSyncLeaseToken(now);
+    var payload = {
+      token: token,
+      owner: normalizedOwner,
+      acquiredAt: now,
+      expiresAt: now + ttlMs,
+    };
+    var serialized = JSON.stringify(payload);
+    if (getUtf8ByteLength(serialized) > SYNC_LEASE_MAX_BYTES) {
+      payload.owner = 'sync';
+      serialized = JSON.stringify(payload);
+    }
+
+    if (userProps && typeof userProps.setProperty === 'function') {
+      try {
+        userProps.setProperty(SYNC_LEASE_PROP_KEY, serialized);
+      } catch (writeErr) {
+        logAddOnWarn(
+          'AddOn:acquireSyncLease',
+          '[Auto-Gifter] Note writing sync lease property: ' + writeErr,
+          { owner: normalizedOwner },
+          writeErr
+        );
+      }
+    }
+
+    return {
+      token: payload.token,
+      owner: payload.owner,
+      acquiredAt: payload.acquiredAt,
+      expiresAt: payload.expiresAt,
+      ttlMs: ttlMs,
+      lastRenewedAt: now,
+    };
+  } finally {
+    releaseUserLock(lock);
+  }
+}
+
+/**
+ * Periodically renews the active sync lease expiresAt heartbeat inside a brief
+ * LockService.getUserLock() critical section. No-ops without locking when called
+ * before minIntervalMs has elapsed unless options.force is true.
+ *
+ * @param {Object|null} lease
+ * @param {Object} [options] Optional { minIntervalMs, ttlMs, waitMs, force }
+ * @return {boolean}
+ */
+function renewSyncLease(lease, options) {
+  if (!lease || typeof lease !== 'object' || typeof lease.token !== 'string' || !lease.token) {
+    return false;
+  }
+  var opts = options || {};
+  var now = Date.now();
+  var minIntervalMs =
+    typeof opts.minIntervalMs === 'number' && opts.minIntervalMs >= 0
+      ? Math.floor(opts.minIntervalMs)
+      : SYNC_LEASE_RENEW_INTERVAL_MS;
+  var lastRenewedAt =
+    typeof lease.lastRenewedAt === 'number' && isFinite(lease.lastRenewedAt)
+      ? lease.lastRenewedAt
+      : typeof lease.acquiredAt === 'number' && isFinite(lease.acquiredAt)
+        ? lease.acquiredAt
+        : 0;
+  if (!opts.force && now - lastRenewedAt < minIntervalMs) {
+    return true;
+  }
+
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    typeof PropertiesService.getUserProperties !== 'function'
+  ) {
+    return false;
+  }
+
+  var waitMs = typeof opts.waitMs === 'number' && opts.waitMs >= 0 ? Math.floor(opts.waitMs) : 1000;
+  var ttlMs =
+    typeof opts.ttlMs === 'number' && opts.ttlMs > 0
+      ? Math.floor(opts.ttlMs)
+      : typeof lease.ttlMs === 'number' && lease.ttlMs > 0
+        ? lease.ttlMs
+        : SYNC_LEASE_TTL_MS;
+
+  var lock = acquireUserLock(waitMs);
+  if (lock === false) {
+    return false;
+  }
+
+  try {
+    var userProps = PropertiesService.getUserProperties();
+    var stored = readSyncLeaseRecord(userProps);
+    if (!stored || stored.token !== lease.token) {
+      return false;
+    }
+    var renewNow = Date.now();
+    var nextPayload = {
+      token: stored.token,
+      owner: stored.owner,
+      acquiredAt: stored.acquiredAt,
+      expiresAt: renewNow + ttlMs,
+    };
+    if (typeof userProps.setProperty === 'function') {
+      userProps.setProperty(SYNC_LEASE_PROP_KEY, JSON.stringify(nextPayload));
+    }
+    lease.expiresAt = nextPayload.expiresAt;
+    lease.lastRenewedAt = renewNow;
+    return true;
+  } catch (err) {
+    logAddOnWarn('AddOn:renewSyncLease', '[Auto-Gifter] Note renewing sync lease: ' + err, {}, err);
+    return false;
+  } finally {
+    releaseUserLock(lock);
+  }
+}
+
+/**
+ * Releases the per-user sync lease inside a brief LockService.getUserLock() critical
+ * section, deleting AUTOGIFTER_SYNC_LEASE only when the stored token matches lease.token.
+ *
+ * @param {Object|null} lease
+ * @param {Object} [options] Optional { waitMs }
+ * @return {boolean}
+ */
+function releaseSyncLease(lease, options) {
+  if (!lease || typeof lease !== 'object' || typeof lease.token !== 'string' || !lease.token) {
+    return false;
+  }
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    typeof PropertiesService.getUserProperties !== 'function'
+  ) {
+    return false;
+  }
+
+  var opts = options || {};
+  var waitMs = typeof opts.waitMs === 'number' && opts.waitMs >= 0 ? Math.floor(opts.waitMs) : 2000;
+  var lock = acquireUserLock(waitMs);
+  if (lock === false) {
+    logAddOnWarn(
+      'AddOn:releaseSyncLease',
+      '[Auto-Gifter] releaseSyncLease deferred: another execution holds the user lock.',
+      { skippedDueToLock: true }
+    );
+    return false;
+  }
+
+  try {
+    var userProps = PropertiesService.getUserProperties();
+    var stored = readSyncLeaseRecord(userProps);
+    if (!stored || stored.token !== lease.token) {
+      return false;
+    }
+    if (typeof userProps.deleteProperty === 'function') {
+      userProps.deleteProperty(SYNC_LEASE_PROP_KEY);
+    } else if (typeof userProps.setProperty === 'function') {
+      userProps.setProperty(SYNC_LEASE_PROP_KEY, '');
+    }
+    return true;
+  } catch (err) {
+    logAddOnWarn(
+      'AddOn:releaseSyncLease',
+      '[Auto-Gifter] Note releasing sync lease: ' + err,
+      {},
+      err
+    );
+    return false;
+  } finally {
+    releaseUserLock(lock);
   }
 }
 
@@ -2160,6 +2445,7 @@ function saveAutoEnrichOnSyncEnabled(enabled) {
       );
     }
   } catch (_) {}
+  invalidateSyncResultsCache();
 }
 
 function buildSnapshotKey(calendarId, eventId) {
@@ -2568,9 +2854,19 @@ SnapshotBatchContext.prototype.flush = function () {
   if (!this._dirty) {
     return { flushedCount: 0, evictedCount: 0 };
   }
+  var lock = null;
   try {
     if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
       return { flushedCount: 0, evictedCount: 0 };
+    }
+    lock = acquireUserLock(2000);
+    if (lock === false) {
+      logAddOnWarn(
+        'AddOn:SnapshotBatchContext.flush',
+        '[Auto-Gifter] SnapshotBatchContext.flush deferred: another execution holds the user lock.',
+        { skippedDueToLock: true }
+      );
+      return { flushedCount: 0, evictedCount: 0, skippedDueToLock: true };
     }
     var userProps = PropertiesService.getUserProperties();
     var pendingWrites = {};
@@ -2652,6 +2948,8 @@ SnapshotBatchContext.prototype.flush = function () {
       err
     );
     return { flushedCount: 0, evictedCount: 0 };
+  } finally {
+    releaseUserLock(lock);
   }
 };
 
@@ -3978,6 +4276,72 @@ function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
  * Preserves existing user notes and reminders. Never silently bridges read-only events to the
  * primary calendar unless options.allowReadOnlyBridge === true (explicit user opt-in).
  */
+function extractGasEventDateIso(eventObj) {
+  if (!eventObj || typeof eventObj !== 'object') {
+    return undefined;
+  }
+  var raw =
+    (eventObj.start && typeof eventObj.start.date === 'string' && eventObj.start.date) ||
+    (eventObj.start &&
+      typeof eventObj.start.dateTime === 'string' &&
+      eventObj.start.dateTime.slice(0, 10)) ||
+    (typeof eventObj.date === 'string' && eventObj.date) ||
+    '';
+  var m = String(raw)
+    .trim()
+    .match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : undefined;
+}
+
+function resolveGasRecipientDeliveryZip(recipientName, preloadedUserProps) {
+  if (!recipientName) return undefined;
+  try {
+    var profile = getGasRecipientProfile(recipientName, preloadedUserProps);
+    if (profile && typeof profile.deliveryZip === 'string' && profile.deliveryZip.trim()) {
+      return profile.deliveryZip.trim();
+    }
+  } catch (_) {
+    // Ignore profile lookup errors when PropertiesService is unavailable
+  }
+  return undefined;
+}
+
+function resolveUpcomingGasReorderDeliveryDate(entry, core, nowInput) {
+  var rawDate = String((entry && (entry.eventDate || entry.date)) || '').trim();
+  var dm = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!dm) return '';
+  var now =
+    nowInput instanceof Date && !isNaN(nowInput.getTime())
+      ? nowInput
+      : nowInput
+        ? new Date(nowInput)
+        : new Date();
+  if (isNaN(now.getTime())) now = new Date();
+  var todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  var year = parseInt(dm[1], 10);
+  var month = parseInt(dm[2], 10);
+  var day = parseInt(dm[3], 10);
+  var isLeap = function (y) {
+    return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  };
+  if (Date.UTC(year, month - 1, day) < todayUtc) {
+    year = now.getFullYear();
+    if (month === 2 && day === 29) {
+      if (!isLeap(year) || Date.UTC(year, 1, 29) < todayUtc) {
+        year += 1;
+        while (!isLeap(year)) year += 1;
+      }
+    } else if (Date.UTC(year, month - 1, day) < todayUtc) {
+      year += 1;
+    }
+  }
+  var candidateIso = formatDateYMD(year, month - 1, day);
+  if (core && typeof core.resolveSafeDeliveryDateIso === 'function') {
+    return core.resolveSafeDeliveryDateIso(candidateIso, { now: now }) || candidateIso;
+  }
+  return candidateIso;
+}
+
 function enrichCalendarEvent(
   event,
   cal,
@@ -4025,6 +4389,10 @@ function enrichCalendarEvent(
     typeof opts.affiliateId === 'string' && opts.affiliateId.trim()
       ? opts.affiliateId.trim()
       : getConfiguredFloristAffiliateId(core);
+  var enrichUserProps = opts.userProps || (opts.reminderPrefs && opts.reminderPrefs.userPropsMap);
+  var enrichDeliveryZip =
+    (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+    resolveGasRecipientDeliveryZip(recipientName, enrichUserProps);
   var enrichedDescription = core.buildEnrichedEventDescription({
     recipientName: recipientName,
     celebrationType: celebrationType,
@@ -4035,7 +4403,9 @@ function enrichCalendarEvent(
     reminders: reminderDays,
     locale: userLocale,
     affiliateId: affiliateId,
-    surface: 'cal_desc',
+    surface: 'gas_cal_desc',
+    deliveryDate: extractGasEventDateIso(event),
+    deliveryZip: enrichDeliveryZip,
   });
 
   var preloadedGiftHistory = Array.isArray(opts.giftHistory) ? opts.giftHistory : undefined;
@@ -4265,7 +4635,9 @@ function enrichCalendarEvent(
             reminders: reminderDays,
             locale: userLocale,
             affiliateId: affiliateId,
-            surface: 'cal_desc',
+            surface: 'gas_cal_desc',
+            deliveryDate: extractGasEventDateIso(targetEvent) || extractGasEventDateIso(event),
+            deliveryZip: enrichDeliveryZip,
           });
           var targetReminders = buildPopupRemindersPayload(
             targetEvent,
@@ -6134,7 +6506,14 @@ function buildQuickAddEventResource(
       existingNotes: originNoteLine,
       reminders: reminderDays,
       affiliateId: affiliateId,
-      surface: 'cal_desc',
+      surface: 'gas_cal_desc',
+      deliveryDate: startDate,
+      deliveryZip:
+        (typeof data.deliveryZip === 'string' && data.deliveryZip.trim()) ||
+        resolveGasRecipientDeliveryZip(
+          name,
+          reminderPrefs && reminderPrefs.userPropsMap ? reminderPrefs.userPropsMap : undefined
+        ),
     };
     if (milestoneMeta && milestoneMeta.milestoneNumber) {
       descOptions.milestoneNumber = milestoneMeta.milestoneNumber;
@@ -9686,23 +10065,26 @@ function buildCelebrationCard(
   // Helper to build the CardService budget filter dropdown widget
   function buildBudgetFilterDropdownWidget() {
     if (typeof CardService.newSelectionInput !== 'function') return null;
-    var gasBudgetTiers =
-      core && typeof core.getAvailableBudgetTiers === 'function'
-        ? core.getAvailableBudgetTiers({ region: surfaceInfo.region })
-        : null;
+    var budgetPresets =
+      core && typeof core.getActiveBudgetPresets === 'function'
+        ? core.getActiveBudgetPresets({
+            region: surfaceInfo.region,
+            activeBudget: activeBudgetFilter,
+            surface: 'gas',
+          })
+        : [
+            { value: 'all', label: 'All Budgets' },
+            { value: 'under_90', label: 'Under $90' },
+            { value: '90_to_110', label: '$90-$110' },
+            { value: '110_plus', label: '$110+' },
+          ];
     var budgetDropdown = CardService.newSelectionInput()
       .setType(CardService.SelectionInputType.DROPDOWN)
       .setTitle('Budget Filter')
-      .setFieldName('budgetFilter')
-      .addItem('All Budgets', 'all', activeBudgetFilter === 'all');
-    if (!gasBudgetTiers || gasBudgetTiers.under_30 || activeBudgetFilter === 'under_30') {
-      budgetDropdown.addItem('Under $30', 'under_30', activeBudgetFilter === 'under_30');
-    }
-    if (!gasBudgetTiers || gasBudgetTiers.under_60 || activeBudgetFilter === 'under_60') {
-      budgetDropdown.addItem('Under $60', 'under_60', activeBudgetFilter === 'under_60');
-    }
-    if (!gasBudgetTiers || gasBudgetTiers['80_plus'] || activeBudgetFilter === '80_plus') {
-      budgetDropdown.addItem('$80+', '80_plus', activeBudgetFilter === '80_plus');
+      .setFieldName('budgetFilter');
+    for (var bi = 0; bi < budgetPresets.length; bi++) {
+      var bp = budgetPresets[bi];
+      budgetDropdown.addItem(bp.label, bp.value, activeBudgetFilter === bp.value);
     }
     if (typeof budgetDropdown.setOnChangeAction === 'function') {
       budgetDropdown.setOnChangeAction(
@@ -10177,6 +10559,9 @@ function buildCelebrationCard(
     var emptyBudgetLabels = {
       under_30: 'Under $30',
       under_60: 'Under $60',
+      under_90: 'Under $90',
+      '90_to_110': '$90-$110',
+      '110_plus': '$110+',
       '75_plus': '$75+',
       '80_plus': '$80+',
     };
@@ -10624,93 +11009,78 @@ function buildCelebrationCard(
     }
 
     if (typeof CardService.newSelectionInput === 'function') {
-      var catCounts = (floralFacetCounts && floralFacetCounts.floralCategory) || {};
-      floralFilterSection.addWidget(
-        CardService.newSelectionInput()
+      var orderedFacets =
+        core && typeof core.getOrderedFloralFacetOptions === 'function'
+          ? core.getOrderedFloralFacetOptions({
+              facetCounts: floralFacetCounts,
+              activePrefs: activeFloralPrefs,
+            })
+          : { categories: [], colors: [], stemTypes: [], attributes: [] };
+
+      if (orderedFacets.categories.length > 0) {
+        var catDropdown = CardService.newSelectionInput()
           .setType(CardService.SelectionInputType.DROPDOWN)
           .setTitle('Floral Category')
           .setFieldName('floralCategory')
-          .addItem('All Categories', '', !activeFloralPrefs.floralCategory)
-          .addItem(
-            'Bouquets' + (catCounts.bouquet ? ' (' + catCounts.bouquet + ')' : ''),
-            'bouquet',
-            activeFloralPrefs.floralCategory === 'bouquet'
-          )
-          .addItem(
-            'Plants' + (catCounts.plant ? ' (' + catCounts.plant + ')' : ''),
-            'plant',
-            activeFloralPrefs.floralCategory === 'plant'
-          )
-          .addItem(
-            'Balloons' + (catCounts.balloon ? ' (' + catCounts.balloon + ')' : ''),
-            'balloon',
-            activeFloralPrefs.floralCategory === 'balloon'
-          )
-          .addItem(
-            'Baskets' + (catCounts.basket ? ' (' + catCounts.basket + ')' : ''),
-            'basket',
-            activeFloralPrefs.floralCategory === 'basket'
-          )
-      );
-
-      var colorCounts = (floralFacetCounts && floralFacetCounts.colors) || {};
-      var selectedColor = activeFloralPrefs.colors[0] || '';
-      var colorDropdown = CardService.newSelectionInput()
-        .setType(CardService.SelectionInputType.DROPDOWN)
-        .setTitle('Color')
-        .setFieldName('floralColor')
-        .addItem('Any Color', '', !selectedColor);
-      ['pink', 'red', 'white', 'yellow', 'orange', 'purple', 'blue'].forEach(function (col) {
-        var label = col.charAt(0).toUpperCase() + col.slice(1);
-        colorDropdown.addItem(
-          colorCounts[col] ? label + ' (' + colorCounts[col] + ')' : label,
-          col,
-          selectedColor === col
-        );
-      });
-      floralFilterSection.addWidget(colorDropdown);
-
-      var stemCounts = (floralFacetCounts && floralFacetCounts.stemTypes) || {};
-      var selectedStem = activeFloralPrefs.stemTypes[0] || '';
-      var stemDropdown = CardService.newSelectionInput()
-        .setType(CardService.SelectionInputType.DROPDOWN)
-        .setTitle('Stem Type')
-        .setFieldName('floralStemType')
-        .addItem('Any Stem', '', !selectedStem);
-      ['roses', 'lilies', 'daisies', 'carnations', 'hydrangea', 'tulips', 'sunflowers'].forEach(
-        function (st) {
-          var label = st.charAt(0).toUpperCase() + st.slice(1);
-          stemDropdown.addItem(
-            stemCounts[st] ? label + ' (' + stemCounts[st] + ')' : label,
-            st,
-            selectedStem === st
+          .addItem('All Categories', '', !activeFloralPrefs.floralCategory);
+        orderedFacets.categories.forEach(function (catOpt) {
+          catDropdown.addItem(
+            catOpt.count > 0 ? catOpt.label + ' (' + catOpt.count + ')' : catOpt.label,
+            catOpt.value,
+            Boolean(catOpt.selected)
           );
-        }
-      );
-      floralFilterSection.addWidget(stemDropdown);
+        });
+        floralFilterSection.addWidget(catDropdown);
+      }
 
-      floralFilterSection.addWidget(
-        CardService.newSelectionInput()
+      if (orderedFacets.colors.length > 0) {
+        var selectedColor = activeFloralPrefs.colors[0] || '';
+        var colorDropdown = CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.DROPDOWN)
+          .setTitle('Color')
+          .setFieldName('floralColor')
+          .addItem('Any Color', '', !selectedColor);
+        orderedFacets.colors.forEach(function (colOpt) {
+          colorDropdown.addItem(
+            colOpt.count > 0 ? colOpt.label + ' (' + colOpt.count + ')' : colOpt.label,
+            colOpt.value,
+            selectedColor === colOpt.value
+          );
+        });
+        floralFilterSection.addWidget(colorDropdown);
+      }
+
+      if (orderedFacets.stemTypes.length > 0) {
+        var selectedStem = activeFloralPrefs.stemTypes[0] || '';
+        var stemDropdown = CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.DROPDOWN)
+          .setTitle('Stem Type')
+          .setFieldName('floralStemType')
+          .addItem('Any Stem', '', !selectedStem);
+        orderedFacets.stemTypes.forEach(function (stemOpt) {
+          stemDropdown.addItem(
+            stemOpt.count > 0 ? stemOpt.label + ' (' + stemOpt.count + ')' : stemOpt.label,
+            stemOpt.value,
+            selectedStem === stemOpt.value
+          );
+        });
+        floralFilterSection.addWidget(stemDropdown);
+      }
+
+      if (orderedFacets.attributes.length > 0) {
+        var attrCheckbox = CardService.newSelectionInput()
           .setType(CardService.SelectionInputType.CHECK_BOX)
           .setTitle('Floral Attributes')
-          .setFieldName('floralAttributes')
-          .addItem(
-            'Vase Included' +
-              (floralFacetCounts && floralFacetCounts.vaseIncluded
-                ? ' (' + floralFacetCounts.vaseIncluded + ')'
-                : ''),
-            'vaseIncluded',
-            Boolean(activeFloralPrefs.vaseIncluded)
-          )
-          .addItem(
-            'Pet-Safe' +
-              (floralFacetCounts && floralFacetCounts.petSafe
-                ? ' (' + floralFacetCounts.petSafe + ')'
-                : ''),
-            'petSafe',
-            Boolean(activeFloralPrefs.petSafe)
-          )
-      );
+          .setFieldName('floralAttributes');
+        orderedFacets.attributes.forEach(function (attrOpt) {
+          attrCheckbox.addItem(
+            attrOpt.count > 0 ? attrOpt.label + ' (' + attrOpt.count + ')' : attrOpt.label,
+            attrOpt.value,
+            Boolean(attrOpt.selected)
+          );
+        });
+        floralFilterSection.addWidget(attrCheckbox);
+      }
 
       var facetBtnSet = CardService.newButtonSet().addButton(
         CardService.newTextButton()
@@ -11979,7 +12349,12 @@ function buildEditCelebrationPatchBody(masterEvent, input, options) {
               : 'birthday',
         existingNotes: editedNotes,
         affiliateId: opts.affiliateId || '',
-        surface: 'cal_desc',
+        surface: 'gas_cal_desc',
+        deliveryDate: extractGasEventDateIso(patchBody) || extractGasEventDateIso(master),
+        deliveryZip:
+          (typeof data.deliveryZip === 'string' && data.deliveryZip.trim()) ||
+          (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+          resolveGasRecipientDeliveryZip(recipientName, opts.userProps),
       });
     } else {
       patchBody.description = editedNotes;
@@ -15812,6 +16187,7 @@ function onUndoMarkSent(e) {
       query: params.query || '',
       statusFilter: params.statusFilter || 'all',
       userProps: undoSentUserProps,
+      scriptProps: undoSentScriptProps,
     });
     return CardService.newActionResponseBuilder()
       .setNotification(
@@ -15861,15 +16237,27 @@ function getNextGasGiftStatus(status) {
   return GAS_GIFT_STATUS_ORDER[(idx + 1) % GAS_GIFT_STATUS_ORDER.length];
 }
 
-function buildGasGiftReorderUrl(entry, core) {
+function buildGasGiftReorderUrl(entry, core, options) {
+  var opts = options && typeof options === 'object' ? options : {};
   var resolvedCore =
     core || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  var affiliateId = getConfiguredFloristAffiliateId(resolvedCore);
+  var affiliateId =
+    typeof opts.affiliateId === 'string' && opts.affiliateId.trim()
+      ? opts.affiliateId.trim()
+      : getConfiguredFloristAffiliateId(resolvedCore, opts.userProps, opts.scriptProps);
   var occasion =
     String((entry && entry.celebrationType) || 'general')
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, '_') || 'general';
+
+  var reorderDeliveryDate =
+    (typeof opts.deliveryDate === 'string' && opts.deliveryDate.trim()) ||
+    resolveUpcomingGasReorderDeliveryDate(entry, resolvedCore, opts.now);
+  var reorderDeliveryZip =
+    (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+    (entry && typeof entry.deliveryZip === 'string' && entry.deliveryZip.trim()) ||
+    resolveGasRecipientDeliveryZip(entry && entry.recipientName, opts.userProps);
 
   var safeStoredReorder = sanitizeGasHttpsUrl(entry && entry.reorderUrl, 200);
   if (safeStoredReorder) {
@@ -15884,6 +16272,10 @@ function buildGasGiftReorderUrl(entry, core) {
           surface: 'gas_addon',
           occasion: occasion,
           slot: 'reorder',
+          deliveryDate: reorderDeliveryDate || undefined,
+          deliveryZip: reorderDeliveryZip || undefined,
+          now: opts.now,
+          region: opts.region,
         }),
         512
       );
@@ -15904,6 +16296,10 @@ function buildGasGiftReorderUrl(entry, core) {
         surface: 'gas_addon',
         occasion: occasion,
         slot: 'reorder',
+        deliveryDate: reorderDeliveryDate || undefined,
+        deliveryZip: reorderDeliveryZip || undefined,
+        now: opts.now,
+        region: opts.region,
       }),
       512
     );
@@ -15947,7 +16343,11 @@ function buildGiftTrackerCard(options) {
     statusFilter = 'all';
   }
 
-  var allItems = readAllGasGiftHistory(opts.userProps);
+  var userProps =
+    opts.userProps && typeof opts.userProps === 'object'
+      ? opts.userProps
+      : readUserPropertiesBulk();
+  var allItems = readAllGasGiftHistory(userProps);
   var counts = {
     all: allItems.length,
     ordered: 0,
@@ -16043,6 +16443,7 @@ function buildGiftTrackerCard(options) {
         .setWrapText(true)
     );
   } else {
+    var affiliateId = getConfiguredFloristAffiliateId(core, userProps, opts.scriptProps);
     filtered.forEach(function (entry) {
       var recipientLabel = entry.recipientName || 'Friend';
       var giftDetail = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
@@ -16056,7 +16457,10 @@ function buildGiftTrackerCard(options) {
           ? normalizeOpenLinkUrl(validTrackingUrl)
           : '';
       var noteText = String(entry.thankYouNote || '').trim();
-      var reorderUrl = buildGasGiftReorderUrl(entry, core);
+      var reorderUrl = buildGasGiftReorderUrl(entry, core, {
+        affiliateId: affiliateId,
+        userProps: userProps,
+      });
 
       var subParts = [];
       subParts.push('Status: ' + statusLabel);
@@ -16090,10 +16494,19 @@ function buildGiftTrackerCard(options) {
         source: 'gift_tracker',
       };
 
+      var noteTrackingPrefix =
+        noteText || validTrackingUrl ? 'Edit Note / Tracking for' : '+ Note / Tracking for';
+
       var primaryButtons = CardService.newButtonSet()
         .addButton(
           CardService.newTextButton()
-            .setText('Mark ' + nextStatusLabel)
+            .setText(
+              formatContextualActionLabel(
+                'Mark ' + nextStatusLabel + ' for',
+                recipientLabel,
+                'Mark ' + nextStatusLabel + ' for Friend'
+              )
+            )
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOnClickAction(
               CardService.newAction()
@@ -16103,7 +16516,9 @@ function buildGiftTrackerCard(options) {
         )
         .addButton(
           CardService.newTextButton()
-            .setText('Send Again')
+            .setText(
+              formatContextualActionLabel('Send Again to', recipientLabel, 'Send Again to Friend')
+            )
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOpenLink(CardService.newOpenLink().setUrl(reorderUrl))
         );
@@ -16111,7 +16526,13 @@ function buildGiftTrackerCard(options) {
 
       var secondaryButtons = CardService.newButtonSet().addButton(
         CardService.newTextButton()
-          .setText(noteText || validTrackingUrl ? 'Edit Note / Tracking' : '+ Note / Tracking')
+          .setText(
+            formatContextualActionLabel(
+              noteTrackingPrefix,
+              recipientLabel,
+              noteTrackingPrefix + ' Friend'
+            )
+          )
           .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
           .setOnClickAction(
             CardService.newAction()
@@ -16122,14 +16543,22 @@ function buildGiftTrackerCard(options) {
       if (allowlistedTrackingUrl) {
         secondaryButtons.addButton(
           CardService.newTextButton()
-            .setText('Track Order ↗')
+            .setText(
+              formatContextualActionLabel(
+                'Track Order for',
+                recipientLabel,
+                'Track Order for Friend'
+              ) + ' ↗'
+            )
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOpenLink(CardService.newOpenLink().setUrl(allowlistedTrackingUrl))
         );
       }
       secondaryButtons.addButton(
         CardService.newTextButton()
-          .setText('Undo Sent')
+          .setText(
+            formatContextualActionLabel('Undo Sent for', recipientLabel, 'Undo Sent for Friend')
+          )
           .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
           .setOnClickAction(
             CardService.newAction().setFunctionName('onUndoMarkSent').setParameters(itemParams)
@@ -16402,7 +16831,16 @@ function onSaveGiftTrackerDetails(e) {
     .build();
 }
 
-var ALLOWED_BUDGET_FILTERS = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
+var ALLOWED_BUDGET_FILTERS = [
+  'all',
+  'under_30',
+  'under_60',
+  'under_90',
+  '90_to_110',
+  '110_plus',
+  '75_plus',
+  '80_plus',
+];
 
 /**
  * Normalizes a raw budget filter string against ALLOWED_BUDGET_FILTERS.
@@ -16555,6 +16993,9 @@ function onSelectBudgetFilter(e) {
     all: 'All Budgets',
     under_30: 'Under $30',
     under_60: 'Under $60',
+    under_90: 'Under $90',
+    '90_to_110': '$90-$110',
+    '110_plus': '$110+',
     '75_plus': '$75+',
     '80_plus': '$80+',
   };
@@ -17083,6 +17524,239 @@ function scanCelebrationsInWindow(core, options) {
 
 var SYNC_RESULTS_CACHE_KEY = 'AUTOGIFTER_SYNC_RESULTS_CACHE_V1';
 var SYNC_RESULTS_CACHE_TTL_SECONDS = 1800;
+var SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX = 'autogifter_sync_results_snap_';
+var SYNC_RESULTS_SNAPSHOT_TTL_SECONDS = 900;
+var SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES = 80000;
+var SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS = 20;
+var SYNC_RESULTS_CACHE_EPOCH_KEY = 'autogifter_sync_results_epoch';
+
+function invalidateSyncResultsCache() {
+  try {
+    if (
+      typeof CacheService === 'undefined' ||
+      !CacheService ||
+      typeof CacheService.getUserCache !== 'function'
+    ) {
+      return;
+    }
+    var userCache = CacheService.getUserCache();
+    if (!userCache) return;
+    if (typeof userCache.remove === 'function') {
+      userCache.remove(SYNC_RESULTS_CACHE_KEY);
+    }
+    if (typeof userCache.put === 'function') {
+      var nextEpoch =
+        Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000000).toString(36);
+      userCache.put(SYNC_RESULTS_CACHE_EPOCH_KEY, nextEpoch, 21600);
+    }
+  } catch (_) {}
+}
+
+function sanitizeSyncResultsSnapshot(snapshot) {
+  var src = snapshot && typeof snapshot === 'object' ? snapshot : {};
+  var rawItems = Array.isArray(src.items)
+    ? src.items
+    : Array.isArray(src.enrichedDetails)
+      ? src.enrichedDetails
+      : [];
+  var compactItems = [];
+  for (var i = 0; i < rawItems.length; i++) {
+    var entry = rawItems[i];
+    if (!entry || typeof entry !== 'object') continue;
+    compactItems.push({
+      title: String(entry.title || ''),
+      recipient: String(entry.recipient || 'Friend'),
+      type: String(entry.type || 'birthday'),
+      occasionCategory: String(entry.occasionCategory || entry.type || 'birthday'),
+      isMilestone: Boolean(entry.isMilestone),
+      date: String(entry.date || 'Upcoming'),
+      dateIso: String(entry.dateIso || ''),
+      status: String(entry.status || ''),
+      calendarId: String(entry.calendarId || 'primary'),
+      eventId: String(entry.eventId || ''),
+      isReadOnly: Boolean(entry.isReadOnly),
+    });
+  }
+  return {
+    windowDays: Number(src.windowDays) || 365,
+    defaultTimeZone: String(src.defaultTimeZone || ''),
+    autoEnrichEnabled: Boolean(src.autoEnrichEnabled),
+    pendingCount: Number(src.pendingCount) || 0,
+    newlyEnrichedCount: Number(src.newlyEnrichedCount) || 0,
+    alreadyActiveCount: Number(src.alreadyActiveCount) || 0,
+    readOnlyCount: Number(src.readOnlyCount) || 0,
+    failedCount: Number(src.failedCount) || 0,
+    scannedCount: Number(src.scannedCount) || 0,
+    calendarCount: Number(src.calendarCount) || 1,
+    weeklyAutoSyncEnabled: Boolean(src.weeklyAutoSyncEnabled),
+    buttonCursorCalIndex: Number(src.buttonCursorCalIndex) || 0,
+    buttonCursorEventOffset: Number(src.buttonCursorEventOffset) || 0,
+    items: compactItems,
+  };
+}
+
+function storeSyncResultsSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return '';
+  var token =
+    'sr_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000000).toString(36);
+  try {
+    if (
+      typeof CacheService === 'undefined' ||
+      !CacheService ||
+      typeof CacheService.getUserCache !== 'function'
+    ) {
+      return '';
+    }
+    var userCache = CacheService.getUserCache();
+    if (
+      !userCache ||
+      (typeof userCache.put !== 'function' && typeof userCache.putAll !== 'function')
+    ) {
+      return '';
+    }
+    var currentEpoch =
+      typeof userCache.get === 'function'
+        ? String(userCache.get(SYNC_RESULTS_CACHE_EPOCH_KEY) || '')
+        : '';
+    var sanitized = sanitizeSyncResultsSnapshot(snapshot);
+    sanitized.cacheEpoch = currentEpoch;
+    var baseKey = SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX + token;
+    var serialized = JSON.stringify(sanitized);
+
+    if (getUtf8ByteLength(serialized) <= SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+      if (typeof userCache.put === 'function') {
+        userCache.put(baseKey, serialized, SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+      } else {
+        var singleEntry = {};
+        singleEntry[baseKey] = serialized;
+        userCache.putAll(singleEntry, SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+      }
+      return token;
+    }
+
+    // Split oversized items arrays across bounded <=80 KB chunk keys
+    var items = sanitized.items;
+    var chunks = [];
+    var currentChunk = [];
+    var currentBytes = 2; // '[]'
+    for (var i = 0; i < items.length; i++) {
+      var itemJson = JSON.stringify(items[i]);
+      var itemBytes = getUtf8ByteLength(itemJson) + (currentChunk.length > 0 ? 1 : 0);
+      if (itemBytes + 2 > SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+        return '';
+      }
+      if (currentChunk.length > 0 && currentBytes + itemBytes > SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+        chunks.push(JSON.stringify(currentChunk));
+        if (chunks.length >= SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS) {
+          return '';
+        }
+        currentChunk = [items[i]];
+        currentBytes = 2 + getUtf8ByteLength(itemJson);
+      } else {
+        currentChunk.push(items[i]);
+        currentBytes += itemBytes;
+      }
+    }
+    if (currentChunk.length > 0) {
+      chunks.push(JSON.stringify(currentChunk));
+    }
+    if (chunks.length > SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS) {
+      return '';
+    }
+
+    var meta = Object.assign({}, sanitized);
+    delete meta.items;
+    var manifestJson = JSON.stringify({
+      __chunked: true,
+      chunkCount: chunks.length,
+      meta: meta,
+    });
+    if (getUtf8ByteLength(manifestJson) > SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+      return '';
+    }
+
+    var entries = {};
+    entries[baseKey] = manifestJson;
+    for (var c = 0; c < chunks.length; c++) {
+      entries[baseKey + '_c_' + c] = chunks[c];
+    }
+
+    if (typeof userCache.putAll === 'function') {
+      userCache.putAll(entries, SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+    } else {
+      var entryKeys = Object.keys(entries);
+      for (var k = 0; k < entryKeys.length; k++) {
+        userCache.put(entryKeys[k], entries[entryKeys[k]], SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+      }
+    }
+    return token;
+  } catch (_) {
+    return '';
+  }
+}
+
+function loadSyncResultsSnapshot(token) {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    if (
+      typeof CacheService === 'undefined' ||
+      !CacheService ||
+      typeof CacheService.getUserCache !== 'function'
+    ) {
+      return null;
+    }
+    var userCache = CacheService.getUserCache();
+    if (!userCache || typeof userCache.get !== 'function') return null;
+    var baseKey = SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX + token;
+    var raw = userCache.get(baseKey);
+    if (!raw || typeof raw !== 'string') return null;
+    var parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    var currentEpoch = String(userCache.get(SYNC_RESULTS_CACHE_EPOCH_KEY) || '');
+
+    if (parsed.__chunked === true) {
+      var chunkCount = parseInt(String(parsed.chunkCount || '0'), 10);
+      if (isNaN(chunkCount) || chunkCount <= 0 || chunkCount > SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS) {
+        return null;
+      }
+      var meta = parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : null;
+      if (!meta || String(meta.cacheEpoch || '') !== currentEpoch) {
+        return null;
+      }
+      var chunkKeys = [];
+      for (var c = 0; c < chunkCount; c++) {
+        chunkKeys.push(baseKey + '_c_' + c);
+      }
+      var chunkMap =
+        typeof userCache.getAll === 'function' ? userCache.getAll(chunkKeys) || {} : null;
+      var combinedItems = [];
+      for (var ci = 0; ci < chunkKeys.length; ci++) {
+        var chunkRaw = chunkMap ? chunkMap[chunkKeys[ci]] : userCache.get(chunkKeys[ci]);
+        if (!chunkRaw || typeof chunkRaw !== 'string') {
+          return null;
+        }
+        var chunkArr = JSON.parse(chunkRaw);
+        if (!Array.isArray(chunkArr)) {
+          return null;
+        }
+        for (var j = 0; j < chunkArr.length; j++) {
+          combinedItems.push(chunkArr[j]);
+        }
+      }
+      return Object.assign({}, meta, {
+        items: combinedItems,
+        resultsToken: token,
+      });
+    }
+
+    if (!Array.isArray(parsed.items)) return null;
+    if (String(parsed.cacheEpoch || '') !== currentEpoch) return null;
+    return Object.assign({}, parsed, { resultsToken: token });
+  } catch (_) {
+    return null;
+  }
+}
 
 function saveSyncResultsCache(payload) {
   if (!payload || typeof payload !== 'object') return false;
@@ -17474,6 +18148,9 @@ function buildSyncResultsCard(syncState, filterState, options) {
   var weeklyAutoSyncEnabled = Boolean(syncState.weeklyAutoSyncEnabled);
   var buttonCursorCalIndex = syncState.buttonCursorCalIndex || 0;
   var buttonCursorEventOffset = syncState.buttonCursorEventOffset || 0;
+  var resultsToken = String(
+    (opts && opts.resultsToken) || (syncState && syncState.resultsToken) || ''
+  );
   var allItems = Array.isArray(syncState.items) ? syncState.items : [];
 
   var card = CardService.newCardBuilder().setHeader(
@@ -17818,44 +18495,52 @@ function buildSyncResultsCard(syncState, filterState, options) {
       );
       var pageBtnSet = CardService.newButtonSet();
       if (pageOffset > 0) {
+        var prevParams = {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: String(windowDays),
+          pageOffset: String(Math.max(0, pageOffset - MANUAL_SYNC_PAGE_SIZE)),
+          syncSearchQuery: searchQuery,
+          syncStatusFilter: statusFilter,
+          syncOccasionFilter: occasionFilter,
+          celebrationRelationshipFilter: relationshipFilter,
+          celebrationTagFilter: tagFilter || 'all',
+        };
+        if (resultsToken) {
+          prevParams.resultsToken = resultsToken;
+        }
         pageBtnSet.addButton(
           CardService.newTextButton()
             .setText('Previous')
             .setOnClickAction(
               CardService.newAction()
                 .setFunctionName('onSyncAllCelebrations')
-                .setParameters({
-                  isContinuation: 'true',
-                  isPagination: 'true',
-                  syncWindowDays: String(windowDays),
-                  pageOffset: String(Math.max(0, pageOffset - MANUAL_SYNC_PAGE_SIZE)),
-                  syncSearchQuery: searchQuery,
-                  syncStatusFilter: statusFilter,
-                  syncOccasionFilter: occasionFilter,
-                  celebrationRelationshipFilter: relationshipFilter,
-                  celebrationTagFilter: tagFilter || 'all',
-                })
+                .setParameters(prevParams)
             )
         );
       }
       if (pageOffset + MANUAL_SYNC_PAGE_SIZE < totalItems) {
+        var nextParams = {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: String(windowDays),
+          pageOffset: String(pageOffset + MANUAL_SYNC_PAGE_SIZE),
+          syncSearchQuery: searchQuery,
+          syncStatusFilter: statusFilter,
+          syncOccasionFilter: occasionFilter,
+          celebrationRelationshipFilter: relationshipFilter,
+          celebrationTagFilter: tagFilter || 'all',
+        };
+        if (resultsToken) {
+          nextParams.resultsToken = resultsToken;
+        }
         pageBtnSet.addButton(
           CardService.newTextButton()
             .setText('Next')
             .setOnClickAction(
               CardService.newAction()
                 .setFunctionName('onSyncAllCelebrations')
-                .setParameters({
-                  isContinuation: 'true',
-                  isPagination: 'true',
-                  syncWindowDays: String(windowDays),
-                  pageOffset: String(pageOffset + MANUAL_SYNC_PAGE_SIZE),
-                  syncSearchQuery: searchQuery,
-                  syncStatusFilter: statusFilter,
-                  syncOccasionFilter: occasionFilter,
-                  celebrationRelationshipFilter: relationshipFilter,
-                  celebrationTagFilter: tagFilter || 'all',
-                })
+                .setParameters(nextParams)
             )
         );
       }
@@ -17902,6 +18587,37 @@ function buildSyncResultsCard(syncState, filterState, options) {
   }
 
   return card.build();
+}
+
+function buildSyncResultsCardResponse(snapshot, pageOffset, options) {
+  var opts = options && typeof options === 'object' ? options : {};
+  var parsedOffset = parseInt(String(pageOffset !== undefined ? pageOffset : '0'), 10);
+  var safePageOffset = isNaN(parsedOffset) || parsedOffset < 0 ? 0 : parsedOffset;
+  var filterState = Object.assign({}, opts.filterState || {}, {
+    pageOffset: safePageOffset,
+    isPagination: Boolean(opts.isPagination),
+  });
+  var builtCard = buildSyncResultsCard(snapshot, filterState, {
+    core: opts.core,
+    userProps: opts.userProps,
+    nowMs: opts.nowMs,
+    resultsToken: opts.resultsToken || (snapshot && snapshot.resultsToken) || '',
+  });
+  var nav = CardService.newNavigation();
+  if (opts.isContinuation || opts.isPagination) {
+    nav.updateCard(builtCard);
+  } else if (typeof nav.pushCard === 'function') {
+    nav.pushCard(builtCard);
+  } else {
+    nav.updateCard(builtCard);
+  }
+  var actionRespBuilder = CardService.newActionResponseBuilder().setNavigation(nav);
+  if (opts.notificationText) {
+    actionRespBuilder.setNotification(
+      CardService.newNotification().setText(String(opts.notificationText))
+    );
+  }
+  return actionRespBuilder.build();
 }
 
 /**
@@ -18098,20 +18814,25 @@ function onSyncAllCelebrations(e) {
   var paramsEarly =
     (e && ((e.commonEventObject && e.commonEventObject.parameters) || e.parameters)) || {};
   if (String(paramsEarly.isPagination) === 'true') {
-    var cachedForPage = readSyncResultsCache();
-    var reqWindowDays = parseSyncWindowDays(e);
-    var currentAutoEnrich = getAutoEnrichOnSyncEnabled();
+    var reqToken = paramsEarly.resultsToken ? String(paramsEarly.resultsToken) : '';
+    var cachedForPage = reqToken ? loadSyncResultsSnapshot(reqToken) : readSyncResultsCache();
+    var rawReqWindow = parseInt(String(paramsEarly.syncWindowDays || ''), 10);
+    var hasExplicitReqWindow = rawReqWindow === 30 || rawReqWindow === 90 || rawReqWindow === 365;
     if (
       cachedForPage &&
-      (!cachedForPage.windowDays || cachedForPage.windowDays === reqWindowDays) &&
-      Boolean(cachedForPage.autoEnrichEnabled) === Boolean(currentAutoEnrich)
+      (!hasExplicitReqWindow ||
+        !cachedForPage.windowDays ||
+        cachedForPage.windowDays === rawReqWindow)
     ) {
       var cachedPageOffset = parseInt(String(paramsEarly.pageOffset || '0'), 10);
       if (isNaN(cachedPageOffset) || cachedPageOffset < 0) cachedPageOffset = 0;
       var clearEarlyFilters = String(paramsEarly.clearCelebrationFilters) === 'true';
-      var cachedCard = buildSyncResultsCard(
-        cachedForPage,
-        {
+      return buildSyncResultsCardResponse(cachedForPage, cachedPageOffset, {
+        core: core,
+        isPagination: true,
+        isContinuation: true,
+        resultsToken: reqToken || cachedForPage.resultsToken || '',
+        filterState: {
           searchQuery: clearEarlyFilters ? '' : String(paramsEarly.syncSearchQuery || ''),
           statusFilter: clearEarlyFilters ? 'all' : String(paramsEarly.syncStatusFilter || 'all'),
           occasionFilter: clearEarlyFilters
@@ -18125,20 +18846,14 @@ function onSyncAllCelebrations(e) {
             ? ''
             : extractCardFormStringInput(e, 'celebrationTagFilter') ||
               String(paramsEarly.celebrationTagFilter || ''),
-          pageOffset: cachedPageOffset,
-          isPagination: true,
         },
-        { core: core }
-      );
-      return CardService.newActionResponseBuilder()
-        .setNavigation(CardService.newNavigation().updateCard(cachedCard))
-        .build();
+      });
     }
   }
 
-  var lock = acquireUserLock(1000);
-  if (lock === false) {
-    logAddOnInfo('[Auto-Gifter] onSyncAllCelebrations skipped: another sync holds the user lock.');
+  var syncLease = acquireSyncLease('manual', { waitMs: 1000 });
+  if (syncLease === false) {
+    logAddOnInfo('[Auto-Gifter] onSyncAllCelebrations skipped: another sync holds the sync lease.');
     return CardService.newActionResponseBuilder()
       .setNotification(
         CardService.newNotification().setText(
@@ -18321,13 +19036,14 @@ function onSyncAllCelebrations(e) {
       reminderChannel: userReminderPrefs.reminderChannel,
       giftHistory: syncGiftHistory,
     };
-    if (weeklyAutoSyncEnabled) {
-      ensureWeeklyTriggerInstalled(true);
+    if (weeklyAutoSyncEnabled && !isPagination) {
+      ensureWeeklyTriggerInstalled(false, defaultTimeZone);
     }
 
     var syncSnapshotBatch = new SnapshotBatchContext(syncUserProps);
     try {
       for (var m = 0; m < matchedItems.length; m++) {
+        renewSyncLease(syncLease);
         var item = matchedItems[m];
         var timeElapsed = Date.now() - enrichStartTime;
         var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
@@ -18540,7 +19256,7 @@ function onSyncAllCelebrations(e) {
         ', Failed: ' +
         failedCount +
         ' ===',
-      { persistHealthLog: true }
+      isPagination ? {} : { persistHealthLog: true }
     );
 
     var syncCachePayload = {
@@ -18559,12 +19275,21 @@ function onSyncAllCelebrations(e) {
       buttonCursorEventOffset: buttonCursorEventOffset,
       items: enrichedDetails,
     };
+    var resultsToken = storeSyncResultsSnapshot(syncCachePayload);
+    if (resultsToken) {
+      syncCachePayload.resultsToken = resultsToken;
+    }
     saveSyncResultsCache(syncCachePayload);
 
     var clearCelebrationFilters = String(params.clearCelebrationFilters) === 'true';
-    var builtCard = buildSyncResultsCard(
-      syncCachePayload,
-      {
+    return buildSyncResultsCardResponse(syncCachePayload, pageOffset, {
+      core: core,
+      userProps: syncUserProps,
+      isPagination: isPagination,
+      isContinuation: isContinuation,
+      resultsToken: resultsToken,
+      notificationText: cursorResetNotice,
+      filterState: {
         searchQuery: clearCelebrationFilters ? '' : String(params.syncSearchQuery || ''),
         statusFilter: clearCelebrationFilters ? 'all' : String(params.syncStatusFilter || 'all'),
         occasionFilter: clearCelebrationFilters
@@ -18578,25 +19303,8 @@ function onSyncAllCelebrations(e) {
           ? ''
           : extractCardFormStringInput(e, 'celebrationTagFilter') ||
             String(params.celebrationTagFilter || ''),
-        pageOffset: pageOffset,
-        isPagination: isPagination,
       },
-      { core: core, userProps: syncUserProps }
-    );
-    var nav = CardService.newNavigation();
-    if (isContinuation || isPagination) {
-      nav.updateCard(builtCard);
-    } else if (typeof nav.pushCard === 'function') {
-      nav.pushCard(builtCard);
-    } else {
-      nav.updateCard(builtCard);
-    }
-
-    var actionRespBuilder = CardService.newActionResponseBuilder().setNavigation(nav);
-    if (cursorResetNotice) {
-      actionRespBuilder.setNotification(CardService.newNotification().setText(cursorResetNotice));
-    }
-    return actionRespBuilder.build();
+    });
   } catch (err) {
     logAddOnError('AddOn:onSyncAllCelebrations', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
@@ -18615,7 +19323,7 @@ function onSyncAllCelebrations(e) {
       )
       .build();
   } finally {
-    releaseUserLock(lock);
+    releaseSyncLease(syncLease);
   }
 }
 
@@ -18834,10 +19542,20 @@ function removeWeeklyTrigger(alreadyLocked) {
  * and prunes any orphaned dailyCelebrationScan or duplicate autoSyncWeeklyTrigger triggers.
  *
  * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
+ * @param {string} [preferredTimeZone] Optional pre-resolved IANA timezone to avoid network fallback while locked
  */
-function ensureWeeklyTriggerInstalled(alreadyLocked) {
+function ensureWeeklyTriggerInstalled(alreadyLocked, preferredTimeZone) {
   if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function')
     return;
+
+  // Resolve timezone before acquiring LockService.getUserLock() so any Calendar.CalendarList.get
+  // fallback RPC never runs while the per-user lock is held.
+  var preResolvedTimeZone =
+    typeof preferredTimeZone === 'string' && preferredTimeZone.trim()
+      ? preferredTimeZone.trim()
+      : alreadyLocked
+        ? ''
+        : resolveUserTimeZone();
 
   var lock = alreadyLocked ? null : acquireUserLock(2000);
   if (lock === false) {
@@ -18850,7 +19568,7 @@ function ensureWeeklyTriggerInstalled(alreadyLocked) {
   try {
     var pruneResult = pruneObsoleteTriggers(true);
     if (!pruneResult.hasWeeklyTrigger && typeof ScriptApp.newTrigger === 'function') {
-      var userTimeZone = resolveUserTimeZone();
+      var userTimeZone = preResolvedTimeZone || resolveUserTimeZone();
       var triggerBuilder = ScriptApp.newTrigger('autoSyncWeeklyTrigger')
         .timeBased()
         .everyWeeks(1)
@@ -18893,16 +19611,16 @@ function autoSyncWeeklyTrigger() {
       return { skippedUnavailable: true };
     }
 
-    var lock = acquireUserLock(5000);
-    if (lock === false) {
+    var syncLease = acquireSyncLease('weekly', { waitMs: 5000 });
+    if (syncLease === false) {
       logAddOnInfo(
-        '[Auto-Gifter] autoSyncWeeklyTrigger skipped: another sync holds the user lock.'
+        '[Auto-Gifter] autoSyncWeeklyTrigger skipped: another sync holds the sync lease.'
       );
       if (obs && typeof obs.log === 'function') {
         obs.log(
           'INFO',
           'AddOn:autoSyncWeeklyTrigger',
-          'Skipped weekly sync because user lock is held',
+          'Skipped weekly sync because sync lease or user lock is held',
           {
             skippedDueToLock: true,
           },
@@ -18925,8 +19643,8 @@ function autoSyncWeeklyTrigger() {
     try {
       var weeklyScriptProps = readScriptPropertiesBulk();
       hydratePartnerCredentialsFromScriptProperties(core, weeklyScriptProps);
-      // Self-heal obsolete/duplicate triggers on every background run without requiring manual sync
-      pruneObsoleteTriggers(true);
+      // Self-heal obsolete/duplicate triggers on every background run inside its own short lock
+      pruneObsoleteTriggers(false);
 
       var weeklyUserProps = readUserPropertiesBulk();
       var weeklyCals = getCalendarsToScan(weeklyUserProps);
@@ -18978,6 +19696,7 @@ function autoSyncWeeklyTrigger() {
               budgetExhausted = true;
               return false;
             }
+            renewSyncLease(syncLease);
           },
           onBeforeEvent: function () {
             if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
@@ -18985,6 +19704,7 @@ function autoSyncWeeklyTrigger() {
               skippedBudget++;
               return false;
             }
+            renewSyncLease(syncLease);
           },
           onFetchError: function (_cal, calErr, calIndex) {
             calendarErrors++;
@@ -19134,7 +19854,7 @@ function autoSyncWeeklyTrigger() {
 
       return summary;
     } finally {
-      releaseUserLock(lock);
+      releaseSyncLease(syncLease);
     }
   }
 
@@ -19341,6 +20061,12 @@ if (typeof module !== 'undefined' && module.exports) {
     removeEnrichmentSnapshot: removeEnrichmentSnapshot,
     SnapshotBatchContext: SnapshotBatchContext,
     MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
+    SYNC_LEASE_PROP_KEY: SYNC_LEASE_PROP_KEY,
+    SYNC_LEASE_TTL_MS: SYNC_LEASE_TTL_MS,
+    SYNC_LEASE_RENEW_INTERVAL_MS: SYNC_LEASE_RENEW_INTERVAL_MS,
+    acquireSyncLease: acquireSyncLease,
+    renewSyncLease: renewSyncLease,
+    releaseSyncLease: releaseSyncLease,
     pruneObsoleteTriggers: pruneObsoleteTriggers,
     dailyCelebrationScan: dailyCelebrationScan,
     removeWeeklyTrigger: removeWeeklyTrigger,
@@ -19500,11 +20226,17 @@ if (typeof module !== 'undefined' && module.exports) {
     onOpenDataBackupCard: onOpenDataBackupCard,
     onRestoreGasBackupJson: onRestoreGasBackupJson,
     SYNC_RESULTS_CACHE_KEY: SYNC_RESULTS_CACHE_KEY,
+    SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX: SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX,
+    SYNC_RESULTS_SNAPSHOT_TTL_SECONDS: SYNC_RESULTS_SNAPSHOT_TTL_SECONDS,
+    SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES: SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES,
     saveSyncResultsCache: saveSyncResultsCache,
     readSyncResultsCache: readSyncResultsCache,
+    storeSyncResultsSnapshot: storeSyncResultsSnapshot,
+    loadSyncResultsSnapshot: loadSyncResultsSnapshot,
     classifySyncItemBucket: classifySyncItemBucket,
     matchesSyncFilters: matchesSyncFilters,
     buildSyncResultsCard: buildSyncResultsCard,
+    buildSyncResultsCardResponse: buildSyncResultsCardResponse,
     onFilterSyncResults: onFilterSyncResults,
     onResetSyncFilters: onResetSyncFilters,
   };

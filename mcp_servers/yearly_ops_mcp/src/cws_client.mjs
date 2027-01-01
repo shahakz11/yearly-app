@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { mapWithConcurrency } from './concurrency.mjs';
 import {
@@ -14,6 +15,7 @@ const DEFAULT_MAX_ZIP_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
 const ALLOWED_RELEASE_BRANCH = 'main';
 const ALLOWED_RELEASE_EVENTS = new Set(['push', 'workflow_dispatch']);
 const ARTIFACT_SCAN_CONCURRENCY = 4;
+const inflateRawAsync = promisify(zlib.inflateRaw);
 
 function isVerifiedMainReleaseRun(run) {
   return Boolean(
@@ -67,7 +69,7 @@ function verifyInnerZipSha256(entries, innerZip) {
  * so GitHub Actions artifact archives can be unpacked on minimal nodejs22 runtimes
  * without relying on an external `unzip` binary.
  */
-export function extractZipEntries(
+export async function extractZipEntries(
   zipBuffer,
   {
     maxEntries = DEFAULT_MAX_ZIP_ENTRIES,
@@ -156,7 +158,7 @@ export function extractZipEntries(
       data = Buffer.from(compressed);
     } else if (compressionMethod === 8) {
       try {
-        data = zlib.inflateRawSync(compressed, {
+        data = await inflateRawAsync(compressed, {
           maxOutputLength: Math.max(1, remainingBytes),
         });
       } catch (err) {
@@ -319,7 +321,7 @@ export async function cwsUploadFromGitHubArtifact({
   }
 
   const outerZipBuf = await githubDownloadArtifactZip(extArtifact.id);
-  const entries = extractZipEntries(outerZipBuf);
+  const entries = await extractZipEntries(outerZipBuf);
   const innerZip = entries.find((e) => {
     const base = e.name.split('/').pop();
     return base.startsWith('yearly-extension-v') && base.endsWith('.zip');

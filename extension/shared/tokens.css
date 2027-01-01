@@ -65,6 +65,8 @@
   --yearly-danger-confirm-hover: #991B1B;
   --yearly-danger-confirm-text: #FFFFFF;
   --yearly-accent-text: #BE123C;
+  --yearly-rose-accent-text: #BE123C;
+  --yearly-border-control: #64748B;
   --yearly-accent-border: #E11D48;
   --yearly-accent-tag-border: #FECDD3;
   --yearly-accent-button-hover-bg: rgba(255, 218, 218, 0.35);
@@ -137,6 +139,8 @@
   --yearly-dark-danger-confirm-hover: #DC2626;
   --yearly-dark-danger-confirm-text: #FFFFFF;
   --yearly-dark-accent-text: #FDA4AF;
+  --yearly-dark-rose-accent-text: #FB7185;
+  --yearly-dark-border-control: #64748B;
   --yearly-dark-accent-border: #FB7185;
   --yearly-dark-accent-tag-border: #9F1239;
   --yearly-dark-accent-button-hover-bg: #4C1629;
@@ -212,6 +216,8 @@
     --yearly-danger-confirm-hover: var(--yearly-dark-danger-confirm-hover);
     --yearly-danger-confirm-text: var(--yearly-dark-danger-confirm-text);
     --yearly-accent-text: var(--yearly-dark-accent-text);
+    --yearly-rose-accent-text: var(--yearly-dark-rose-accent-text);
+    --yearly-border-control: var(--yearly-dark-border-control);
     --yearly-accent-border: var(--yearly-dark-accent-border);
     --yearly-accent-tag-border: var(--yearly-dark-accent-tag-border);
     --yearly-accent-button-hover-bg: var(--yearly-dark-accent-button-hover-bg);

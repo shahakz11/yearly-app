@@ -1,80 +1,15 @@
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { test, expect, chromium, BrowserContext } from '@playwright/test';
-
-interface ChromeStorageArea {
-  clear(callback: () => void): void;
-  get(keys: string[], callback: (items: Record<string, unknown>) => void): void;
-  set(items: Record<string, unknown>, callback: () => void): void;
-}
-
-interface ChromeExtensionGlobal {
-  chrome: {
-    storage: {
-      local: ChromeStorageArea;
-      sync: ChromeStorageArea;
-    };
-  };
-}
-
-const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
-const FIXTURE_HTML = fs.readFileSync(
-  path.resolve(__dirname, './fixtures/google-calendar.html'),
-  'utf8'
-);
-
-const PLACEHOLDER_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">' +
-  '<rect width="96" height="96" rx="10" fill="#ffe4e6"/>' +
-  '<text x="48" y="58" font-size="38" text-anchor="middle">💐</text></svg>';
-
-function resolveChromiumExecutable(): string | undefined {
-  if (
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH &&
-    fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
-  ) {
-    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-  }
-  const defaultPath = chromium.executablePath();
-  if (defaultPath && fs.existsSync(defaultPath)) {
-    return defaultPath;
-  }
-  const cacheBase = path.join(os.homedir(), '.cache', 'ms-playwright');
-  if (fs.existsSync(cacheBase)) {
-    for (const entry of fs.readdirSync(cacheBase)) {
-      if (entry.startsWith('chromium-')) {
-        for (const subdir of ['chrome-linux64', 'chrome-linux']) {
-          const candidate = path.join(cacheBase, entry, subdir, 'chrome');
-          if (fs.existsSync(candidate)) {
-            return candidate;
-          }
-        }
-      }
-    }
-  }
-  if (fs.existsSync('/usr/bin/google-chrome')) {
-    return '/usr/bin/google-chrome';
-  }
-  return undefined;
-}
-
-interface MockCalendarResponse {
-  status: number;
-  body: unknown;
-  headers?: Record<string, string>;
-}
-
-type CalendarApiMockHandler = (
-  url: string,
-  headers: Record<string, string>,
-  method?: string,
-  postData?: string | null
-) => MockCalendarResponse | null | Promise<MockCalendarResponse | null>;
+import { test, expect, BrowserContext } from '@playwright/test';
+import {
+  CalendarApiMockHandler,
+  ChromeExtensionGlobal,
+  ExtensionTestHarness,
+  launchExtensionHarness,
+} from './helpers/extensionHarness';
 
 test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1–F8)', () => {
+  let harness: ExtensionTestHarness;
   let context: BrowserContext;
-  let userDataDir: string;
   let extensionId: string;
   let calendarApiMock: CalendarApiMockHandler | null = null;
 
@@ -112,90 +47,17 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
   }
 
   test.beforeAll(async () => {
-    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pw-ext-'));
-    const executablePath = resolveChromiumExecutable();
-
-    context = await chromium.launchPersistentContext(userDataDir, {
-      headless: false,
-      executablePath,
-      viewport: { width: 1280, height: 800 },
-      args: [
-        `--disable-extensions-except=${EXTENSION_DIR}`,
-        `--load-extension=${EXTENSION_DIR}`,
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-      ],
+    harness = await launchExtensionHarness({
+      profilePrefix: 'yearly-pw-ext-',
+      getCalendarApiMock: () => calendarApiMock,
     });
-
-    // Offline routing: serve local Calendar fixture and stub all external domains
-    await context.route('**/*', async (route) => {
-      const url = route.request().url();
-      if (
-        url.startsWith('chrome-extension://') ||
-        url.startsWith('data:') ||
-        url.startsWith('about:')
-      ) {
-        return route.continue();
-      }
-      if (url.startsWith('https://calendar.google.com/')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'text/html; charset=utf-8',
-          body: FIXTURE_HTML,
-        });
-      }
-      if (/\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url) || url.includes('floristone.com/images')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'image/svg+xml',
-          body: PLACEHOLDER_SVG,
-        });
-      }
-      if (url.startsWith('https://www.googleapis.com/calendar/v3/') && calendarApiMock) {
-        const mocked = await calendarApiMock(
-          url,
-          route.request().headers(),
-          route.request().method(),
-          route.request().postData()
-        );
-        if (mocked) {
-          return route.fulfill({
-            status: mocked.status,
-            contentType: 'application/json',
-            headers: mocked.headers,
-            body: JSON.stringify(mocked.body),
-          });
-        }
-      }
-      // Block any live network calls (FloristOne, WhatsApp, Google APIs)
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: false, offlineStub: true }),
-      });
-    });
-
-    // Discover real MV3 extension ID from background service worker
-    let [sw] = context.serviceWorkers();
-    if (!sw) {
-      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
-    }
-    const swUrl = sw.url();
-    const match = swUrl.match(/^chrome-extension:\/\/([^/]+)\//);
-    if (!match) {
-      throw new Error(`Could not determine extension ID from service worker URL: ${swUrl}`);
-    }
-    extensionId = match[1];
+    context = harness.context;
+    extensionId = harness.extensionId;
   });
 
   test.afterAll(async () => {
-    if (context) {
-      await context.close();
-    }
-    if (userDataDir && fs.existsSync(userDataDir)) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+    if (harness) {
+      await harness.close();
     }
   });
 
@@ -608,16 +470,20 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await allTab.click();
     await expect(allTab).toHaveAttribute('aria-selected', 'true');
 
-    // Verify empty sub-$60 budget filter chips ("Under $30", "Under $60") are hidden when no sub-$60 partner is active, while "$80+" and "All" remain functional
+    // Verify empty sub-$60 budget filter chips ("Under $30", "Under $60") are omitted when no sub-$60 partner is active, while floral tiers ("All", "Under $90", "$90-$110", "$110+") remain functional
     const under30Chip = modal.locator('.autogifter-budget-chip[data-budget="under_30"]');
     const under60Chip = modal.locator('.autogifter-budget-chip[data-budget="under_60"]');
-    const plus80Chip = modal.locator('.autogifter-budget-chip[data-budget="80_plus"]');
+    const under90Chip = modal.locator('.autogifter-budget-chip[data-budget="under_90"]');
+    const mid90To110Chip = modal.locator('.autogifter-budget-chip[data-budget="90_to_110"]');
+    const plus110Chip = modal.locator('.autogifter-budget-chip[data-budget="110_plus"]');
     const allBudgetChip = modal.locator('.autogifter-budget-chip[data-budget="all"]');
     await expect(under30Chip).toBeHidden();
     await expect(under60Chip).toBeHidden();
-    await expect(plus80Chip).toBeVisible();
-    await plus80Chip.click();
-    await expect(plus80Chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(under90Chip).toBeVisible();
+    await expect(mid90To110Chip).toBeVisible();
+    await expect(plus110Chip).toBeVisible();
+    await under90Chip.click();
+    await expect(under90Chip).toHaveAttribute('aria-pressed', 'true');
     await expect(modal.locator('.autogifter-partner-card')).toHaveCount(0);
     await allBudgetChip.click();
     await expect(allBudgetChip).toHaveAttribute('aria-pressed', 'true');
@@ -3382,21 +3248,83 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     }
 
     // 2. Calendar Shadow DOM modal checks in both light and dark color schemes
+    await stubServiceWorkerAuthToken('mock-wcag-modal-token');
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+    calendarApiMock = (url, _headers, method, postData) => {
+      if (url.includes('/events/') && method === 'DELETE') {
+        return { status: 204, body: '' };
+      }
+      if (url.includes('/events') && method === 'POST') {
+        const parsed = postData ? JSON.parse(postData) : {};
+        return {
+          status: 200,
+          body: {
+            id: parsed.id || 'evt-sarah-bday',
+            summary: parsed.summary || "Sarah's Birthday",
+            start: parsed.start,
+            end: parsed.end,
+          },
+        };
+      }
+      if (url.includes('/events') && method === 'GET') {
+        return {
+          status: 200,
+          body: {
+            id: 'evt-sarah-bday',
+            summary: "Sarah's Birthday",
+            start: { date: '2026-10-12' },
+            end: { date: '2026-10-13' },
+          },
+        };
+      }
+      return null;
+    };
+
     const calPage = await context.newPage();
     try {
       await calPage.setViewportSize({ width: 1280, height: 800 });
       await calPage.emulateMedia({ colorScheme: 'light' });
-      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
-        waitUntil: 'domcontentloaded',
-      });
-
-      const badge = calPage.locator('button.autogifter-badge').first();
-      await expect(badge).toBeVisible({ timeout: 10000 });
 
       for (const scheme of ['light', 'dark'] as const) {
         const expectedRing = scheme === 'light' ? 'rgb(190, 18, 60)' : 'rgb(255, 178, 183)';
         const expectedInner = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)';
+        await sw.evaluate(async () => {
+          const g = globalThis as any;
+          await new Promise<void>((resolve) =>
+            g.chrome.storage.sync.set({ giftHistory: {} }, () => resolve())
+          );
+          await new Promise<void>((resolve) =>
+            g.chrome.storage.local.set(
+              {
+                autogifter_partner_credentials: {
+                  GOODY_PARTNER_ID: 'test-goody-wcag',
+                  GIFTCARDS_COM_AFFILIATE_ID: 'test-gc-wcag',
+                },
+                autogifter_cached_celebrations: [
+                  {
+                    id: 'evt-sarah-bday',
+                    calendarId: 'primary',
+                    rawTitle: "Sarah's Birthday",
+                    recipientName: 'Sarah',
+                    celebrationType: 'birthday',
+                    date: '2026-10-12',
+                    daysUntil: 5,
+                    isAllDay: true,
+                    isReadOnly: false,
+                  },
+                ],
+              },
+              () => resolve()
+            )
+          );
+        });
         await calPage.emulateMedia({ colorScheme: scheme });
+        await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+          waitUntil: 'domcontentloaded',
+        });
         // Mirror Google Calendar Light/Dark surface since detectCalendarTheme() is DOM-first
         await calPage.evaluate((mode) => {
           document.body.style.backgroundColor = mode === 'dark' ? '#131314' : '#f8fafc';
@@ -3406,6 +3334,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
             grid.style.backgroundColor = mode === 'dark' ? '#282a2f' : '#e2e8f0';
           }
         }, scheme);
+
+        const badge = calPage.locator('button.autogifter-badge').first();
+        await expect(badge).toBeVisible({ timeout: 10000 });
         await badge.click();
 
         const host = calPage.locator('#autogifter-modal-host');
@@ -3427,6 +3358,57 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
           }
         }
         await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-tag-remove'));
+
+        // Verify >=24x24px target size & zero overlap on budget chips and digital fallback footer link
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-budget-chip:visible'));
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-digital-fallback-link'));
+
+        // Enter unsupported ZIP to expose .autogifter-zip-fallback-btn
+        const zipInput = host.locator('#autogifter-zip-input');
+        await zipInput.fill('SW1A 1AA');
+        await expect(host.locator('.autogifter-zip-fallback-btn')).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-zip-fallback-btn'));
+
+        // Open floral facets to expose .autogifter-facet-pill and apply non-matching filters for .autogifter-empty-reset-btn
+        await host.locator('.autogifter-floral-facets-toggle').click();
+        await expect(host.locator('.autogifter-facet-pill').first()).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-facet-pill'));
+
+        const facetGroups = host.locator('.autogifter-facet-group');
+        const facetGroupCount = await facetGroups.count();
+        for (let g = 0; g < facetGroupCount; g += 1) {
+          const emptyReset = host.locator('.autogifter-empty-state .autogifter-empty-reset-btn');
+          if (await emptyReset.isVisible()) break;
+          const pills = facetGroups.nth(g).locator('.autogifter-facet-pill');
+          if ((await pills.count()) > 1) {
+            await pills.last().click();
+          }
+        }
+        await expect(
+          host.locator('.autogifter-empty-state .autogifter-empty-reset-btn')
+        ).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-empty-reset-btn'));
+
+        // Mark gift as sent to expose .autogifter-btn-undo-sent
+        const markSentBtn = host.locator('.autogifter-btn-mark-sent');
+        if (await markSentBtn.isVisible()) {
+          await markSentBtn.click();
+        }
+        const undoSentBtn = host.locator('.autogifter-btn-undo-sent');
+        await expect(undoSentBtn).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(undoSentBtn);
+        await undoSentBtn.click();
+        await expect(markSentBtn).toBeVisible({ timeout: 5000 });
+
+        // Delete event to expose .autogifter-btn-modal-undo
+        const deleteBtn = host.locator('.autogifter-btn-modal-delete');
+        await expect(deleteBtn).toBeVisible({ timeout: 5000 });
+        await deleteBtn.click();
+        const confirmDeleteBtn = host.locator('.autogifter-btn-modal-confirm-delete');
+        await expect(confirmDeleteBtn).toBeVisible({ timeout: 5000 });
+        await confirmDeleteBtn.click();
+        await expect(host.locator('.autogifter-btn-modal-undo')).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-btn-modal-undo'));
 
         // Focus-visible checks for .autogifter-tag-input, .autogifter-gift-notes-input, and .autogifter-claim-link-input
         await addTagBtn.click();
@@ -3450,6 +3432,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
         await expect(host).toHaveCount(0);
       }
     } finally {
+      calendarApiMock = null;
+      await stubServiceWorkerAuthToken(null);
       await calPage.close();
     }
   });

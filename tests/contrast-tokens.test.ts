@@ -222,6 +222,18 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
       minRatio: 4.5,
     },
     {
+      label: 'rose accent text on dark surface (#0f172a)',
+      fg: '--yearly-text-rose-accent-dark',
+      bg: '--yearly-surface-dark',
+      minRatio: 4.5,
+    },
+    {
+      label: 'rose accent text on dark elevated surface (#1e293b)',
+      fg: '--yearly-text-rose-accent-dark',
+      bg: '--yearly-surface-dark-elevated',
+      minRatio: 4.5,
+    },
+    {
       label: 'amber accent text on light surface (#ffffff)',
       fg: '--yearly-text-amber',
       bg: '--yearly-surface-light',
@@ -267,6 +279,18 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
       label: 'unselected radio control border on #ffffff',
       fg: '--yearly-ui-border-control',
       bg: '--yearly-surface-light',
+      minRatio: 3.0,
+    },
+    {
+      label: 'dark mode interactive control border on #0f172a',
+      fg: '--yearly-ui-border-control-dark',
+      bg: '--yearly-surface-dark',
+      minRatio: 3.0,
+    },
+    {
+      label: 'dark mode interactive control border on #1e293b',
+      fg: '--yearly-ui-border-control-dark',
+      bg: '--yearly-surface-dark-elevated',
       minRatio: 3.0,
     },
     {
@@ -395,8 +419,11 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
     expect(contentJs).toContain('--ag-whatsapp-bg:');
     expect(contentJs).toContain('--ag-text-muted:');
     expect(contentJs).toContain('background: var(--ag-cta-bg); color: var(--ag-cta-text);');
+    expect(contentJs).toContain('@media (prefers-reduced-motion: reduce)');
 
     expect(popupCss).toContain('var(--yearly-text-rose-accent');
+    expect(popupCss).toContain('var(--yearly-rose-accent-text');
+    expect(popupCss).toContain('var(--yearly-ui-border-control');
     expect(popupCss).toContain('var(--yearly-whatsapp-bg');
     expect(popupCss).toContain('var(--yearly-text-muted');
     expect(popupCss).not.toMatch(/#25D366/i);

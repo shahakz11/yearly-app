@@ -331,9 +331,18 @@
     setLabel(primaryEl, text);
   }
 
-  function updatePrimaryLink(primaryEl, slotName, context, approved) {
+  function recordChangedHref(el, prevHref, changedAnchors) {
+    if (!changedAnchors || !el) return;
+    var nextHref = el.getAttribute('href');
+    if (nextHref && nextHref !== prevHref) {
+      changedAnchors.push(el);
+    }
+  }
+
+  function updatePrimaryLink(primaryEl, slotName, context, approved, changedAnchors) {
     if (!primaryEl) return;
     snapshotElementDefaults(primaryEl);
+    var prevHref = primaryEl.getAttribute('href');
 
     var platform = context.platform;
     var promoteWorkspace =
@@ -346,32 +355,31 @@
       primaryEl.setAttribute('data-cta-target', 'workspace_marketplace');
       setPrimaryLabel(primaryEl, slotName, getPrimaryLabel(slotName, platform));
       toggleIcons(primaryEl, 'workspace');
-      return;
-    }
-
-    if (context.isDesktopChromium) {
+    } else if (context.isDesktopChromium) {
       primaryEl.setAttribute('href', CHROME_STORE_URL);
       primaryEl.setAttribute('target', '_blank');
       primaryEl.setAttribute('rel', 'noopener noreferrer');
       primaryEl.setAttribute('data-cta-target', 'chrome_web_store');
       setPrimaryLabel(primaryEl, slotName, getPrimaryLabel(slotName, platform));
       toggleIcons(primaryEl, 'chrome');
-      return;
+    } else {
+      // Workspace release flag is disabled on mobile / non-Chromium:
+      // never promote Workspace Marketplace URLs; restore static HTML fallback.
+      restoreLinkAttrs(primaryEl, CHROME_STORE_URL);
+      var defaultLabel = primaryEl.getAttribute('data-install-default-label');
+      if (defaultLabel) {
+        setPrimaryLabel(primaryEl, slotName, defaultLabel);
+      }
+      toggleIcons(primaryEl, 'chrome');
     }
 
-    // Workspace release flag is disabled on mobile / non-Chromium:
-    // never promote Workspace Marketplace URLs; restore static HTML fallback.
-    restoreLinkAttrs(primaryEl, CHROME_STORE_URL);
-    var defaultLabel = primaryEl.getAttribute('data-install-default-label');
-    if (defaultLabel) {
-      setPrimaryLabel(primaryEl, slotName, defaultLabel);
-    }
-    toggleIcons(primaryEl, 'chrome');
+    recordChangedHref(primaryEl, prevHref, changedAnchors);
   }
 
-  function updateSecondaryLink(secondaryEl, slotName, context, approved) {
+  function updateSecondaryLink(secondaryEl, slotName, context, approved, changedAnchors) {
     if (!secondaryEl) return;
     snapshotElementDefaults(secondaryEl);
+    var prevHref = secondaryEl.getAttribute('href');
 
     var platform = context.platform;
     var promoteWorkspace =
@@ -379,10 +387,7 @@
 
     if (promoteWorkspace && platform === 'mobile') {
       applySecondaryClassMode(secondaryEl, 'hidden');
-      return;
-    }
-
-    if (promoteWorkspace && platform === 'desktop_non_chromium') {
+    } else if (promoteWorkspace && platform === 'desktop_non_chromium') {
       secondaryEl.setAttribute('href', CHROME_STORE_URL);
       secondaryEl.setAttribute('target', '_blank');
       secondaryEl.setAttribute('rel', 'noopener noreferrer');
@@ -390,10 +395,7 @@
       setLabel(secondaryEl, getSecondaryLabel(slotName, platform));
       toggleIcons(secondaryEl, '');
       applySecondaryClassMode(secondaryEl, 'quiet');
-      return;
-    }
-
-    if (approved) {
+    } else if (approved) {
       secondaryEl.setAttribute('href', WORKSPACE_MARKETPLACE_URL);
       secondaryEl.setAttribute('target', '_blank');
       secondaryEl.setAttribute('rel', 'noopener noreferrer');
@@ -401,18 +403,19 @@
       setLabel(secondaryEl, getSecondaryLabel(slotName, platform));
       toggleIcons(secondaryEl, 'workspace');
       applySecondaryClassMode(secondaryEl, 'default');
-      return;
+    } else {
+      // Workspace release flag disabled: never expose Workspace Marketplace URLs.
+      secondaryEl.removeAttribute('href');
+      secondaryEl.removeAttribute('target');
+      secondaryEl.removeAttribute('rel');
+      secondaryEl.removeAttribute('data-cta-target');
+      applySecondaryClassMode(secondaryEl, 'hidden');
     }
 
-    // Workspace release flag disabled: never expose Workspace Marketplace URLs.
-    secondaryEl.removeAttribute('href');
-    secondaryEl.removeAttribute('target');
-    secondaryEl.removeAttribute('rel');
-    secondaryEl.removeAttribute('data-cta-target');
-    applySecondaryClassMode(secondaryEl, 'hidden');
+    recordChangedHref(secondaryEl, prevHref, changedAnchors);
   }
 
-  function adaptSlot(slotEl, context, approved) {
+  function adaptSlot(slotEl, context, approved, changedAnchors) {
     var slotName = slotEl.getAttribute('data-install-slot') || '';
     var platform = context.platform;
     var promoteWorkspace =
@@ -424,8 +427,8 @@
     var secondaryEl = slotEl.querySelector('[data-install-role="secondary"]');
     var noteEl = slotEl.querySelector('[data-install-note]');
 
-    updatePrimaryLink(primaryEl, slotName, context, approved);
-    updateSecondaryLink(secondaryEl, slotName, context, approved);
+    updatePrimaryLink(primaryEl, slotName, context, approved, changedAnchors);
+    updateSecondaryLink(secondaryEl, slotName, context, approved, changedAnchors);
 
     if (noteEl) {
       var noteText = getHelperNoteText(slotName, context);
@@ -438,10 +441,10 @@
     }
   }
 
-  function adaptStandaloneLink(linkEl, context, approved) {
+  function adaptStandaloneLink(linkEl, context, approved, changedAnchors) {
     var slotName =
       linkEl.getAttribute('data-install-slot') || linkEl.getAttribute('data-cta-location') || '';
-    updatePrimaryLink(linkEl, slotName, context, approved);
+    updatePrimaryLink(linkEl, slotName, context, approved, changedAnchors);
   }
 
   function adaptChromeOnlyElement(el, context, approved) {
@@ -479,6 +482,7 @@
     }
 
     var approved = isWorkspaceApproved();
+    var changedAnchors = [];
 
     if (document && document.documentElement) {
       document.documentElement.setAttribute('data-yearly-platform', currentContext.platform);
@@ -486,12 +490,12 @@
 
     var slots = document.querySelectorAll('[data-install-slot]');
     for (var i = 0; i < slots.length; i++) {
-      adaptSlot(slots[i], currentContext, approved);
+      adaptSlot(slots[i], currentContext, approved, changedAnchors);
     }
 
     var singles = document.querySelectorAll('[data-install-role="single"]');
     for (var j = 0; j < singles.length; j++) {
-      adaptStandaloneLink(singles[j], currentContext, approved);
+      adaptStandaloneLink(singles[j], currentContext, approved, changedAnchors);
     }
 
     var chromeOnlyEls = document.querySelectorAll('[data-install-visibility="chrome-only"]');
@@ -506,8 +510,8 @@
           device_type: currentContext.platform,
         });
       }
-      if (typeof window.YearlyAnalytics.decorateLinks === 'function') {
-        window.YearlyAnalytics.decorateLinks();
+      if (changedAnchors.length > 0 && typeof window.YearlyAnalytics.decorateLinks === 'function') {
+        window.YearlyAnalytics.decorateLinks(changedAnchors);
       }
     }
 
@@ -516,9 +520,6 @@
 
   function init() {
     applyAdaptiveCtas();
-    if (window.YearlyAnalytics && typeof window.YearlyAnalytics.decorateLinks === 'function') {
-      window.YearlyAnalytics.decorateLinks();
-    }
   }
 
   if (document.readyState === 'loading') {

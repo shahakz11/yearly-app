@@ -300,5 +300,189 @@ describe('Shared Floral Controls & ZIP UI (extension/shared/floralControlsUI.js)
     saveBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
     expect(saved).toHaveLength(1);
     expect(saved[0].deliveryZip).toBe('SW1A 1AA');
+
+    // Fallback ordering with counts (core: null) filters out 0-count options and sorts descending
+    controller.setFloralPrefs({ colors: ['blue'], vaseIncluded: false, petSafe: true });
+    controller.renderFacetControls({
+      floralCategory: { bouquet: 2, plant: 5 },
+      colors: { pink: 3, red: 3, blue: 0 },
+      stemTypes: { roses: 4 },
+      vaseIncluded: 0,
+      petSafe: 0,
+    });
+    const fallbackOrdered = elements.facetsBody.querySelectorAll('.popup-facet-pill');
+    expect(fallbackOrdered.map((p: any) => p.dataset.facetValue || p.dataset.facetKey)).toEqual([
+      'plant',
+      'bouquet',
+      'pink',
+      'red',
+      'blue',
+      'roses',
+      'true',
+    ]);
+  });
+
+  it('hides unselected zero-count facets across all 21 occasions, sorts by descending count, surfaces green/chrysanthemums/plants, and retains selected zero-count pills', () => {
+    const catalog = require('../../shared/catalog.json') as Record<string, any[]>;
+    let activePrefs = floralUi.sanitizeFloralPrefs(null, core);
+    const controller = floralUi.createFloralControlsController({
+      core,
+      recipientName: 'Maya',
+      getFloralPrefs: () => activePrefs,
+      setFloralPrefs: (p: any) => {
+        activePrefs = p;
+      },
+    });
+
+    for (const occ of Object.keys(catalog)) {
+      const counts = core.getCatalogFacetCounts({ occasion: occ });
+      controller.renderFacetControls(counts);
+      const pills = Array.from(
+        controller.elements.facetsBody.querySelectorAll('.popup-facet-pill')
+      ) as any[];
+      for (const pill of pills) {
+        expect(pill.textContent).toMatch(/\(\d+\)$/);
+      }
+      if ((counts.colors.green || 0) > 0) {
+        expect(pills.some((p: any) => p.dataset.facetValue === 'green')).toBe(true);
+      }
+      if ((counts.stemTypes.chrysanthemums || 0) > 0) {
+        expect(pills.some((p: any) => p.dataset.facetValue === 'chrysanthemums')).toBe(true);
+      }
+      if ((counts.stemTypes.plants || 0) > 0) {
+        expect(pills.some((p: any) => p.dataset.facetValue === 'plants')).toBe(true);
+      }
+    }
+
+    // Selected zero-count pill stays rendered so user can deselect it
+    activePrefs = floralUi.sanitizeFloralPrefs(
+      { colors: ['blue'], vaseIncluded: true, petSafe: false },
+      core
+    );
+    const xmasCounts = core.getCatalogFacetCounts({ occasion: 'christmas' });
+    controller.renderFacetControls(xmasCounts);
+    const xmasPills = Array.from(
+      controller.elements.facetsBody.querySelectorAll('.popup-facet-pill')
+    ) as any[];
+    expect(
+      xmasPills.some(
+        (p: any) => p.dataset.facetValue === 'blue' && p.getAttribute('aria-pressed') === 'true'
+      )
+    ).toBe(true);
+    expect(
+      xmasPills.some(
+        (p: any) =>
+          p.dataset.facetKey === 'vaseIncluded' && p.getAttribute('aria-pressed') === 'true'
+      )
+    ).toBe(true);
+    expect(xmasPills.some((p: any) => p.dataset.facetKey === 'petSafe')).toBe(false);
+  });
+
+  it('wires aria-controls, group role/aria-labelledby, and restores focus across renderFacetControls rebuilds', () => {
+    const a11yHelpers = require('../../extension/shared/a11yHelpers.js');
+    (globalThis as any).AutoGifterA11yHelpers = a11yHelpers;
+
+    try {
+      let activePrefs = floralUi.sanitizeFloralPrefs(null, core);
+      const controller = floralUi.createFloralControlsController({
+        core,
+        recipientName: 'Maya',
+        facetsBodyId: 'custom-facets-body',
+        hiddenClass: 'hidden',
+        showFacetSaveButton: true,
+        getFloralPrefs: () => activePrefs,
+        setFloralPrefs: (p: any) => {
+          activePrefs = p;
+        },
+        onFilterChange: () => {
+          controller.renderFacetControls(null);
+        },
+        onReset: () => {
+          controller.renderFacetControls(null);
+        },
+        onSave: () => {
+          controller.renderFacetControls(null);
+        },
+      });
+
+      const { elements } = controller;
+      env.document.body.appendChild(elements.facetsWrap);
+
+      expect(elements.facetsBody.id).toBe('custom-facets-body');
+      expect(elements.facetsToggle.getAttribute('aria-controls')).toBe('custom-facets-body');
+
+      // Open facets and verify all 4 facet groups expose role="group" and aria-labelledby
+      elements.facetsToggle.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      controller.renderFacetControls(null);
+
+      const groups = elements.facetsBody.querySelectorAll('.popup-facet-group');
+      expect(groups).toHaveLength(4);
+      groups.forEach((grp: any) => {
+        expect(grp.getAttribute('role')).toBe('group');
+        const lblId = grp.getAttribute('aria-labelledby');
+        expect(lblId).toBeTruthy();
+        const lbl = elements.facetsBody.querySelector(`#${lblId}`);
+        expect(lbl).not.toBeNull();
+      });
+
+      // Focus a category pill, click it, and verify focus is restored onto the rebuilt category pill
+      const bouquetPill = elements.facetsBody
+        .querySelectorAll('.popup-facet-pill')
+        .find((p: any) => p.dataset.facetKey === 'category' && p.dataset.facetValue === 'bouquet');
+      expect(bouquetPill).toBeDefined();
+      bouquetPill.focus();
+      bouquetPill.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(activePrefs.floralCategory).toBe('bouquet');
+      expect(env.document.activeElement).not.toBeNull();
+      expect((env.document.activeElement as any).dataset.facetKey).toBe('category');
+      expect((env.document.activeElement as any).dataset.facetValue).toBe('bouquet');
+
+      // Toggle attribute pills (vaseIncluded and petSafe) and verify focus restoration
+      const vasePill = elements.facetsBody
+        .querySelectorAll('.popup-facet-pill')
+        .find((p: any) => p.dataset.facetKey === 'vaseIncluded');
+      expect(vasePill).toBeDefined();
+      vasePill.focus();
+      vasePill.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(activePrefs.vaseIncluded).toBe(true);
+      expect((env.document.activeElement as any).dataset.facetKey).toBe('vaseIncluded');
+
+      const petSafePill = elements.facetsBody
+        .querySelectorAll('.popup-facet-pill')
+        .find((p: any) => p.dataset.facetKey === 'petSafe');
+      expect(petSafePill).toBeDefined();
+      petSafePill.focus();
+      petSafePill.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(activePrefs.petSafe).toBe(true);
+      expect((env.document.activeElement as any).dataset.facetKey).toBe('petSafe');
+
+      // Focus Save button and trigger rebuild -> focus restored to rebuilt Save button
+      const saveBtn = elements.facetsBody.querySelector('.popup-facet-save-btn');
+      saveBtn.focus();
+      saveBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect((env.document.activeElement as any).className).toContain('popup-facet-save-btn');
+
+      // Focus Reset button and trigger rebuild -> focus restored to rebuilt Reset button
+      const resetBtn = elements.facetsBody.querySelector('.popup-facet-clear-btn');
+      resetBtn.focus();
+      resetBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect((env.document.activeElement as any).className).toContain('popup-facet-clear-btn');
+
+      // Fallback focus restoration when AutoGifterA11yHelpers is unavailable
+      delete (globalThis as any).AutoGifterA11yHelpers;
+      const fallbackPill = elements.facetsBody
+        .querySelectorAll('.popup-facet-pill')
+        .find((p: any) => p.dataset.facetKey === 'category' && p.dataset.facetValue === 'bouquet');
+      fallbackPill.focus();
+      fallbackPill.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect((env.document.activeElement as any).dataset.facetValue).toBe('bouquet');
+
+      // Toggle facets closed
+      elements.facetsToggle.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(elements.facetsToggle.getAttribute('aria-expanded')).toBe('false');
+      expect(elements.facetsBody.classList.contains('hidden')).toBe(true);
+    } finally {
+      delete (globalThis as any).AutoGifterA11yHelpers;
+    }
   });
 });
