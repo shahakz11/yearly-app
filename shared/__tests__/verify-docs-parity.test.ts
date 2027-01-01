@@ -20,6 +20,7 @@ function runParityScript(docsDir: string, repoRoot?: string) {
 function createTempRepoCopy(): string {
   const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-repo-parity-'));
   const files = [
+    'README.md',
     'extension/manifest.json',
     'gas/appsscript.json',
     'marketing-kit/cws-store-listing.md',
@@ -81,6 +82,9 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID G-2KK154DBE3');
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
     expect(res.stdout).toContain('docs/privacy.html explicitly discloses Google Consent Mode v2');
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 1 App Title ("Yearly") matches gas/appsscript.json addOns.common.name ("Yearly") and complies with Google Workspace Marketplace naming policy'
+    );
     expect(res.stdout).toContain(
       'marketing-kit/gwm-store-listing.md Section 4 vs gas/appsscript.json: exact 1-to-1 parity (6 scopes)'
     );
@@ -415,6 +419,110 @@ describe('verify-docs-parity.mjs', () => {
     );
     expect(res.stderr).toContain(
       'marketing-kit/gwm-store-listing.md: Section 5 states stale OAuth scope count (9) instead of 6'
+    );
+  });
+
+  it('exits non-zero when marketing-kit/gwm-store-listing.md App Title contains forbidden Google names or trademark symbols', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const mutated = content.replace(
+      '| **App Title** | `Yearly` |',
+      '| **App Title** | `Yearly for Google Calendar™` |'
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 1 App Title contains forbidden trademark symbol'
+    );
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 1 App Title contains forbidden Google brand/product name(s) (Google, Calendar)'
+    );
+  });
+
+  it('exits non-zero when marketing-kit/gwm-store-listing.md App Title exceeds 50 characters', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const longTitle = 'Yearly - Automated Birthday and Anniversary Gift Reminders';
+    expect(longTitle.length).toBeGreaterThan(50);
+    const mutated = content.replace(
+      '| **App Title** | `Yearly` |',
+      `| **App Title** | \`${longTitle}\` |`
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      `marketing-kit/gwm-store-listing.md: Section 1 App Title exceeds 50-character Marketplace limit (${longTitle.length} chars)`
+    );
+  });
+
+  it('exits non-zero when marketing-kit/gwm-store-listing.md App Title does not match gas/appsscript.json addOns.common.name', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const mutated = content.replace(
+      '| **App Title** | `Yearly` |',
+      '| **App Title** | `Birthday Reminders Pro` |'
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 1 App Title ("Birthday Reminders Pro") does not match gas/appsscript.json addOns.common.name ("Yearly")'
+    );
+  });
+
+  it('exits non-zero when marketing-kit/gwm-store-listing.md App Title is missing', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const mutated = content.replace(/^\| \*\*App Title\*\* \|.*\r?\n/m, '');
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: Section 1 missing App Title value'
+    );
+  });
+
+  it('allows a Google-free subtitle starting with addOns.common.name within 50 chars without word-boundary false positives', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const content = fs.readFileSync(gwmPath, 'utf8');
+    const validSubtitle = 'Yearly - Meeting & Driven Milestone Reminders';
+    expect(validSubtitle.length).toBeLessThanOrEqual(50);
+    const mutated = content.replace(
+      '| **App Title** | `Yearly` |',
+      `| **App Title** | \`${validSubtitle}\` |`
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(gwmPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain(
+      `marketing-kit/gwm-store-listing.md: Section 1 App Title ("${validSubtitle}") matches gas/appsscript.json addOns.common.name ("Yearly") and complies with Google Workspace Marketplace naming policy`
     );
   });
 
