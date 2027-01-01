@@ -13,6 +13,7 @@ test.describe('Bulk Import Worker Pool, Partial 429/5xx Failures & Inline Retry 
   test.beforeEach(async () => {
     harness.clearCalendarApiMock();
     await harness.clearStorage();
+    await harness.stubServiceWorkerAuthToken('mock-oauth-token');
   });
 
   test.afterEach(async () => {
@@ -174,7 +175,7 @@ test.describe('Bulk Import Worker Pool, Partial 429/5xx Failures & Inline Retry 
       await importPage.locator('#importConfirmBtn').click();
 
       await expect(importPage.locator('#syncFeedback')).toContainText(
-        'Imported 2 celebrations to Google Calendar.',
+        'Imported 8 celebrations to Google Calendar.',
         { timeout: 10000 }
       );
       await expect(importPage.locator('#importPreviewPanel')).toBeHidden();

@@ -13,6 +13,39 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
   let extensionId: string;
   let calendarApiMock: CalendarApiMockHandler | null = null;
 
+  async function stubServiceWorkerAuthToken(token: string | null): Promise<void> {
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+    await sw.evaluate((tok) => {
+      const g = globalThis as any;
+      if (!g.chrome || !g.chrome.identity) return;
+      if (tok === null) {
+        if (g.__origSwGetAuthToken) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: g.__origSwGetAuthToken,
+          });
+          delete g.__origSwGetAuthToken;
+        }
+        return;
+      }
+      if (!g.__origSwGetAuthToken) {
+        g.__origSwGetAuthToken = g.chrome.identity.getAuthToken;
+      }
+      Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+        configurable: true,
+        writable: true,
+        value: (_opts: unknown, cb?: (t: string) => void) => {
+          if (typeof cb === 'function') cb(tok);
+          return Promise.resolve({ token: tok });
+        },
+      });
+    }, token);
+  }
+
   test.beforeAll(async () => {
     harness = await launchExtensionHarness({
       profilePrefix: 'yearly-pw-ext-',
@@ -2129,6 +2162,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
 
     const popupPage = await context.newPage();
     try {
+      await stubServiceWorkerAuthToken('mock-quickadd-oauth-token');
       await popupPage.setViewportSize({ width: 400, height: 680 });
       await popupPage.addInitScript(() => {
         const g = globalThis as any;
@@ -2288,6 +2322,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       expect(names).toEqual(expect.arrayContaining(['Liam Mercer', 'Nadia Patel', 'Mateo Silva']));
     } finally {
       calendarApiMock = null;
+      await stubServiceWorkerAuthToken(null);
       await popupPage.close();
     }
   });
@@ -2783,12 +2818,14 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await expect(
         firstCard.locator('.popup-tag-remove[aria-label="Remove tag Jazz"]')
       ).toBeFocused();
+      await waitForSarahTagsPersisted(['Peonies', 'Jazz']);
 
       // Remove last tag -> focus moves to previous tag ("Peonies")
       await popupPage.keyboard.press('Enter');
       await expect(
         firstCard.locator('.popup-tag-remove[aria-label="Remove tag Peonies"]')
       ).toBeFocused();
+      await waitForSarahTagsPersisted(['Peonies']);
 
       // Remove final tag -> focus moves to Add Tag button
       await popupPage.keyboard.press('Enter');
@@ -3774,6 +3811,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       return null;
     };
     try {
+      await stubServiceWorkerAuthToken('fake-upload-token');
       await importPage.setViewportSize({ width: 1280, height: 800 });
       await importPage.emulateMedia({ colorScheme: 'dark' });
       await importPage.addInitScript(() => {
@@ -3816,6 +3854,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       expect(createdEvents).toHaveLength(2);
     } finally {
       calendarApiMock = null;
+      await stubServiceWorkerAuthToken(null);
       await importPage.close();
     }
   });
@@ -4031,6 +4070,165 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     } finally {
       await popupPage.close();
       await calPage.close();
+    }
+  });
+
+  test('Background Bulk Import E2E: survives popup close/reopen with live progress, completion banner, and failed-row retry', async () => {
+    const createdPayloads: Array<{ id?: string; summary?: string }> = [];
+    let failElenaPass = true;
+
+    calendarApiMock = async (url, _headers, method, postData) => {
+      if (url.includes('/calendars/primary/events') && method === 'POST') {
+        const parsed = postData ? JSON.parse(postData) : {};
+        // Slight delay so closing & reopening the popup exercises active background execution
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        if (failElenaPass && String(parsed.summary || '').includes('Elena Park')) {
+          return {
+            status: 400,
+            body: { error: { message: 'Temporary Calendar validation error' } },
+          };
+        }
+        createdPayloads.push({ id: parsed.id, summary: parsed.summary });
+        return {
+          status: 200,
+          body: {
+            id: parsed.id || `bg-evt-${createdPayloads.length}`,
+            summary: parsed.summary,
+            description: parsed.description || '',
+            start: parsed.start,
+            end: parsed.end,
+            reminders: parsed.reminders,
+            recurrence: parsed.recurrence,
+          },
+        };
+      }
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [
+              { id: 'primary', summary: 'Primary Calendar', primary: true, accessRole: 'owner' },
+            ],
+          },
+        };
+      }
+      if (url.includes('/events')) {
+        return { status: 200, body: { items: [] } };
+      }
+      return null;
+    };
+
+    const popup1 = await context.newPage();
+    let popup2: any = null;
+    try {
+      await stubServiceWorkerAuthToken('mock-bg-import-token');
+      const stubPopupAuth = () => {
+        const g = globalThis as any;
+        if (g.chrome && g.chrome.identity) {
+          Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+            configurable: true,
+            writable: true,
+            value: (_opts: any, cb?: (token: string) => void) => {
+              if (typeof cb === 'function') cb('mock-bg-import-token');
+              return Promise.resolve({ token: 'mock-bg-import-token' });
+            },
+          });
+        }
+      };
+
+      await popup1.setViewportSize({ width: 400, height: 680 });
+      await popup1.addInitScript(stubPopupAuth);
+      await popup1.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      await popup1.evaluate(async () => {
+        const g = globalThis as any;
+        localStorage.clear();
+        await new Promise<void>((resolve) => g.chrome.storage.local.clear(() => resolve()));
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+        );
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.local.set({ autogifter_cached_celebrations: [] }, () => resolve())
+        );
+      });
+      await popup1.reload({ waitUntil: 'domcontentloaded' });
+
+      await popup1.locator('#creatorTabImport').click();
+      const targetDate = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000);
+      const mm = String(targetDate.getMonth() + 1).padStart(2, '0');
+      const csvRows = [
+        'Name,Occasion,Date',
+        `Ava Brooks,Birthday,1993-${mm}-04`,
+        `Ben Ortiz,Anniversary,2018-${mm}-06`,
+        `Clara Lin,Birthday,1995-${mm}-08`,
+        `Devon Roy,Birthday,1991-${mm}-10`,
+        `Elena Park,Birthday,1994-${mm}-12`,
+        `Felix Wu,Anniversary,2021-${mm}-14`,
+      ].join('\n');
+
+      await popup1.locator('#importFileInput').setInputFiles({
+        name: 'background-team.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(csvRows, 'utf8'),
+      });
+      await expect(popup1.locator('#importPreviewPanel')).toBeVisible();
+      await expect(popup1.locator('#importConfirmBtn')).toContainText('Import Selected (6)');
+
+      // Start import and immediately close popup while service worker continues running
+      await popup1.locator('#importConfirmBtn').click();
+      await popup1.waitForTimeout(80);
+      await popup1.close();
+
+      // Reopen a fresh popup and verify it rehydrates the job and reaches failed-row retry state
+      popup2 = await context.newPage();
+      await popup2.setViewportSize({ width: 400, height: 680 });
+      await popup2.addInitScript(stubPopupAuth);
+      await popup2.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      await expect(popup2.locator('#importPreviewPanel')).toBeVisible({ timeout: 8000 });
+      await expect(popup2.locator('#importConfirmBtn')).toContainText('Retry Failed (1)', {
+        timeout: 10000,
+      });
+      await expect(popup2.locator('#importPreviewList')).toContainText('Elena Park');
+
+      // Retry the single failed row and verify full completion
+      failElenaPass = false;
+      await popup2.locator('#importConfirmBtn').click();
+      await expect(popup2.locator('#syncFeedback')).toContainText('Imported', { timeout: 10000 });
+      await expect(popup2.locator('#importPreviewPanel')).toBeHidden({ timeout: 10000 });
+
+      expect(createdPayloads).toHaveLength(6);
+      for (const payload of createdPayloads) {
+        expect(payload.id).toMatch(/^evimp[a-v0-9]{24}$/);
+      }
+
+      const cachedNames = await popup2.evaluate(async () => {
+        const g = globalThis as any;
+        return new Promise<string[]>((resolve) =>
+          g.chrome.storage.local.get(['autogifter_cached_celebrations'], (res: any) =>
+            resolve((res.autogifter_cached_celebrations || []).map((c: any) => c.recipientName))
+          )
+        );
+      });
+      expect(cachedNames).toEqual(
+        expect.arrayContaining([
+          'Ava Brooks',
+          'Ben Ortiz',
+          'Clara Lin',
+          'Devon Roy',
+          'Elena Park',
+          'Felix Wu',
+        ])
+      );
+    } finally {
+      calendarApiMock = null;
+      await stubServiceWorkerAuthToken(null);
+      if (!popup1.isClosed()) await popup1.close();
+      if (popup2 && !popup2.isClosed()) await popup2.close();
     }
   });
 });

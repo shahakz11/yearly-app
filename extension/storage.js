@@ -7068,6 +7068,75 @@
       };
     }
 
+    var BASE32HEX_ALPHABET = '0123456789abcdefghijklmnopqrstuv';
+
+    /**
+     * Generates a deterministic Google Calendar v3 event ID (base32hex, 5-1024 chars, [a-v0-9])
+     * from an idempotency key so retries collide with HTTP 409 instead of creating duplicates.
+     */
+    function buildDeterministicCalendarEventId(idempotencyKey) {
+      var raw =
+        idempotencyKey !== undefined && idempotencyKey !== null
+          ? String(idempotencyKey).trim()
+          : '';
+      if (!raw) return null;
+
+      // Compute four independent 32-bit FNV-1a-style hashes (128 bits total) for collision safety
+      var seeds = [0x811c9dc5, 0x9e3779b1, 0x85ebca77, 0xc2b2ae3d];
+      var out = 'evimp';
+      for (var s = 0; s < seeds.length; s++) {
+        var h = seeds[s] >>> 0;
+        for (var i = 0; i < raw.length; i++) {
+          h ^= raw.charCodeAt(i) + ((s * 31) & 0xff);
+          h = Math.imul(h, 0x01000193) >>> 0;
+        }
+        // Final avalanche mix
+        h ^= h >>> 16;
+        h = Math.imul(h, 0x85ebca6b) >>> 0;
+        h ^= h >>> 13;
+        h = Math.imul(h, 0xc2b2ae35) >>> 0;
+        h ^= h >>> 16;
+        // Encode 30 bits as 6 base32hex chars
+        var val = h >>> 0;
+        for (var c = 0; c < 6; c++) {
+          out += BASE32HEX_ALPHABET[val & 31];
+          val = val >>> 5;
+        }
+      }
+      return out;
+    }
+
+    var incrementalCacheWriteQueue = Promise.resolve();
+
+    function enqueueIncrementalCacheWrite(operation) {
+      var next = incrementalCacheWriteQueue.then(operation, operation);
+      incrementalCacheWriteQueue = next.catch(function () {});
+      return next;
+    }
+
+    /**
+     * Serialized read-modify-write helper that upserts a single celebration into
+     * autogifter_cached_celebrations without concurrent worker clobbering.
+     */
+    function upsertCelebrationInCache(celebration) {
+      if (!celebration || !celebration.id) {
+        return Promise.resolve(false);
+      }
+      return enqueueIncrementalCacheWrite(async function () {
+        var existing = await getCachedCelebrationsAsync();
+        var list = Array.isArray(existing) ? existing.slice() : [];
+        list = list.filter(function (item) {
+          return item && item.id !== celebration.id;
+        });
+        list.push(celebration);
+        list.sort(function (a, b) {
+          return (a.daysUntil || 0) - (b.daysUntil || 0);
+        });
+        await api.saveCachedCelebrations(list);
+        return true;
+      });
+    }
+
     /**
      * Builds a validated Google Calendar v3 all-day event payload for a new celebration.
      */
@@ -7187,6 +7256,24 @@
         insertBody.reminders = mergedReminders;
       }
 
+      var rawIdempotencyKey =
+        opts.idempotencyKey !== undefined && opts.idempotencyKey !== null
+          ? String(opts.idempotencyKey).trim()
+          : data.idempotencyKey !== undefined && data.idempotencyKey !== null
+            ? String(data.idempotencyKey).trim()
+            : '';
+      var deterministicEventId = rawIdempotencyKey
+        ? buildDeterministicCalendarEventId(rawIdempotencyKey)
+        : null;
+      if (deterministicEventId) {
+        insertBody.id = deterministicEventId;
+        insertBody.extendedProperties = {
+          private: {
+            yearlyImportKey: rawIdempotencyKey.slice(0, 128),
+          },
+        };
+      }
+
       return {
         ok: true,
         payload: insertBody,
@@ -7200,6 +7287,8 @@
           repeatYearly: repeatYearly,
           hasYearlyLinks: Boolean(includeGiftLinks && description),
           originYear: originYear,
+          idempotencyKey: rawIdempotencyKey || null,
+          deterministicEventId: deterministicEventId,
           milestoneNumber: milestoneMeta ? milestoneMeta.milestoneNumber : null,
           milestoneLabel: milestoneMeta ? milestoneMeta.milestoneLabel : null,
           isMilestone: Boolean(milestoneMeta && milestoneMeta.isMilestone),
@@ -7239,6 +7328,12 @@
         alertHour: mutationSettings.alertHour,
         reminderChannel: mutationSettings.reminderChannel,
         floristAffiliateId: mutationSettings.floristAffiliateId,
+        idempotencyKey:
+          opts.idempotencyKey !== undefined
+            ? opts.idempotencyKey
+            : input && input.idempotencyKey !== undefined
+              ? input.idempotencyKey
+              : undefined,
       });
 
       if (!built.ok) {
@@ -7252,12 +7347,14 @@
       var authState = auth.authState;
 
       try {
+        var deterministicEventId = built.meta && built.meta.deterministicEventId;
         var insertRes = await sendCalendarEventRequest(
           buildCalendarEventUrl('primary'),
           {
             method: 'POST',
             body: built.payload,
             parseJson: true,
+            allowedStatuses: deterministicEventId ? [409] : undefined,
             errorPrefix: 'Failed to create celebration',
           },
           authState
@@ -7267,10 +7364,33 @@
           return { ok: false, error: insertRes.error };
         }
 
+        var deduplicated = false;
         var created = insertRes.data;
+        if (insertRes.status === 409 && deterministicEventId) {
+          deduplicated = true;
+          created = null;
+          try {
+            var existingRes = await sendCalendarEventRequest(
+              buildCalendarEventUrl('primary', deterministicEventId),
+              {
+                method: 'GET',
+                parseJson: true,
+                errorPrefix: 'Failed to fetch existing celebration',
+              },
+              authState
+            );
+            if (existingRes && existingRes.ok && existingRes.data) {
+              created = existingRes.data;
+            }
+          } catch (_) {}
+          if (!created) {
+            created = Object.assign({}, built.payload, { id: deterministicEventId });
+          }
+        }
 
         var eventId =
           (created && created.id) ||
+          deterministicEventId ||
           'yearly_local_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
         var startDate = built.meta.startDate;
         var daysUntil = computeDaysUntilLocalDate(startDate, opts.referenceDate);
@@ -7301,19 +7421,10 @@
         };
 
         if (opts.skipCacheUpdate !== true) {
-          var existing = await getCachedCelebrationsAsync();
-          var list = Array.isArray(existing) ? existing.slice() : [];
-          list = list.filter(function (item) {
-            return item && item.id !== celebration.id;
-          });
-          list.push(celebration);
-          list.sort(function (a, b) {
-            return (a.daysUntil || 0) - (b.daysUntil || 0);
-          });
-          await saveCachedCelebrations(list);
+          await upsertCelebrationInCache(celebration);
         }
 
-        return {
+        var createResult = {
           ok: true,
           eventId: eventId,
           calendarId: 'primary',
@@ -7321,6 +7432,10 @@
           celebration: celebration,
           authState: authState,
         };
+        if (deduplicated) {
+          createResult.deduplicated = true;
+        }
+        return createResult;
       } catch (err) {
         return { ok: false, error: err && err.message ? err.message : String(err) };
       }
@@ -8295,6 +8410,9 @@
       var importedCount = 0;
       var failedCount = 0;
       var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+      var onRowResult = typeof opts.onRowResult === 'function' ? opts.onRowResult : null;
+      var incrementalCacheUpdate =
+        opts.incrementalCacheUpdate === true && opts.skipCacheUpdate !== true;
 
       var runImportWorker = async function () {
         while (nextIdx < rows.length) {
@@ -8309,6 +8427,10 @@
               settings: settings,
               recipientProfiles: recipientProfiles,
               referenceDate: opts.referenceDate,
+              idempotencyKey:
+                rowInput && rowInput.idempotencyKey !== undefined
+                  ? rowInput.idempotencyKey
+                  : undefined,
               skipCacheUpdate: true,
             });
           } catch (err) {
@@ -8322,9 +8444,20 @@
           if (rowRes && rowRes.ok) {
             if (rowRes.celebration) {
               importedCount += 1;
+              if (incrementalCacheUpdate) {
+                try {
+                  await upsertCelebrationInCache(rowRes.celebration);
+                } catch (_) {}
+              }
             }
           } else {
             failedCount += 1;
+          }
+
+          if (onRowResult) {
+            try {
+              await onRowResult(rowIdx, rowRes);
+            } catch (_) {}
           }
 
           completedCount += 1;
@@ -8355,7 +8488,11 @@
         }
       }
 
-      if (opts.skipCacheUpdate !== true && createdCelebrations.length > 0) {
+      if (
+        opts.skipCacheUpdate !== true &&
+        !incrementalCacheUpdate &&
+        createdCelebrations.length > 0
+      ) {
         var existing = await getCachedCelebrationsAsync();
         var list = Array.isArray(existing) ? existing.slice() : [];
         var createdIds = {};
@@ -9006,6 +9143,8 @@
       validateCelebrationDate: validateCelebrationDate,
       validateOriginYear: validateOriginYear,
       resolveNextCelebrationDate: resolveNextCelebrationDate,
+      buildDeterministicCalendarEventId: buildDeterministicCalendarEventId,
+      upsertCelebrationInCache: upsertCelebrationInCache,
       buildCelebrationEventPayload: buildCelebrationEventPayload,
       createCelebrationEvent: createCelebrationEvent,
       createCelebrationEventsBatch: createCelebrationEventsBatch,
