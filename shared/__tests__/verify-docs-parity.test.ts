@@ -78,7 +78,7 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.stdout).toContain(
       'docs/support.html: all 12 FAQPage JSON-LD entries match visible <details> verbatim'
     );
-    expect(res.stdout).toContain('all 9 public HTML pages load assets/analytics.js');
+    expect(res.stdout).toContain('all 10 public HTML pages load assets/analytics.js');
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID G-2KK154DBE3');
     expect(res.stdout).toContain('docs/privacy.html discloses active gtag.js ID AW-18531225974');
     expect(res.stdout).toContain('docs/privacy.html explicitly discloses Google Consent Mode v2');

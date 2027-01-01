@@ -22,6 +22,7 @@
 - `https://yearly.click/how-to-never-forget-birthdays/` — How to Never Forget Birthdays & Anniversaries Again (step-by-step milestone reminder and gifting workflow)
 - `https://yearly.click/yearly-vs-calendar-reminders-and-florists/` — Yearly vs. Google Calendar Alerts, Apple Reminders, Todoist & Online Florists comparison
 - `https://yearly.click/quiz/` — Milestone Memory Quiz (60-second, 6-question interactive diagnostic quiz)
+- `https://yearly.click/about.html` — About Yearly (mission, local-first architecture, Chrome Extension & Google Workspace Add-on surfaces, FloristOne fulfillment, and open-source links)
 - `https://yearly.click/support.html` — Support & FAQ Center (12 detailed FAQs and support contact)
 - `https://yearly.click/privacy.html` — Privacy Policy, Google Limited Use disclosure, OAuth scope breakdown, and analytics disclosure
 - `https://yearly.click/terms.html` — Terms of Service, FTC 16 CFR Part 255 affiliate disclosure, and FloristOne fulfillment terms

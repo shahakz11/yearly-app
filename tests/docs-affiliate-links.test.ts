@@ -343,9 +343,10 @@ describe('SEO intent hub affiliate disclosures and static Marketplace CTA links'
     }
   });
 
-  it('populates static Google Workspace Marketplace href, target, and rel on all [data-gwm-cta] anchors and unhides static footer containers across all 9 docs/ pages', () => {
+  it('populates static Google Workspace Marketplace href, target, and rel on all [data-gwm-cta] anchors and unhides static footer containers across all 10 docs/ pages', () => {
     const pages = [
       'index.html',
+      'about.html',
       'privacy.html',
       'terms.html',
       'support.html',
