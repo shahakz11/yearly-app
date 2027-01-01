@@ -7416,7 +7416,6 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         (_opts: any, cb: (token: string | null) => void) => cb('inc-token')
       );
 
-      const cacheSnapshots: number[] = [];
       let seq = 0;
       (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
         const body = JSON.parse(opts.body);
@@ -7465,18 +7464,159 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         skipCacheUpdate: false,
         onRowResult: async (idx: number, r: any) => {
           rowResults.push({ idx, ok: Boolean(r && r.ok) });
-          const cached = await storage.getCachedCelebrationsAsync();
-          cacheSnapshots.push(cached.length);
         },
       });
 
       expect(res.ok).toBe(true);
       expect(res.importedCount).toBe(3);
       expect(rowResults).toHaveLength(3);
-      expect(saveCacheSpy).toHaveBeenCalledTimes(3);
-      expect(cacheSnapshots).toEqual([1, 2, 3]);
+      // 3 fast rows below the batch threshold coalesce into a single guaranteed final flush
+      expect(saveCacheSpy).toHaveBeenCalledTimes(1);
       const finalCached = await storage.getCachedCelebrationsAsync();
       expect(finalCached).toHaveLength(3);
+      expect(finalCached.map((c: any) => c.recipientName)).toEqual([
+        'Row Alpha',
+        'Row Beta',
+        'Row Gamma',
+      ]);
+      saveCacheSpy.mockRestore();
+    });
+
+    it('upsertCelebrationsInCache deduplicates, merges, and sorts in a single saveCachedCelebrations pass', async () => {
+      await storage.saveCachedCelebrations([
+        { id: 'existing-1', recipientName: 'Existing Far', daysUntil: 20 },
+        { id: 'dup-1', recipientName: 'Stale Dup', daysUntil: 50 },
+      ]);
+
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      saveCacheSpy.mockClear();
+
+      const emptyRes = await storage.upsertCelebrationsInCache([]);
+      expect(emptyRes).toBe(false);
+      expect(saveCacheSpy).not.toHaveBeenCalled();
+
+      const ok = await storage.upsertCelebrationsInCache([
+        { id: 'dup-1', recipientName: 'First Dup', daysUntil: 40 },
+        { id: 'new-2', recipientName: 'New Mid', daysUntil: 10 },
+        { id: 'dup-1', recipientName: 'Latest Dup', daysUntil: 5 },
+        null,
+        { recipientName: 'Missing ID' },
+      ]);
+
+      expect(ok).toBe(true);
+      expect(saveCacheSpy).toHaveBeenCalledTimes(1);
+
+      const finalCached = await storage.getCachedCelebrationsAsync();
+      expect(finalCached.map((c: any) => c.id)).toEqual(['dup-1', 'new-2', 'existing-1']);
+      expect(finalCached[0].recipientName).toBe('Latest Dup');
+      saveCacheSpy.mockRestore();
+    });
+
+    it('coalesces 50-row incrementalCacheUpdate bulk imports into bounded sorted cache writes and flushes on partial failure', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('bulk-50-token')
+      );
+
+      await storage.saveCachedCelebrations([
+        { id: 'seed-0', recipientName: 'Seed Existing', daysUntil: 2 },
+      ]);
+
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        const body = JSON.parse(opts.body);
+        if (body.summary.includes('FailRow')) {
+          return makeResponse(500, { error: 'transient failure' });
+        }
+        return makeResponse(200, {
+          id: body.id || `evt-50-${body.summary}`,
+          summary: body.summary,
+          start: body.start,
+          end: body.end,
+        });
+      });
+
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      saveCacheSpy.mockClear();
+
+      // 50 rows with 2 partial failures (48 successes), mixed dates to verify sorting
+      const rows = Array.from({ length: 50 }, (_, i) => ({
+        recipientName: i === 12 || i === 47 ? `FailRow ${i}` : `Bulk Person ${i + 1}`,
+        occasion: i % 2 === 0 ? 'birthday' : 'anniversary',
+        month: 6 + (i % 6),
+        day: 1 + (i % 25),
+        idempotencyKey: `job-50:row-${i}`,
+      }));
+
+      const res = await storage.createCelebrationEventsBatch(rows, {
+        interactive: false,
+        recipientProfiles: {},
+        referenceDate: new Date(2026, 4, 1),
+        incrementalCacheUpdate: true,
+        skipCacheUpdate: false,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.importedCount).toBe(48);
+      expect(res.failedCount).toBe(2);
+      // 48 rows with default batch threshold 15 -> 4 bounded writes (15 + 15 + 15 + 3 final)
+      expect(saveCacheSpy.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(saveCacheSpy.mock.calls.length).toBeLessThanOrEqual(6);
+
+      const finalCached = await storage.getCachedCelebrationsAsync();
+      expect(finalCached).toHaveLength(49); // 1 seed + 48 created
+      for (let i = 1; i < finalCached.length; i++) {
+        expect(finalCached[i - 1].daysUntil || 0).toBeLessThanOrEqual(
+          finalCached[i].daysUntil || 0
+        );
+      }
+      saveCacheSpy.mockRestore();
+    });
+
+    it('flushes buffered incremental cache updates on the time interval for slow imports below the row threshold', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('slow-token')
+      );
+
+      let seq = 0;
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        const body = JSON.parse(opts.body);
+        seq += 1;
+        await new Promise((r) => setTimeout(r, 25));
+        return makeResponse(200, {
+          id: body.id || `evt-slow-${seq}`,
+          summary: body.summary,
+          start: body.start,
+          end: body.end,
+        });
+      });
+
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      saveCacheSpy.mockClear();
+
+      const rows = Array.from({ length: 4 }, (_, i) => ({
+        recipientName: `Slow Person ${i + 1}`,
+        occasion: 'birthday',
+        month: 7,
+        day: i + 1,
+        idempotencyKey: `job-slow:row-${i}`,
+      }));
+
+      const res = await storage.createCelebrationEventsBatch(rows, {
+        interactive: false,
+        concurrency: 1,
+        recipientProfiles: {},
+        referenceDate: new Date(2026, 4, 1),
+        incrementalCacheUpdate: true,
+        skipCacheUpdate: false,
+        incrementalCacheFlushBatchSize: 20,
+        incrementalCacheFlushIntervalMs: 30,
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.importedCount).toBe(4);
+      // Interval timer triggered at least one intermediate flush before the final flush
+      expect(saveCacheSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      const finalCached = await storage.getCachedCelebrationsAsync();
+      expect(finalCached).toHaveLength(4);
       saveCacheSpy.mockRestore();
     });
   });

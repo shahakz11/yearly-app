@@ -586,4 +586,61 @@ describe('CoreEngine Multilingual Locale Rule Table & Ordered Anniversary Preced
       expect(extCore.classifyEvent('Aniversário de casamento de João e Maria')).toEqual(ptWedding);
     });
   });
+
+  describe('Guarded Script, Delimiter & Multi-Line Note Extraction Parity', () => {
+    it('extracts Hebrew, CJK, Korean, and mixed-script/delimiter titles identically across all 3 bundles', () => {
+      const cases: Array<{ title: string; expectedType: string; expectedName: string }> = [
+        { title: 'יום הולדת לשי בוש', expectedType: 'birthday', expectedName: 'שי בוש' },
+        { title: 'יום הולדת לSarah', expectedType: 'birthday', expectedName: 'Sarah' },
+        { title: 'יום הולדת: דניאל', expectedType: 'birthday', expectedName: 'דניאל' },
+        { title: '王明的生日', expectedType: 'birthday', expectedName: '王明' },
+        { title: '李华的结婚纪念日', expectedType: 'anniversary', expectedName: '李华' },
+        { title: '田中さんの誕生日', expectedType: 'birthday', expectedName: '田中' },
+        { title: '佐藤ちゃんの記念日', expectedType: 'anniversary', expectedName: '佐藤' },
+        { title: '민수 생일', expectedType: 'birthday', expectedName: '민수' },
+        { title: '지연님 생신!', expectedType: 'birthday', expectedName: '지연' },
+        { title: '철수 결혼 기념일', expectedType: 'anniversary', expectedName: '철수' },
+        { title: '生日 🎂 - Mei', expectedType: 'birthday', expectedName: 'Mei' },
+        { title: 'Birthday: Michael (Dinner)', expectedType: 'birthday', expectedName: 'Michael' },
+      ];
+
+      for (const tc of cases) {
+        const res = sharedCore.classifyEvent(tc.title);
+        expect(res.isCelebration).toBe(true);
+        expect(res.celebrationType).toBe(tc.expectedType);
+        expect(res.recipientName).toBe(tc.expectedName);
+        expect(gasCore.classifyEvent(tc.title)).toEqual(res);
+        expect(extCore.classifyEvent(tc.title)).toEqual(res);
+      }
+    });
+
+    it('extracts multilingual names from multi-line notes after skipping blank and non-name lines', () => {
+      const noteCases: Array<{ title: string; notes: string; expectedName: string }> = [
+        {
+          title: 'Birthday',
+          notes: '\n***\nhttps://example.com/invite\nיום הולדת לנועה\n',
+          expectedName: 'נועה',
+        },
+        {
+          title: 'Birthday',
+          notes: 'Location: Downtown Bistro\n19:00 - 21:00\n田中さんの誕生日',
+          expectedName: '田中',
+        },
+        {
+          title: 'Birthday',
+          notes: 'Bring cake!\nhttps://maps.example.com/1\n민수 생일',
+          expectedName: '민수',
+        },
+      ];
+
+      for (const tc of noteCases) {
+        const res = sharedCore.classifyEvent(tc.title, tc.notes);
+        expect(res.isCelebration).toBe(true);
+        expect(res.celebrationType).toBe('birthday');
+        expect(res.recipientName).toBe(tc.expectedName);
+        expect(gasCore.classifyEvent(tc.title, tc.notes)).toEqual(res);
+        expect(extCore.classifyEvent(tc.title, tc.notes)).toEqual(res);
+      }
+    });
+  });
 });

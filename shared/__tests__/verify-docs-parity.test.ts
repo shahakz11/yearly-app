@@ -23,8 +23,12 @@ function createTempRepoCopy(): string {
     'README.md',
     'extension/manifest.json',
     'gas/appsscript.json',
+    'gas/AddOn.js',
+    'gas/ReminderHelper.js',
+    'shared/CoreEngine.js',
     'marketing-kit/cws-store-listing.md',
     'marketing-kit/gwm-store-listing.md',
+    'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md',
   ];
   for (const rel of files) {
     const src = path.join(REPO_ROOT, rel);
@@ -39,6 +43,7 @@ function createTempDocsCopy(): string {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-docs-parity-'));
   const files = [
     'index.html',
+    'about.html',
     'support.html',
     'privacy.html',
     'terms.html',
@@ -93,6 +98,18 @@ describe('verify-docs-parity.mjs', () => {
     );
     expect(res.stdout).toContain(
       'marketing-kit/gwm-store-listing.md: Section 5 declared scope count matches gas/appsscript.json (6)'
+    );
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md: contains no stale 30-day sync window claims'
+    );
+    expect(res.stdout).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: contains no stale 30-day sync window claims'
+    );
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md: all 3 referenced gas/ and shared/ source path(s) exist'
+    );
+    expect(res.stdout).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: all 3 referenced gas/ and shared/ source path(s) exist'
     );
   });
 
@@ -309,8 +326,8 @@ describe('verify-docs-parity.mjs', () => {
     const llmsFullPath = path.join(tmpDir, 'llms-full.txt');
     const content = fs.readFileSync(llmsFullPath, 'utf8');
     const mutated = content.replace(
-      '`calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`)',
-      '(plus extension permissions `storage`, `tabs`, `identity`, `alarms`)'
+      '`calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`, and optional `notifications`)',
+      '(plus extension permissions `storage`, `tabs`, `identity`, `alarms`, and optional `notifications`)'
     );
     expect(mutated).not.toBe(content);
     fs.writeFileSync(llmsFullPath, mutated, 'utf8');
@@ -646,6 +663,151 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain(
       'docs/index.html: comparison table exposes raw storage API name(s): localStorage, chrome.storage.sync'
+    );
+  });
+
+  it('exits non-zero when an optional_permissions entry is omitted from docs/privacy.html', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const privacyPath = path.join(tmpDir, 'privacy.html');
+    const html = fs.readFileSync(privacyPath, 'utf8');
+    const mutated = html.replace(/\s*<tr>\s*<td[^>]*>notifications<\/td>[\s\S]*?<\/tr>/, '');
+    expect(mutated).not.toBe(html);
+    fs.writeFileSync(privacyPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'docs/privacy.html: Section 3.2 Chrome Extension permissions diverge from extension/manifest.json (missing: notifications)'
+    );
+  });
+
+  it('exits non-zero when an optional_permissions entry is omitted from docs/llms-full.txt', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const llmsFullPath = path.join(tmpDir, 'llms-full.txt');
+    const content = fs.readFileSync(llmsFullPath, 'utf8');
+    const mutated = content.replace(
+      '`storage`, `identity`, `alarms`, and optional `notifications`',
+      '`storage`, `identity`, `alarms`'
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(llmsFullPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'docs/llms-full.txt: Chrome Extension row missing item(s) from extension/manifest.json: notifications'
+    );
+  });
+
+  it('exits non-zero when an optional_permissions entry is omitted from marketing-kit/cws-store-listing.md', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const cwsPath = path.join(tmpRepo, 'marketing-kit', 'cws-store-listing.md');
+    const content = fs.readFileSync(cwsPath, 'utf8');
+    const mutated = content.replace(/^\| `notifications` \|[^\n]*\n/m, '');
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(cwsPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: missing: notifications'
+    );
+  });
+
+  it('handles manifests where optional_permissions is absent without crashing', () => {
+    const tmpDir = createTempDocsCopy();
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpDir, tmpRepo);
+
+    const manifestPath = path.join(tmpRepo, 'extension', 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    delete manifest.optional_permissions;
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+
+    const privacyPath = path.join(tmpDir, 'privacy.html');
+    fs.writeFileSync(
+      privacyPath,
+      fs
+        .readFileSync(privacyPath, 'utf8')
+        .replace(/\s*<tr>\s*<td[^>]*>notifications<\/td>[\s\S]*?<\/tr>/, ''),
+      'utf8'
+    );
+
+    const cwsPath = path.join(tmpRepo, 'marketing-kit', 'cws-store-listing.md');
+    fs.writeFileSync(
+      cwsPath,
+      fs.readFileSync(cwsPath, 'utf8').replace(/^\| `notifications` \|[^\n]*\n/m, ''),
+      'utf8'
+    );
+
+    const res = runParityScript(tmpDir, tmpRepo);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('(3 permissions, 0 optional permissions, 2 scopes)');
+  });
+
+  it('exits non-zero when Marketplace review docs contain stale 30-day sync claims', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const gwmContent = fs.readFileSync(gwmPath, 'utf8');
+    const mutatedGwm = gwmContent.replace(
+      'across a 365-day Workspace scan window',
+      'across the next 30 days'
+    );
+    expect(mutatedGwm).not.toBe(gwmContent);
+    fs.writeFileSync(gwmPath, mutatedGwm, 'utf8');
+
+    const oauthPath = path.join(tmpRepo, 'internal-docs', 'OAUTH_SCOPE_JUSTIFICATION.md');
+    const oauthContent = fs.readFileSync(oauthPath, 'utf8');
+    const mutatedOauth = oauthContent.replace(
+      'across a 365-day Workspace scan window',
+      'with a 30-day lookahead'
+    );
+    expect(mutatedOauth).not.toBe(oauthContent);
+    fs.writeFileSync(oauthPath, mutatedOauth, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: contains stale sync claim(s): next 30 days'
+    );
+    expect(res.stderr).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: contains stale sync claim(s): 30-day lookahead'
+    );
+  });
+
+  it('exits non-zero when Marketplace review docs cite deleted source files', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const gwmContent = fs.readFileSync(gwmPath, 'utf8');
+    const mutatedGwm = gwmContent.replace('`shared/CoreEngine.js`', '`gas/CoreEngine.js`');
+    expect(mutatedGwm).not.toBe(gwmContent);
+    fs.writeFileSync(gwmPath, mutatedGwm, 'utf8');
+
+    const oauthPath = path.join(tmpRepo, 'internal-docs', 'OAUTH_SCOPE_JUSTIFICATION.md');
+    const oauthContent = fs.readFileSync(oauthPath, 'utf8');
+    const mutatedOauth = oauthContent
+      .replace('`shared/CoreEngine.js`', '`gas/CoreEngine.js`')
+      .replace('in `gas/AddOn.js` to scan', 'in `gas/AddOn.js` and `gas/WebApp.js` to scan');
+    expect(mutatedOauth).not.toBe(oauthContent);
+    fs.writeFileSync(oauthPath, mutatedOauth, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: references missing source file path(s): gas/CoreEngine.js'
+    );
+    expect(res.stderr).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: references missing source file path(s): gas/CoreEngine.js, gas/WebApp.js'
     );
   });
 });

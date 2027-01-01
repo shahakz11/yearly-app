@@ -7546,12 +7546,58 @@
       return out;
     }
 
+    var INCREMENTAL_CACHE_FLUSH_BATCH_SIZE = 15;
+    var INCREMENTAL_CACHE_FLUSH_INTERVAL_MS = 750;
     var incrementalCacheWriteQueue = Promise.resolve();
 
     function enqueueIncrementalCacheWrite(operation) {
       var next = incrementalCacheWriteQueue.then(operation, operation);
       incrementalCacheWriteQueue = next.catch(function () {});
       return next;
+    }
+
+    /**
+     * Serialized read-modify-write helper that upserts a batch of celebrations
+     * into autogifter_cached_celebrations in a single read/sort/save pass.
+     */
+    function upsertCelebrationsInCache(celebrations) {
+      if (!Array.isArray(celebrations) || celebrations.length === 0) {
+        return Promise.resolve(false);
+      }
+      var dedupedMap = Object.create(null);
+      var dedupedOrder = [];
+      for (var i = 0; i < celebrations.length; i++) {
+        var item = celebrations[i];
+        if (!item || !item.id) continue;
+        if (!dedupedMap[item.id]) {
+          dedupedOrder.push(item.id);
+        }
+        dedupedMap[item.id] = item;
+      }
+      if (dedupedOrder.length === 0) {
+        return Promise.resolve(false);
+      }
+      var incomingIds = new Set(dedupedOrder);
+      var incomingItems = [];
+      for (var j = 0; j < dedupedOrder.length; j++) {
+        incomingItems.push(dedupedMap[dedupedOrder[j]]);
+      }
+
+      return enqueueIncrementalCacheWrite(async function () {
+        var existing = await getCachedCelebrationsAsync();
+        var list = Array.isArray(existing) ? existing.slice() : [];
+        list = list.filter(function (item) {
+          return item && !incomingIds.has(item.id);
+        });
+        for (var k = 0; k < incomingItems.length; k++) {
+          list.push(incomingItems[k]);
+        }
+        list.sort(function (a, b) {
+          return (a.daysUntil || 0) - (b.daysUntil || 0);
+        });
+        await api.saveCachedCelebrations(list);
+        return true;
+      });
     }
 
     /**
@@ -7562,19 +7608,7 @@
       if (!celebration || !celebration.id) {
         return Promise.resolve(false);
       }
-      return enqueueIncrementalCacheWrite(async function () {
-        var existing = await getCachedCelebrationsAsync();
-        var list = Array.isArray(existing) ? existing.slice() : [];
-        list = list.filter(function (item) {
-          return item && item.id !== celebration.id;
-        });
-        list.push(celebration);
-        list.sort(function (a, b) {
-          return (a.daysUntil || 0) - (b.daysUntil || 0);
-        });
-        await api.saveCachedCelebrations(list);
-        return true;
-      });
+      return upsertCelebrationsInCache([celebration]);
     }
 
     /**
@@ -8971,6 +9005,50 @@
           var onRowResult = typeof opts.onRowResult === 'function' ? opts.onRowResult : null;
           var incrementalCacheUpdate =
             opts.incrementalCacheUpdate === true && opts.skipCacheUpdate !== true;
+          var cacheFlushBatchSize =
+            typeof opts.incrementalCacheFlushBatchSize === 'number' &&
+            isFinite(opts.incrementalCacheFlushBatchSize) &&
+            opts.incrementalCacheFlushBatchSize >= 1
+              ? Math.floor(opts.incrementalCacheFlushBatchSize)
+              : INCREMENTAL_CACHE_FLUSH_BATCH_SIZE;
+          var cacheFlushIntervalMs =
+            typeof opts.incrementalCacheFlushIntervalMs === 'number' &&
+            isFinite(opts.incrementalCacheFlushIntervalMs) &&
+            opts.incrementalCacheFlushIntervalMs >= 1
+              ? Math.floor(opts.incrementalCacheFlushIntervalMs)
+              : INCREMENTAL_CACHE_FLUSH_INTERVAL_MS;
+
+          var incrementalCacheBuffer = [];
+          var lastIncrementalCacheFlushAt = Date.now();
+          var incrementalCacheFlushTimer = null;
+          var inFlightIncrementalCacheFlush = Promise.resolve();
+
+          var clearIncrementalCacheFlushTimer = function () {
+            if (incrementalCacheFlushTimer !== null) {
+              clearTimeout(incrementalCacheFlushTimer);
+              incrementalCacheFlushTimer = null;
+            }
+          };
+
+          var flushIncrementalCacheBuffer = function () {
+            clearIncrementalCacheFlushTimer();
+            if (incrementalCacheBuffer.length === 0) {
+              return inFlightIncrementalCacheFlush;
+            }
+            var toFlush = incrementalCacheBuffer;
+            incrementalCacheBuffer = [];
+            lastIncrementalCacheFlushAt = Date.now();
+            var flushPromise = upsertCelebrationsInCache(toFlush).catch(function () {});
+            inFlightIncrementalCacheFlush = inFlightIncrementalCacheFlush.then(
+              function () {
+                return flushPromise;
+              },
+              function () {
+                return flushPromise;
+              }
+            );
+            return flushPromise;
+          };
 
           var runImportWorker = async function () {
             while (nextIdx < rows.length) {
@@ -9004,9 +9082,18 @@
                 if (rowRes.celebration) {
                   importedCount += 1;
                   if (incrementalCacheUpdate) {
-                    try {
-                      await upsertCelebrationInCache(rowRes.celebration);
-                    } catch (_) {}
+                    incrementalCacheBuffer.push(rowRes.celebration);
+                    if (
+                      incrementalCacheBuffer.length >= cacheFlushBatchSize ||
+                      Date.now() - lastIncrementalCacheFlushAt >= cacheFlushIntervalMs
+                    ) {
+                      flushIncrementalCacheBuffer();
+                    } else if (incrementalCacheFlushTimer === null) {
+                      incrementalCacheFlushTimer = setTimeout(function () {
+                        incrementalCacheFlushTimer = null;
+                        flushIncrementalCacheBuffer();
+                      }, cacheFlushIntervalMs);
+                    }
                   }
                 }
               } else {
@@ -9038,7 +9125,15 @@
           for (var w = 0; w < workerCount; w++) {
             workers.push(runImportWorker());
           }
-          await Promise.all(workers);
+          try {
+            await Promise.all(workers);
+          } finally {
+            clearIncrementalCacheFlushTimer();
+            if (incrementalCacheUpdate) {
+              await flushIncrementalCacheBuffer();
+              await inFlightIncrementalCacheFlush;
+            }
+          }
 
           var createdCelebrations = [];
           for (var r = 0; r < results.length; r++) {
@@ -9693,6 +9788,7 @@
       resolveNextCelebrationDate: resolveNextCelebrationDate,
       buildDeterministicCalendarEventId: buildDeterministicCalendarEventId,
       upsertCelebrationInCache: upsertCelebrationInCache,
+      upsertCelebrationsInCache: upsertCelebrationsInCache,
       buildCelebrationEventPayload: buildCelebrationEventPayload,
       createCelebrationEvent: createCelebrationEvent,
       createCelebrationEventsBatch: createCelebrationEventsBatch,

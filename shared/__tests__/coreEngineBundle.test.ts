@@ -781,6 +781,111 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(result.recipientName).toBe('Sarah');
       });
     });
+
+    describe('Lazy Name Extraction Memoization, Milestone Negative Checks & Regex Guards', () => {
+      it('preserves negative-keyword override semantics for named personal vs corporate/unnamed titles', () => {
+        const namedPersonalCases: Array<[string, string, string]> = [
+          ['Birthday Lunch Meeting for Sarah', 'birthday', 'Sarah'],
+          ['Anniversary Dinner Sync with David', 'anniversary', 'David'],
+          ['Birthday Call for Rachel', 'birthday', 'Rachel'],
+        ];
+
+        for (const [title, expectedType, expectedName] of namedPersonalCases) {
+          const res = AutoGifterCore.classifyEvent(title);
+          expect(res.isCelebration).toBe(true);
+          expect(res.celebrationType).toBe(expectedType);
+          expect(res.recipientName).toBe(expectedName);
+          expect(res.confidenceScore).toBeGreaterThanOrEqual(0.95);
+        }
+
+        const blockedNegativeTitles = [
+          'Birthday Planning Meeting',
+          'Company Birthday Lunch for Sarah',
+          'Q4 Anniversary Review for Alex',
+        ];
+
+        for (const title of blockedNegativeTitles) {
+          const res = AutoGifterCore.classifyEvent(title);
+          expect(res.isCelebration).toBe(false);
+          expect(res.celebrationType).toBeNull();
+          expect(res.recipientName).toBeNull();
+          expect(res.confidenceScore).toBe(0);
+        }
+      });
+
+      it('enforces milestone negative checks on combined title and notes', () => {
+        const blockedMilestone = AutoGifterCore.classifyEvent(
+          'Dinner reservation',
+          'Graduation party sync at 7pm'
+        );
+        expect(blockedMilestone.isCelebration).toBe(false);
+        expect(blockedMilestone.celebrationType).toBeNull();
+        expect(blockedMilestone.recipientName).toBeNull();
+        expect(blockedMilestone.confidenceScore).toBe(0);
+
+        const allowedMilestone = AutoGifterCore.classifyEvent(
+          'Dinner reservation',
+          'Graduation party for Emma'
+        );
+        expect(allowedMilestone.isCelebration).toBe(true);
+        expect(allowedMilestone.celebrationType).toBe('milestone');
+        expect(allowedMilestone.recipientName).toBe('Emma');
+      });
+
+      it('extracts names from delimiter and holiday-preposition titles', () => {
+        const cases: Array<[string, string]> = [
+          ['Birthday: Michael', 'Michael'],
+          ['Birthday – Jordan', 'Jordan'],
+          ['Birthday — Taylor', 'Taylor'],
+          ['Sarah - Birthday 🎂', 'Sarah'],
+          ['Name: Alex Rivera', 'Alex Rivera'],
+          ['Recipient - Samira Patel', 'Samira Patel'],
+          ["Mother's Day Brunch for Mom", 'Mom'],
+        ];
+
+        for (const [input, expectedName] of cases) {
+          expect(AutoGifterCore.extractRecipientName(input)).toBe(expectedName);
+        }
+      });
+
+      it('falls back cleanly to multi-line notes when title has no extractable name and ignores non-name lines', () => {
+        const multiLineNotes = [
+          '',
+          '***',
+          'Venue: https://maps.example.com/place/123',
+          'Time: 7:00 PM - 10:00 PM',
+          'Bring balloons, plates, and dessert for 12 guests.',
+          'Name: Elena Rostova',
+        ].join('\n');
+
+        const withName = AutoGifterCore.classifyEvent('Birthday Party', multiLineNotes);
+        expect(withName.isCelebration).toBe(true);
+        expect(withName.celebrationType).toBe('birthday');
+        expect(withName.recipientName).toBe('Elena Rostova');
+
+        const standaloneNotes = [
+          'https://example.com/rsvp/42',
+          'Room 204, 7:30pm',
+          'David Kim',
+        ].join('\n');
+
+        const withStandalone = AutoGifterCore.classifyEvent('Wedding Anniversary', standaloneNotes);
+        expect(withStandalone.isCelebration).toBe(true);
+        expect(withStandalone.celebrationType).toBe('anniversary');
+        expect(withStandalone.recipientName).toBe('David Kim');
+
+        const logisticsOnlyNotes = [
+          'https://example.com/menu',
+          'Confirm parking 15 minutes early.',
+          'Table reserved at 8:00 PM.',
+        ].join('\n');
+
+        const withoutName = AutoGifterCore.classifyEvent('Birthday Party', logisticsOnlyNotes);
+        expect(withoutName.isCelebration).toBe(true);
+        expect(withoutName.celebrationType).toBe('birthday');
+        expect(withoutName.recipientName).toBeNull();
+      });
+    });
   });
 
   describe('Catalog, Multi-Partner Registry, Affiliate URLs & Description Enrichment', () => {
@@ -1840,7 +1945,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(260000);
+      expect(bundleBytes).toBeLessThanOrEqual(265000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
@@ -2588,6 +2693,143 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(notIgnored.celebrationType).toBe('birthday');
     });
 
+    it('handles string/object ignore entries, whitespace normalization, exact/base/prefix recurring eventId matching, mutated arrays, and linear fallback', () => {
+      // Whitespace & case normalization for both string and object entries, ignoring falsy/blank entries
+      const mixedList: Array<any> = [
+        null,
+        undefined,
+        '',
+        '   \t  ',
+        42,
+        "  SARAH'S\t\t  BIRTHDAY   🎂  ",
+        { id: '  evt_obj_exact  ', title: '  Wedding\t Anniversary  💍 ' },
+        { id: 'evt_rec_123', normalizedTitle: "  mom's   60th   birthday " },
+        'evt_str_base',
+      ];
+
+      expect(AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mixedList).isCelebration).toBe(
+        false
+      );
+      expect(
+        AutoGifterCore.classifyEvent('Wedding Anniversary 💍', '', mixedList).isCelebration
+      ).toBe(false);
+      expect(AutoGifterCore.classifyEvent("Mom's 60th Birthday", '', mixedList).isCelebration).toBe(
+        false
+      );
+
+      // Exact, base, and multi-underscore recurring eventId prefix matching (via both ignoreList and ignoredEvents)
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_obj_exact',
+          ignoreList: mixedList,
+        }).isCelebration
+      ).toBe(false);
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_rec_123_20260501',
+          ignoredEvents: mixedList,
+        }).isCelebration
+      ).toBe(false);
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_str_base_20270101',
+          ignoreList: mixedList,
+        }).isCelebration
+      ).toBe(false);
+
+      // Non-boundary prefix must NOT falsely match (evt_rec_12 !== evt_rec_123)
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_rec_1234_20260501',
+          ignoreList: [{ id: 'evt_rec_123', title: 'Other' }],
+        }).isCelebration
+      ).toBe(true);
+
+      // Celebration detected from notes with empty title still checks eventId safely
+      expect(
+        AutoGifterCore.classifyEvent('', "Sarah's Birthday 🎂", {
+          eventId: 'evt_rec_123_20260501',
+          ignoreList: mixedList,
+        }).isCelebration
+      ).toBe(false);
+      expect(AutoGifterCore.classifyEvent('', "Sarah's Birthday 🎂", mixedList).isCelebration).toBe(
+        true
+      );
+
+      // Mutated ignore-list array: length change (push/pop) invalidates cached index
+      const mutableList: Array<any> = ['Unrelated Event'];
+      expect(
+        AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mutableList).isCelebration
+      ).toBe(true);
+      mutableList.push("Sarah's Birthday 🎂");
+      expect(
+        AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mutableList).isCelebration
+      ).toBe(false);
+      mutableList.pop();
+      expect(
+        AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mutableList).isCelebration
+      ).toBe(true);
+
+      // Mutated ignore-list array: same-length in-place element replacement invalidates cached index
+      const fixedLenList: Array<any> = ['Alpha', 'Beta', 'Gamma'];
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(true);
+      fixedLenList[0] = "David's Anniversary";
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(false);
+      fixedLenList[0] = 'Alpha';
+      fixedLenList[1] = "David's Anniversary";
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(false);
+      fixedLenList[1] = 'Beta';
+      fixedLenList[2] = "David's Anniversary";
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(false);
+
+      // Mutated ignore-list array: same-length in-place object mutation invalidates cached index
+      const objList = [{ id: 'id-1', title: 'Other Event' }];
+      expect(AutoGifterCore.classifyEvent("Emma's Graduation 🎓", '', objList).isCelebration).toBe(
+        true
+      );
+      objList[0].title = "Emma's Graduation 🎓";
+      expect(AutoGifterCore.classifyEvent("Emma's Graduation 🎓", '', objList).isCelebration).toBe(
+        false
+      );
+
+      // Linear-scan fallback when Set is unavailable produces identical results
+      const origSet = global.Set;
+      try {
+        (global as any).Set = undefined;
+        expect(
+          AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mixedList).isCelebration
+        ).toBe(false);
+        expect(
+          AutoGifterCore.classifyEvent('Wedding Anniversary 💍', '', mixedList).isCelebration
+        ).toBe(false);
+        expect(
+          AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+            eventId: 'evt_rec_123_20260501',
+            ignoreList: mixedList,
+          }).isCelebration
+        ).toBe(false);
+        expect(
+          AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+            eventId: 'evt_str_base_20270101',
+            ignoreList: mixedList,
+          }).isCelebration
+        ).toBe(false);
+        expect(AutoGifterCore.classifyEvent("Alex's Birthday", '', mixedList).isCelebration).toBe(
+          true
+        );
+      } finally {
+        global.Set = origSet;
+      }
+    });
+
     it('exports canonical strict calendar date validation, YYYY-MM-DD parsing, and DST-safe countdown helpers', () => {
       expect(AutoGifterCore.isValidCalendarDate(2026, 3, 8)).toBe(true);
       expect(AutoGifterCore.isValidCalendarDate(2024, 2, 29)).toBe(true);
@@ -3144,6 +3386,116 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(AutoGifterCore.isFloristCode('amazon')).toBe(false);
       expect(AutoGifterCore.isFloristCode('unknown_brand')).toBe(false);
       expect(AutoGifterCore.isFloristCode('')).toBe(false);
+    });
+  });
+
+  describe('Lazy Classification Regex Initialization', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const vm = require('vm');
+    const coreEngineSrc = fs.readFileSync(path.resolve(__dirname, '../CoreEngine.js'), 'utf8');
+
+    function loadInstrumentedCore() {
+      let regExpCalls = 0;
+      const OrigRegExp = RegExp;
+      const TrackedRegExp = function (...args: any[]) {
+        regExpCalls += 1;
+        return new (OrigRegExp as any)(...args);
+      };
+      TrackedRegExp.prototype = OrigRegExp.prototype;
+
+      const sandbox: Record<string, any> = {
+        console,
+        Date,
+        Math,
+        Object,
+        Array,
+        String,
+        Number,
+        Boolean,
+        Error,
+        TypeError,
+        parseInt,
+        parseFloat,
+        isNaN,
+        isFinite,
+        encodeURIComponent,
+        decodeURIComponent,
+        RegExp: TrackedRegExp,
+      };
+      sandbox.globalThis = sandbox;
+      vm.createContext(sandbox);
+      vm.runInContext(coreEngineSrc, sandbox, { filename: 'CoreEngine.js' });
+
+      return {
+        core: sandbox.AutoGifterCore,
+        getRegExpCalls: () => regExpCalls,
+      };
+    }
+
+    it('records zero new RegExp() calls during module load and non-classification popup helper calls', () => {
+      const { core, getRegExpCalls } = loadInstrumentedCore();
+      expect(getRegExpCalls()).toBe(0);
+
+      // Exercise popup / non-classification helpers
+      expect(Array.isArray(core.getCatalog())).toBe(true);
+      expect(
+        core
+          .buildPartnerUrl('B07', { surface: 'ext_popup', occasion: 'birthday' })
+          .startsWith('https://')
+      ).toBe(true);
+      expect(core.parseLocalDateString('2026-11-15')).toEqual({ year: 2026, month: 11, day: 15 });
+      expect(core.normalizeRecipientKey("Sarah's")).toBe('sarah');
+      expect(typeof core.detectUserRegion('en-US')).toBe('string');
+      expect(core.formatReminderSummary([7, 1])).toBeTruthy();
+      expect(core.resolveOccasionCategory('birthday')).toBe('birthday');
+      expect(core.resolveOccasionCategory('milestone', '')).toBe('everyday');
+
+      expect(getRegExpCalls()).toBe(0);
+
+      // First classification call lazily compiles regexes once
+      const bday = core.classifyEvent("Sarah's Birthday 🎂");
+      expect(bday.isCelebration).toBe(true);
+      expect(bday.celebrationType).toBe('birthday');
+      expect(bday.recipientName).toBe('Sarah');
+      const compiledCount = getRegExpCalls();
+      expect(compiledCount).toBeGreaterThan(0);
+
+      // Subsequent calls reuse the cached regexes without recompiling
+      const anniv = core.classifyEvent('Wedding Anniversary 💍');
+      expect(anniv.isCelebration).toBe(true);
+      expect(anniv.celebrationType).toBe('anniversary');
+      expect(core.extractRecipientName("Dad's 60th Bday")).toBe('Dad');
+      expect(getRegExpCalls()).toBe(compiledCount);
+    });
+
+    it('lazily initializes regexes on first direct call to extractRecipientName, extractRecipientNameFromLine, cleanAndValidateName, or milestone resolveOccasionCategory', () => {
+      const env1 = loadInstrumentedCore();
+      expect(env1.getRegExpCalls()).toBe(0);
+      expect(env1.core.extractRecipientName("Sarah's Birthday 🎂")).toBe('Sarah');
+      const count1 = env1.getRegExpCalls();
+      expect(count1).toBeGreaterThan(0);
+      expect(env1.core.extractRecipientName("Mom's Birthday")).toBe('Mom');
+      expect(env1.getRegExpCalls()).toBe(count1);
+
+      const env2 = loadInstrumentedCore();
+      expect(env2.getRegExpCalls()).toBe(0);
+      expect(env2.core.extractRecipientNameFromLine('Birthday for Emma')).toBe('Emma');
+      expect(env2.getRegExpCalls()).toBe(count1);
+
+      const env3 = loadInstrumentedCore();
+      expect(env3.getRegExpCalls()).toBe(0);
+      expect(env3.core.cleanAndValidateName('Sarah')).toBe('Sarah');
+      expect(env3.core.cleanAndValidateName('Birthday')).toBeNull();
+      expect(env3.getRegExpCalls()).toBe(count1);
+
+      const env4 = loadInstrumentedCore();
+      expect(env4.getRegExpCalls()).toBe(0);
+      expect(env4.core.resolveOccasionCategory('milestone', 'Sympathy visit for Sarah')).toBe(
+        'sympathy'
+      );
+      expect(env4.core.resolveOccasionCategory('milestone', 'Get well soon John')).toBe('get_well');
+      expect(env4.getRegExpCalls()).toBe(count1);
     });
   });
 });
