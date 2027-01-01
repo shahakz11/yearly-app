@@ -414,4 +414,130 @@ describe('Shared Greeting, Share & Profile UI (extension/shared/greetingSharePro
     deleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
     expect(ui.getProfileState().giftIdeas).toHaveLength(0);
   });
+
+  it('renders collapsible Delivery Details collapsed when empty, auto-saves with Saved badge, and syncs ZIP', () => {
+    jest.useFakeTimers();
+    const persisted: any[] = [];
+    const zipChanges: string[] = [];
+    const checkoutChanges: any[] = [];
+
+    const ui = sharedUi.createGreetingShareProfileUI({
+      core,
+      recipientName: 'Sarah',
+      recipientKey: 'sarah',
+      celebrationType: 'birthday',
+      notesDebounceMs: 300,
+      onPersistProfile: (payload: any, onSaved: () => void) => {
+        persisted.push(payload);
+        onSaved();
+      },
+      onDeliveryZipChange: (zip: string) => zipChanges.push(zip),
+      onCheckoutDetailsChange: (details: any) => checkoutChanges.push(details),
+    });
+
+    // Collapsed by default when empty
+    expect(ui.elements.deliveryBody.classList.contains('hidden')).toBe(true);
+    expect(ui.elements.deliveryToggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(ui.elements.deliverySavedBadge.classList.contains('hidden')).toBe(true);
+
+    // Expanding toggles body visibility and aria-expanded
+    ui.elements.deliveryToggleBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    expect(ui.elements.deliveryBody.classList.contains('hidden')).toBe(false);
+    expect(ui.elements.deliveryToggleBtn.getAttribute('aria-expanded')).toBe('true');
+
+    // Editing delivery fields debounces auto-save and updates Saved badge & ZIP callback
+    ui.elements.deliveryStreetInput.value = '742 Evergreen Terrace';
+    ui.elements.deliveryStreetInput.dispatchEvent(new MockEvent('input'));
+    ui.elements.deliveryCityInput.value = 'Springfield';
+    ui.elements.deliveryCityInput.dispatchEvent(new MockEvent('input'));
+    ui.elements.deliveryStateInput.value = 'IL';
+    ui.elements.deliveryStateInput.dispatchEvent(new MockEvent('input'));
+    ui.elements.deliveryPostalInput.value = '62704';
+    ui.elements.deliveryPostalInput.dispatchEvent(new MockEvent('input'));
+    ui.elements.deliveryPhoneInput.value = '217-555-0192';
+    ui.elements.deliveryPhoneInput.dispatchEvent(new MockEvent('input'));
+
+    jest.advanceTimersByTime(300);
+    expect(persisted.length).toBe(1);
+    expect(persisted[0].deliveryZip).toBe('62704');
+    expect(persisted[0].shippingAddress).toEqual({
+      street: '742 Evergreen Terrace',
+      unit: '',
+      city: 'Springfield',
+      state: 'IL',
+      postalCode: '62704',
+    });
+    expect(persisted[0].recipientPhone).toBe('217-555-0192');
+    expect(ui.elements.deliverySavedBadge.classList.contains('hidden')).toBe(false);
+    expect(zipChanges).toContain('62704');
+    expect(checkoutChanges[checkoutChanges.length - 1].shippingAddress.street).toBe(
+      '742 Evergreen Terrace'
+    );
+
+    // External ZIP update syncs postal input without wiping other fields
+    ui.setDeliveryZipExternal('10001');
+    expect(ui.elements.deliveryPostalInput.value).toBe('10001');
+    expect(ui.getProfileState().shippingAddress.postalCode).toBe('10001');
+  });
+
+  it('creates Checkout Copy Bar with temporary Copied state, live region, and clipboard failure inline error', async () => {
+    jest.useFakeTimers();
+    const announcements: string[] = [];
+    const copiedTexts: string[] = [];
+    let shouldFail = false;
+
+    const origNav = (global as any).navigator;
+    (global as any).navigator = {
+      ...(origNav || {}),
+      clipboard: {
+        writeText: jest.fn(async (text: string) => {
+          if (shouldFail) throw new Error('Clipboard denied');
+          copiedTexts.push(text);
+        }),
+      },
+    };
+
+    try {
+      const bar = sharedUi.createCheckoutCopyBar({
+        getShippingAddress: () => ({
+          street: '742 Evergreen Terrace',
+          unit: 'Apt 2',
+          city: 'Springfield',
+          state: 'IL',
+          postalCode: '62704',
+        }),
+        getRecipientPhone: () => '217-555-0192',
+        getCardNote: () => 'Happy Birthday Sarah!',
+        onCopyAnnounce: (msg: string) => announcements.push(msg),
+      });
+
+      expect(bar.elements.copyAddressBtn.disabled).toBe(false);
+      expect(bar.elements.copyPhoneBtn.disabled).toBe(false);
+      expect(bar.elements.copyCardNoteBtn.disabled).toBe(false);
+
+      // Copy Address succeeds, shows temporary ✓ Copied!, and announces via live region
+      bar.elements.copyAddressBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(copiedTexts[0]).toBe('742 Evergreen Terrace, Apt 2\nSpringfield, IL 62704');
+      expect(bar.elements.copyAddressBtn.textContent).toContain('Copied!');
+      expect(bar.elements.copyAddressBtn.classList.contains('copied')).toBe(true);
+      expect(announcements.some((m) => m.toLowerCase().includes('address'))).toBe(true);
+
+      jest.advanceTimersByTime(2200);
+      expect(bar.elements.copyAddressBtn.textContent).toContain('Copy Address');
+      expect(bar.elements.copyAddressBtn.classList.contains('copied')).toBe(false);
+
+      // Clipboard failure shows inline error hint and announces failure
+      shouldFail = true;
+      bar.elements.copyPhoneBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(bar.elements.errorHint.classList.contains('hidden')).toBe(false);
+      expect(bar.elements.errorHint.textContent.toLowerCase()).toContain('copy');
+      expect(announcements[announcements.length - 1].toLowerCase()).toContain('copy');
+    } finally {
+      (global as any).navigator = origNav;
+    }
+  });
 });

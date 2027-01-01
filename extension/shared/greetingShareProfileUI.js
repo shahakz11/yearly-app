@@ -53,12 +53,296 @@
       { value: '80_plus', label: '$80+' },
     ];
     var VALID_TARGET_BUDGET_TIERS = ['under_30', 'under_60', '80_plus'];
+    var MAX_SHIPPING_STREET_LENGTH = 100;
+    var MAX_SHIPPING_UNIT_LENGTH = 30;
+    var MAX_SHIPPING_CITY_LENGTH = 60;
+    var MAX_SHIPPING_STATE_LENGTH = 30;
+    var MAX_SHIPPING_POSTAL_LENGTH = 16;
+    var MAX_RECIPIENT_PHONE_LENGTH = 30;
     var DEFAULT_NOTES_DEBOUNCE_MS = 400;
     var claimLinkInputIdCounter = 0;
+    var deliveryInputIdCounter = 0;
     var DEFAULT_COPY_RESET_MS = 1500;
     var DEFAULT_SHARE_HINT =
       'Copy, WhatsApp & Email share the greeting until you paste a gift link';
     var COPY_ERROR_HINT = 'Could not copy — copy manually from the box above';
+    var CHECKOUT_COPY_ERROR_HINT =
+      'Could not copy — copy manually from Delivery Details or Greeting';
+
+    function cleanShippingText(val, maxLen) {
+      if (val === null || val === undefined) return '';
+      var str = String(val);
+      var out = '';
+      for (var i = 0; i < str.length; i++) {
+        var c = str.charCodeAt(i);
+        out += c < 32 || c === 127 ? ' ' : str.charAt(i);
+      }
+      return out.replace(/\s+/g, ' ').trim().slice(0, maxLen).trim();
+    }
+
+    function normalizeShippingAddressState(rawAddr, fallbackZip) {
+      var src = rawAddr && typeof rawAddr === 'object' ? rawAddr : {};
+      var street = cleanShippingText(src.street, MAX_SHIPPING_STREET_LENGTH);
+      var unit = cleanShippingText(src.unit, MAX_SHIPPING_UNIT_LENGTH);
+      var city = cleanShippingText(src.city, MAX_SHIPPING_CITY_LENGTH);
+      var state = cleanShippingText(src.state, MAX_SHIPPING_STATE_LENGTH);
+      var postalCode = cleanShippingText(
+        src.postalCode !== undefined && src.postalCode !== '' ? src.postalCode : fallbackZip,
+        MAX_SHIPPING_POSTAL_LENGTH
+      );
+      return {
+        street: street,
+        unit: unit,
+        city: city,
+        state: state,
+        postalCode: postalCode,
+      };
+    }
+
+    function toPersistedShippingAddress(addr) {
+      if (!addr || typeof addr !== 'object') return null;
+      var street = cleanShippingText(addr.street, MAX_SHIPPING_STREET_LENGTH);
+      var unit = cleanShippingText(addr.unit, MAX_SHIPPING_UNIT_LENGTH);
+      var city = cleanShippingText(addr.city, MAX_SHIPPING_CITY_LENGTH);
+      var state = cleanShippingText(addr.state, MAX_SHIPPING_STATE_LENGTH);
+      var postalCode = cleanShippingText(addr.postalCode, MAX_SHIPPING_POSTAL_LENGTH);
+      if (!street && !unit && !city && !state && !postalCode) return null;
+      return {
+        street: street,
+        unit: unit,
+        city: city,
+        state: state,
+        postalCode: postalCode,
+      };
+    }
+
+    function hasShippingDetails(rawAddr, rawPhone) {
+      var phone = cleanShippingText(rawPhone, MAX_RECIPIENT_PHONE_LENGTH);
+      if (phone) return true;
+      return Boolean(toPersistedShippingAddress(rawAddr));
+    }
+
+    function formatShippingAddressForCopy(rawAddr) {
+      if (!rawAddr || typeof rawAddr !== 'object') return '';
+      var street = cleanShippingText(rawAddr.street, MAX_SHIPPING_STREET_LENGTH);
+      var unit = cleanShippingText(rawAddr.unit, MAX_SHIPPING_UNIT_LENGTH);
+      var city = cleanShippingText(rawAddr.city, MAX_SHIPPING_CITY_LENGTH);
+      var state = cleanShippingText(rawAddr.state, MAX_SHIPPING_STATE_LENGTH);
+      var postalCode = cleanShippingText(rawAddr.postalCode, MAX_SHIPPING_POSTAL_LENGTH);
+      var line1 = street && unit ? street + ', ' + unit : street || unit;
+      var cityState = city && state ? city + ', ' + state : city || state;
+      var line2 = cityState && postalCode ? cityState + ' ' + postalCode : cityState || postalCode;
+      if (line1 && line2) return line1 + '\n' + line2;
+      return line1 || line2 || '';
+    }
+
+    function createCheckoutCopyBar(options) {
+      var opts = options || {};
+      var classes = opts.classes || {};
+      var renderIconText = typeof opts.renderIconText === 'function' ? opts.renderIconText : null;
+      var copyResetMs =
+        typeof opts.copyResetMs === 'number' ? opts.copyResetMs : DEFAULT_COPY_RESET_MS;
+      var onCopyAnnounce = typeof opts.onCopyAnnounce === 'function' ? opts.onCopyAnnounce : null;
+      var getShippingAddress =
+        typeof opts.getShippingAddress === 'function' ? opts.getShippingAddress : null;
+      var getRecipientPhone =
+        typeof opts.getRecipientPhone === 'function' ? opts.getRecipientPhone : null;
+      var getCardNote = typeof opts.getCardNote === 'function' ? opts.getCardNote : null;
+      var titleText = opts.titleText || 'Ready for FloristOne Checkout';
+
+      function setBtnLabel(el, icon, text) {
+        if (renderIconText) {
+          renderIconText(el, icon, text);
+        } else {
+          el.textContent = icon ? icon + ' ' + text : text;
+        }
+      }
+
+      var container = document.createElement('div');
+      container.className = classes.container || 'autogifter-checkout-copy-bar';
+      container.setAttribute('role', 'region');
+      container.setAttribute('aria-label', titleText);
+
+      var header = document.createElement('div');
+      header.className = classes.header || 'autogifter-checkout-copy-header';
+      var titleEl = document.createElement('span');
+      titleEl.className = classes.title || 'autogifter-checkout-copy-title';
+      titleEl.textContent = titleText;
+      header.appendChild(titleEl);
+
+      var actionsRow = document.createElement('div');
+      actionsRow.className = classes.actions || 'autogifter-checkout-copy-actions';
+
+      var errorHint = document.createElement('p');
+      errorHint.className = (classes.error || 'autogifter-checkout-copy-error') + ' hidden';
+      errorHint.setAttribute('role', 'status');
+      errorHint.setAttribute('aria-live', 'polite');
+
+      var currentData = {
+        addressText: '',
+        phoneText: '',
+        cardNoteText: '',
+      };
+      var resetTimers = {
+        address: null,
+        phone: null,
+        cardNote: null,
+      };
+
+      function showBarCopyError(btn, fieldKey, defaultLabel) {
+        if (resetTimers[fieldKey]) {
+          clearTimeout(resetTimers[fieldKey]);
+          resetTimers[fieldKey] = null;
+        }
+        setBtnLabel(btn, '📋', defaultLabel);
+        btn.classList.remove('copied');
+        errorHint.textContent = CHECKOUT_COPY_ERROR_HINT;
+        errorHint.classList.remove('hidden');
+        if (onCopyAnnounce) {
+          onCopyAnnounce(CHECKOUT_COPY_ERROR_HINT);
+        }
+      }
+
+      function buildCopyButton(fieldKey, defaultLabel, announcement, missingHint) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = classes.button || 'autogifter-checkout-copy-btn';
+        btn.dataset.copyField = fieldKey;
+        setBtnLabel(btn, '📋', defaultLabel);
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          sync();
+          var textToCopy =
+            fieldKey === 'address'
+              ? currentData.addressText
+              : fieldKey === 'phone'
+                ? currentData.phoneText
+                : currentData.cardNoteText;
+          if (!textToCopy) {
+            errorHint.textContent = missingHint;
+            errorHint.classList.remove('hidden');
+            return;
+          }
+          if (
+            typeof navigator === 'undefined' ||
+            !navigator.clipboard ||
+            typeof navigator.clipboard.writeText !== 'function'
+          ) {
+            showBarCopyError(btn, fieldKey, defaultLabel);
+            return;
+          }
+          try {
+            Promise.resolve(navigator.clipboard.writeText(textToCopy)).then(
+              function () {
+                errorHint.textContent = '';
+                errorHint.classList.add('hidden');
+                if (resetTimers[fieldKey]) {
+                  clearTimeout(resetTimers[fieldKey]);
+                }
+                setBtnLabel(btn, '✓', 'Copied!');
+                btn.classList.add('copied');
+                if (onCopyAnnounce) {
+                  onCopyAnnounce(announcement);
+                }
+                resetTimers[fieldKey] = setTimeout(function () {
+                  setBtnLabel(btn, '📋', defaultLabel);
+                  btn.classList.remove('copied');
+                  resetTimers[fieldKey] = null;
+                }, copyResetMs);
+              },
+              function () {
+                showBarCopyError(btn, fieldKey, defaultLabel);
+              }
+            );
+          } catch (_) {
+            showBarCopyError(btn, fieldKey, defaultLabel);
+          }
+        });
+        return btn;
+      }
+
+      var copyAddressBtn = buildCopyButton(
+        'address',
+        'Copy Address',
+        'Shipping address copied to clipboard',
+        'Add a street address in Delivery Details to copy'
+      );
+      var copyPhoneBtn = buildCopyButton(
+        'phone',
+        'Copy Phone',
+        'Recipient phone copied to clipboard',
+        'Add a phone number in Delivery Details to copy'
+      );
+      var copyCardNoteBtn = buildCopyButton(
+        'cardNote',
+        'Copy Card Note',
+        'Card note copied to clipboard',
+        'Write a greeting message to copy as your card note'
+      );
+
+      actionsRow.appendChild(copyAddressBtn);
+      actionsRow.appendChild(copyPhoneBtn);
+      actionsRow.appendChild(copyCardNoteBtn);
+
+      container.appendChild(header);
+      container.appendChild(actionsRow);
+      container.appendChild(errorHint);
+
+      function sync(overrideData) {
+        var addrSource =
+          overrideData && overrideData.shippingAddress !== undefined
+            ? overrideData.shippingAddress
+            : getShippingAddress
+              ? getShippingAddress()
+              : null;
+        var phoneSource =
+          overrideData && overrideData.recipientPhone !== undefined
+            ? overrideData.recipientPhone
+            : getRecipientPhone
+              ? getRecipientPhone()
+              : '';
+        var noteSource =
+          overrideData && overrideData.cardNote !== undefined
+            ? overrideData.cardNote
+            : getCardNote
+              ? getCardNote()
+              : '';
+
+        currentData.addressText = formatShippingAddressForCopy(addrSource);
+        currentData.phoneText = cleanShippingText(phoneSource, MAX_RECIPIENT_PHONE_LENGTH);
+        currentData.cardNoteText = String(noteSource || '').trim();
+
+        copyAddressBtn.disabled = !currentData.addressText;
+        copyAddressBtn.title = currentData.addressText
+          ? 'Copy shipping address'
+          : 'Add a street address in Delivery Details to copy';
+        copyPhoneBtn.disabled = !currentData.phoneText;
+        copyPhoneBtn.title = currentData.phoneText
+          ? 'Copy recipient phone'
+          : 'Add a phone number in Delivery Details to copy';
+        copyCardNoteBtn.disabled = !currentData.cardNoteText;
+        copyCardNoteBtn.title = currentData.cardNoteText
+          ? 'Copy greeting as FloristOne card note'
+          : 'Write a greeting message to copy';
+      }
+
+      sync();
+
+      return {
+        element: container,
+        elements: {
+          container: container,
+          header: header,
+          title: titleEl,
+          actionsRow: actionsRow,
+          copyAddressBtn: copyAddressBtn,
+          copyPhoneBtn: copyPhoneBtn,
+          copyCardNoteBtn: copyCardNoteBtn,
+          errorHint: errorHint,
+        },
+        sync: sync,
+      };
+    }
 
     function buildEmailSubject(celebrationType, recipientName) {
       return celebrationType === 'sympathy'
@@ -224,6 +508,10 @@
         typeof opts.onMarkGiftIdeaOrdered === 'function' ? opts.onMarkGiftIdeaOrdered : null;
       var onTargetBudgetChange =
         typeof opts.onTargetBudgetChange === 'function' ? opts.onTargetBudgetChange : null;
+      var onDeliveryZipChange =
+        typeof opts.onDeliveryZipChange === 'function' ? opts.onDeliveryZipChange : null;
+      var onCheckoutDetailsChange =
+        typeof opts.onCheckoutDetailsChange === 'function' ? opts.onCheckoutDetailsChange : null;
       var onCopyAnnounce = typeof opts.onCopyAnnounce === 'function' ? opts.onCopyAnnounce : null;
       var getActiveElement =
         typeof opts.getActiveElement === 'function'
@@ -369,12 +657,25 @@
 
       var editingIdeaId = null;
       var formSelectedStatus = 'planned';
+      var activeShippingAddress = normalizeShippingAddressState(
+        initialProfile && initialProfile.shippingAddress,
+        initialProfile && initialProfile.deliveryZip
+      );
+      var activeRecipientPhone = cleanShippingText(
+        initialProfile && initialProfile.recipientPhone,
+        MAX_RECIPIENT_PHONE_LENGTH
+      );
+      var hasInitialShipping = hasShippingDetails(
+        initialProfile && initialProfile.shippingAddress,
+        initialProfile && initialProfile.recipientPhone
+      );
 
       var includeGiftLink = true;
       var pastedClaimUrl = '';
       var hadValidClaimUrl = false;
       var copyResetTimer = null;
       var notesSaveTimer = null;
+      var deliverySaveTimer = null;
 
       function generateCurrentGreeting() {
         if (core && typeof core.generateGreeting === 'function') {
@@ -390,6 +691,7 @@
       }
 
       function getProfileState() {
+        var persistedAddr = toPersistedShippingAddress(activeShippingAddress);
         return {
           tone: activeTone,
           relationship: activeRelationship,
@@ -397,7 +699,20 @@
           tags: activeTags.slice(),
           giftIdeas: cloneLocalGiftIdeas(activeGiftIdeas),
           targetBudget: activeTargetBudget,
+          shippingAddress: persistedAddr,
+          recipientPhone: activeRecipientPhone,
+          deliveryZip: activeShippingAddress.postalCode,
         };
+      }
+
+      function notifyCheckoutDetailsChanged() {
+        if (onCheckoutDetailsChange) {
+          onCheckoutDetailsChange({
+            shippingAddress: toPersistedShippingAddress(activeShippingAddress),
+            recipientPhone: activeRecipientPhone,
+            cardNote: greetingTextarea ? greetingTextarea.value || '' : '',
+          });
+        }
       }
 
       // --- TONE PILLS ---
@@ -422,6 +737,7 @@
           updateTonePills();
           greetingTextarea.value = generateCurrentGreeting();
           updateShareLinks();
+          notifyCheckoutDetailsChanged();
           persistProfileNow({ tone: activeTone });
         });
         toneButtons.push(tBtn);
@@ -460,6 +776,7 @@
         activeRelationship = relationshipSelect.value || 'friend';
         greetingTextarea.value = generateCurrentGreeting();
         updateShareLinks();
+        notifyCheckoutDetailsChanged();
         persistProfileNow({ relationship: activeRelationship });
       });
 
@@ -475,6 +792,7 @@
         updateTonePills();
         greetingTextarea.value = generateCurrentGreeting();
         updateShareLinks();
+        notifyCheckoutDetailsChanged();
         persistProfileNow({ tone: activeTone });
       });
 
@@ -489,6 +807,7 @@
       greetingTextarea.value = generateCurrentGreeting();
       greetingTextarea.addEventListener('input', function () {
         updateShareLinks();
+        notifyCheckoutDetailsChanged();
       });
 
       // --- CLAIM LINK INPUT ---
@@ -766,7 +1085,237 @@
         setLabel(notesSavedBadge, '✓', 'Saved');
       }
 
-      function persistProfileNow(patch) {
+      // --- COLLAPSIBLE DELIVERY DETAILS EDITOR ---
+      var deliverySection = document.createElement('div');
+      deliverySection.className = classes.deliverySection || 'autogifter-delivery-section';
+      deliverySection.dataset.recipientKey = recipientKey;
+
+      var deliveryHeader = document.createElement('div');
+      deliveryHeader.className = classes.deliveryHeader || 'autogifter-delivery-header';
+
+      var deliveryBodyId =
+        (classes.deliveryBody || 'autogifter-delivery-body') + '-' + ++deliveryInputIdCounter;
+      var deliveryToggleBtn = document.createElement('button');
+      deliveryToggleBtn.type = 'button';
+      deliveryToggleBtn.className = classes.deliveryToggleBtn || 'autogifter-delivery-toggle-btn';
+      deliveryToggleBtn.setAttribute('aria-expanded', hasInitialShipping ? 'true' : 'false');
+      deliveryToggleBtn.setAttribute('aria-controls', deliveryBodyId);
+
+      var deliveryChevron = document.createElement('span');
+      deliveryChevron.className = classes.deliveryChevron || 'autogifter-delivery-chevron';
+      deliveryChevron.setAttribute('aria-hidden', 'true');
+      deliveryChevron.textContent = hasInitialShipping ? '▾' : '▸';
+
+      var deliveryTitle = document.createElement('span');
+      deliveryTitle.className = classes.deliveryTitle || 'autogifter-delivery-title';
+      deliveryTitle.textContent = 'Delivery Details';
+
+      deliveryToggleBtn.appendChild(deliveryChevron);
+      deliveryToggleBtn.appendChild(deliveryTitle);
+
+      var deliverySavedBadge = document.createElement('span');
+      deliverySavedBadge.className =
+        (classes.deliverySavedBadge || 'autogifter-delivery-saved-badge') +
+        (hasInitialShipping ? '' : ' hidden');
+      deliverySavedBadge.setAttribute('aria-live', 'polite');
+      if (hasInitialShipping) {
+        setLabel(deliverySavedBadge, '✓', 'Saved');
+      } else {
+        deliverySavedBadge.textContent = '';
+      }
+
+      deliveryHeader.appendChild(deliveryToggleBtn);
+      deliveryHeader.appendChild(deliverySavedBadge);
+
+      var deliveryBody = document.createElement('div');
+      deliveryBody.id = deliveryBodyId;
+      deliveryBody.className =
+        (classes.deliveryBody || 'autogifter-delivery-body') +
+        (hasInitialShipping ? '' : ' hidden');
+
+      var deliveryGrid = document.createElement('div');
+      deliveryGrid.className = classes.deliveryGrid || 'autogifter-delivery-grid';
+
+      function createDeliveryField(optsField) {
+        var wrap = document.createElement('div');
+        wrap.className =
+          (classes.deliveryField || 'autogifter-delivery-field') +
+          (optsField.spanClass ? ' ' + optsField.spanClass : '');
+        var inputId = deliveryBodyId + '-' + optsField.key;
+        var label = document.createElement('label');
+        label.className = classes.deliveryLabel || 'autogifter-delivery-label';
+        label.htmlFor = inputId;
+        label.setAttribute('for', inputId);
+        label.textContent = optsField.label;
+
+        var input = document.createElement('input');
+        input.type = optsField.type || 'text';
+        input.id = inputId;
+        input.className = classes.deliveryInput || 'autogifter-delivery-input';
+        input.maxLength = optsField.maxLength;
+        input.placeholder = optsField.placeholder || '';
+        input.value = optsField.initialValue || '';
+        input.dataset.deliveryField = optsField.key;
+        input.setAttribute('aria-label', optsField.label + ' for ' + recipientName);
+
+        wrap.appendChild(label);
+        wrap.appendChild(input);
+        deliveryGrid.appendChild(wrap);
+        return input;
+      }
+
+      var deliveryStreetInput = createDeliveryField({
+        key: 'street',
+        label: 'Street',
+        maxLength: MAX_SHIPPING_STREET_LENGTH,
+        placeholder: '742 Evergreen Terrace',
+        initialValue: activeShippingAddress.street,
+        spanClass: classes.deliverySpanStreet || 'is-span-street',
+      });
+      var deliveryUnitInput = createDeliveryField({
+        key: 'unit',
+        label: 'Unit',
+        maxLength: MAX_SHIPPING_UNIT_LENGTH,
+        placeholder: 'Apt 4B',
+        initialValue: activeShippingAddress.unit,
+        spanClass: classes.deliverySpanUnit || 'is-span-unit',
+      });
+      var deliveryCityInput = createDeliveryField({
+        key: 'city',
+        label: 'City',
+        maxLength: MAX_SHIPPING_CITY_LENGTH,
+        placeholder: 'Austin',
+        initialValue: activeShippingAddress.city,
+        spanClass: classes.deliverySpanCity || 'is-span-city',
+      });
+      var deliveryStateInput = createDeliveryField({
+        key: 'state',
+        label: 'State',
+        maxLength: MAX_SHIPPING_STATE_LENGTH,
+        placeholder: 'TX',
+        initialValue: activeShippingAddress.state,
+        spanClass: classes.deliverySpanState || 'is-span-state',
+      });
+      var deliveryPostalInput = createDeliveryField({
+        key: 'postalCode',
+        label: 'ZIP',
+        maxLength: MAX_SHIPPING_POSTAL_LENGTH,
+        placeholder: '78701',
+        initialValue: activeShippingAddress.postalCode,
+        spanClass: classes.deliverySpanPostal || 'is-span-postal',
+      });
+      var deliveryPhoneInput = createDeliveryField({
+        key: 'phone',
+        label: 'Phone',
+        type: 'tel',
+        maxLength: MAX_RECIPIENT_PHONE_LENGTH,
+        placeholder: '(512) 555-0194',
+        initialValue: activeRecipientPhone,
+        spanClass: classes.deliverySpanPhone || 'is-span-phone',
+      });
+
+      deliveryBody.appendChild(deliveryGrid);
+      deliverySection.appendChild(deliveryHeader);
+      deliverySection.appendChild(deliveryBody);
+
+      deliveryToggleBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var isHidden = deliveryBody.classList.contains('hidden');
+        if (isHidden) {
+          deliveryBody.classList.remove('hidden');
+          deliveryToggleBtn.setAttribute('aria-expanded', 'true');
+          deliveryChevron.textContent = '▾';
+        } else {
+          deliveryBody.classList.add('hidden');
+          deliveryToggleBtn.setAttribute('aria-expanded', 'false');
+          deliveryChevron.textContent = '▸';
+        }
+      });
+
+      function showDeliverySavedBadge() {
+        if (hasShippingDetails(activeShippingAddress, activeRecipientPhone)) {
+          deliverySavedBadge.classList.remove('hidden');
+          setLabel(deliverySavedBadge, '✓', 'Saved');
+        } else {
+          deliverySavedBadge.classList.add('hidden');
+          deliverySavedBadge.textContent = '';
+        }
+      }
+
+      function scheduleDeliverySave(postalChanged) {
+        if (postalChanged && onDeliveryZipChange) {
+          onDeliveryZipChange(activeShippingAddress.postalCode);
+        }
+        notifyCheckoutDetailsChanged();
+        if (deliverySaveTimer !== null) {
+          clearTimeout(deliverySaveTimer);
+        }
+        deliverySaveTimer = setTimeout(function () {
+          deliverySaveTimer = null;
+          var persistedAddr = toPersistedShippingAddress(activeShippingAddress);
+          persistProfileNow(
+            {
+              shippingAddress: persistedAddr,
+              recipientPhone: activeRecipientPhone,
+              deliveryZip: activeShippingAddress.postalCode,
+            },
+            function () {
+              showSavedBadge();
+              showDeliverySavedBadge();
+            }
+          );
+        }, notesDebounceMs);
+      }
+
+      function bindDeliveryInput(inputEl, maxLen, onValue) {
+        inputEl.addEventListener('click', function (e) {
+          e.stopPropagation();
+        });
+        inputEl.addEventListener('input', function () {
+          var nextVal = String(inputEl.value || '').slice(0, maxLen);
+          if (inputEl.value !== nextVal) {
+            inputEl.value = nextVal;
+          }
+          onValue(nextVal);
+        });
+      }
+
+      bindDeliveryInput(deliveryStreetInput, MAX_SHIPPING_STREET_LENGTH, function (v) {
+        activeShippingAddress.street = v.trim();
+        scheduleDeliverySave(false);
+      });
+      bindDeliveryInput(deliveryUnitInput, MAX_SHIPPING_UNIT_LENGTH, function (v) {
+        activeShippingAddress.unit = v.trim();
+        scheduleDeliverySave(false);
+      });
+      bindDeliveryInput(deliveryCityInput, MAX_SHIPPING_CITY_LENGTH, function (v) {
+        activeShippingAddress.city = v.trim();
+        scheduleDeliverySave(false);
+      });
+      bindDeliveryInput(deliveryStateInput, MAX_SHIPPING_STATE_LENGTH, function (v) {
+        activeShippingAddress.state = v.trim();
+        scheduleDeliverySave(false);
+      });
+      bindDeliveryInput(deliveryPostalInput, MAX_SHIPPING_POSTAL_LENGTH, function (v) {
+        activeShippingAddress.postalCode = v.trim();
+        scheduleDeliverySave(true);
+      });
+      bindDeliveryInput(deliveryPhoneInput, MAX_RECIPIENT_PHONE_LENGTH, function (v) {
+        activeRecipientPhone = v.trim();
+        scheduleDeliverySave(false);
+      });
+
+      function setDeliveryZipExternal(nextZip) {
+        var cleaned = cleanShippingText(nextZip, MAX_SHIPPING_POSTAL_LENGTH);
+        activeShippingAddress.postalCode = cleaned;
+        var currentActiveEl = getActiveElement();
+        if (currentActiveEl !== deliveryPostalInput && deliveryPostalInput.value !== cleaned) {
+          deliveryPostalInput.value = cleaned;
+        }
+        notifyCheckoutDetailsChanged();
+      }
+
+      function persistProfileNow(patch, customOnSaved) {
         if (!recipientKey || !onPersistProfile) return;
         var payload = {
           tone: activeTone,
@@ -775,6 +1324,9 @@
           tags: activeTags.slice(),
           giftIdeas: cloneLocalGiftIdeas(activeGiftIdeas),
           targetBudget: activeTargetBudget,
+          shippingAddress: toPersistedShippingAddress(activeShippingAddress),
+          recipientPhone: activeRecipientPhone,
+          deliveryZip: activeShippingAddress.postalCode,
         };
         if (patch && typeof patch === 'object') {
           if (patch.tone !== undefined) payload.tone = patch.tone;
@@ -785,8 +1337,14 @@
             payload.giftIdeas = cloneLocalGiftIdeas(patch.giftIdeas);
           }
           if (patch.targetBudget !== undefined) payload.targetBudget = patch.targetBudget;
+          if (patch.shippingAddress !== undefined) payload.shippingAddress = patch.shippingAddress;
+          if (patch.recipientPhone !== undefined) payload.recipientPhone = patch.recipientPhone;
+          if (patch.deliveryZip !== undefined) payload.deliveryZip = patch.deliveryZip;
         }
-        onPersistProfile(payload, showSavedBadge);
+        onPersistProfile(
+          payload,
+          typeof customOnSaved === 'function' ? customOnSaved : showSavedBadge
+        );
       }
 
       // --- TARGET BUDGET CONTROLS ---
@@ -1521,6 +2079,40 @@
           activeGiftIdeas = nextGiftIdeas;
           renderGiftIdeas();
         }
+        var nextShipping = normalizeShippingAddressState(
+          profile && profile.shippingAddress,
+          profile && profile.deliveryZip
+        );
+        var nextPhone = cleanShippingText(
+          profile && profile.recipientPhone,
+          MAX_RECIPIENT_PHONE_LENGTH
+        );
+        var syncDeliveryInput = function (el, val, assignFn) {
+          if (currentActiveEl !== el && el.value !== val) {
+            assignFn(val);
+            el.value = val;
+          }
+        };
+        syncDeliveryInput(deliveryStreetInput, nextShipping.street, function (v) {
+          activeShippingAddress.street = v;
+        });
+        syncDeliveryInput(deliveryUnitInput, nextShipping.unit, function (v) {
+          activeShippingAddress.unit = v;
+        });
+        syncDeliveryInput(deliveryCityInput, nextShipping.city, function (v) {
+          activeShippingAddress.city = v;
+        });
+        syncDeliveryInput(deliveryStateInput, nextShipping.state, function (v) {
+          activeShippingAddress.state = v;
+        });
+        syncDeliveryInput(deliveryPostalInput, nextShipping.postalCode, function (v) {
+          activeShippingAddress.postalCode = v;
+        });
+        syncDeliveryInput(deliveryPhoneInput, nextPhone, function (v) {
+          activeRecipientPhone = v;
+        });
+        showDeliverySavedBadge();
+        notifyCheckoutDetailsChanged();
         if (profile) {
           showSavedBadge();
         } else {
@@ -1575,11 +2167,24 @@
           ideaSaveBtn: ideaSaveBtn,
           ideaCancelBtn: ideaCancelBtn,
           giftNotesInput: giftNotesInput,
+          deliverySection: deliverySection,
+          deliveryHeader: deliveryHeader,
+          deliveryToggleBtn: deliveryToggleBtn,
+          deliverySavedBadge: deliverySavedBadge,
+          deliveryBody: deliveryBody,
+          deliveryStreetInput: deliveryStreetInput,
+          deliveryUnitInput: deliveryUnitInput,
+          deliveryCityInput: deliveryCityInput,
+          deliveryStateInput: deliveryStateInput,
+          deliveryPostalInput: deliveryPostalInput,
+          deliveryPhoneInput: deliveryPhoneInput,
         },
         updateShareLinks: updateShareLinks,
         applyExternalProfile: applyExternalProfile,
         getProfileState: getProfileState,
+        setDeliveryZipExternal: setDeliveryZipExternal,
         showSavedBadge: showSavedBadge,
+        showDeliverySavedBadge: showDeliverySavedBadge,
         getActiveShareState: getActiveShareState,
       };
     }
@@ -1588,8 +2193,17 @@
       GREETING_TONES: GREETING_TONES,
       TONE_LABELS: TONE_LABELS,
       RELATIONSHIP_OPTIONS: RELATIONSHIP_OPTIONS,
+      MAX_SHIPPING_STREET_LENGTH: MAX_SHIPPING_STREET_LENGTH,
+      MAX_SHIPPING_UNIT_LENGTH: MAX_SHIPPING_UNIT_LENGTH,
+      MAX_SHIPPING_CITY_LENGTH: MAX_SHIPPING_CITY_LENGTH,
+      MAX_SHIPPING_STATE_LENGTH: MAX_SHIPPING_STATE_LENGTH,
+      MAX_SHIPPING_POSTAL_LENGTH: MAX_SHIPPING_POSTAL_LENGTH,
+      MAX_RECIPIENT_PHONE_LENGTH: MAX_RECIPIENT_PHONE_LENGTH,
+      formatShippingAddressForCopy: formatShippingAddressForCopy,
+      hasShippingDetails: hasShippingDetails,
       buildEmailSubject: buildEmailSubject,
       buildFallbackShareState: buildFallbackShareState,
+      createCheckoutCopyBar: createCheckoutCopyBar,
       createGreetingShareProfileUI: createGreetingShareProfileUI,
     };
   }
