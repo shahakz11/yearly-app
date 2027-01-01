@@ -7898,6 +7898,58 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(importTabUrls).toHaveLength(4);
     });
 
+    it('resolves action-popup, browser-tab, and fallback modes via chrome.tabs.getCurrent without calling chrome.extension.getViews', async () => {
+      mountUploadHandoffDom();
+      env.window.location.search = '';
+
+      const getViewsSpy = jest.fn(() => [env.window]);
+      const prevExtensionApi = (env.chrome as any).extension;
+      const origGetCurrent = env.chrome.tabs.getCurrent;
+      (env.chrome as any).extension = { getViews: getViewsSpy };
+
+      try {
+        // 1. Action popup mode (chrome.tabs.getCurrent returns undefined)
+        env.chrome.tabs._currentTab = undefined;
+        const actionPopupResult = await popup.detectPopupViewMode();
+        expect(actionPopupResult).toEqual({
+          isActionPopup: true,
+          isFullTab: false,
+          view: null,
+        });
+        expect(popup.isActionPopupContext()).toBe(true);
+        expect(getViewsSpy).not.toHaveBeenCalled();
+
+        // 2. Browser tab mode (chrome.tabs.getCurrent returns a tab with numeric id)
+        env.chrome.tabs._currentTab = { id: 42 };
+        const browserTabResult = await popup.detectPopupViewMode();
+        expect(browserTabResult).toEqual({
+          isActionPopup: false,
+          isFullTab: false,
+          view: null,
+        });
+        expect(popup.isActionPopupContext()).toBe(false);
+        expect(getViewsSpy).not.toHaveBeenCalled();
+
+        // 3. Fallback mode when chrome.tabs.getCurrent is unavailable
+        (env.chrome.tabs as any).getCurrent = undefined;
+        const fallbackResult = await popup.detectPopupViewMode();
+        expect(fallbackResult).toEqual({
+          isActionPopup: false,
+          isFullTab: false,
+          view: null,
+        });
+        expect(popup.isActionPopupContext()).toBe(false);
+        expect(getViewsSpy).not.toHaveBeenCalled();
+      } finally {
+        env.chrome.tabs.getCurrent = origGetCurrent;
+        if (prevExtensionApi === undefined) {
+          delete (env.chrome as any).extension;
+        } else {
+          (env.chrome as any).extension = prevExtensionApi;
+        }
+      }
+    });
+
     it('focuses an existing Yearly upload tab instead of creating duplicate tabs', async () => {
       mountUploadHandoffDom();
       env.chrome.tabs._currentTab = undefined;

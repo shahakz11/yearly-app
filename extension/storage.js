@@ -3822,13 +3822,7 @@
     }
 
     function utf8ByteLength(str) {
-      var s = String(str || '');
-      if (typeof TextEncoder !== 'undefined') {
-        try {
-          return new TextEncoder().encode(s).length;
-        } catch (_) {}
-      }
-      return unescape(encodeURIComponent(s)).length;
+      return new TextEncoder().encode(String(str || '')).length;
     }
 
     function buildCompactSyncGiftHistory(list) {

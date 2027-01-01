@@ -490,24 +490,6 @@
         });
       }
 
-      // Synchronous Chrome extension popup check when available
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.extension &&
-        typeof chrome.extension.getViews === 'function' &&
-        typeof window !== 'undefined'
-      ) {
-        try {
-          var popupViews = chrome.extension.getViews({ type: 'popup' });
-          if (Array.isArray(popupViews) && popupViews.indexOf(window) !== -1) {
-            isActionPopupMode = true;
-            applyPopupViewModeUI();
-          }
-        } catch (err) {
-          capturePopupError('detectPopupViewMode', err, { step: 'extension.getViews' });
-        }
-      }
-
       if (
         typeof chrome !== 'undefined' &&
         chrome.tabs &&
