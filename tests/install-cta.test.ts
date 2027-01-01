@@ -1109,5 +1109,174 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(quizHeaderSlot.secondary?.getAttribute('href')).toBe(CHROME_STORE_URL);
       expect(quizHeaderSlot.secondaryLabel?.textContent).toBe('Chrome Extension');
     });
+
+    it('scopes decorateLinks to changed CTA anchors, skips decorateLinks when no href changes, and runs 1 full-document scan on attributed docs/index.html load', () => {
+      // 1) Skipping decorateLinks when no CTA href changes (e.g. mobile with GWM flag disabled)
+      const mobileSlot = createInstallSlot('hero', { withSecondary: true });
+      const decorateCalls: unknown[][] = [];
+      const installCode = fs.readFileSync(INSTALL_CTA_PATH, 'utf8');
+      const analyticsCode = fs.readFileSync(ANALYTICS_PATH, 'utf8');
+
+      const docUnchanged = {
+        readyState: 'interactive',
+        documentElement: new MockElement('html'),
+        querySelectorAll: (sel: string) => {
+          if (sel === '[data-install-slot]') return [mobileSlot.slot];
+          return [];
+        },
+        addEventListener: () => {},
+      };
+      const winUnchanged: Record<string, unknown> = {
+        YEARLY_GWM_MARKETPLACE_APPROVED: false,
+        navigator: {
+          userAgent:
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+        },
+        YearlyAnalytics: {
+          setContext: () => {},
+          decorateLinks: (...args: unknown[]) => {
+            decorateCalls.push(args);
+          },
+        },
+      };
+      winUnchanged.window = winUnchanged;
+      winUnchanged.document = docUnchanged;
+      vm.runInContext(
+        installCode,
+        vm.createContext({
+          window: winUnchanged,
+          document: docUnchanged,
+          navigator: winUnchanged.navigator,
+          console,
+        })
+      );
+      expect(decorateCalls).toHaveLength(0);
+
+      // 2) Scoped decoration when platform switch rewrites CTA href
+      winUnchanged.YEARLY_GWM_MARKETPLACE_APPROVED = true;
+      (
+        winUnchanged.YearlyInstallCta as { applyAdaptiveCtas: (p?: string) => void }
+      ).applyAdaptiveCtas('mobile');
+      expect(decorateCalls).toHaveLength(1);
+      expect(Array.isArray(decorateCalls[0][0])).toBe(true);
+      expect(decorateCalls[0][0]).toEqual([mobileSlot.primary]);
+
+      // 3) Full attributed docs/index.html load: analytics.js + install-cta.js -> 1 full-document a[href] scan
+      const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+      const anchors: MockElement[] = [];
+      const slots: MockElement[] = [];
+      const singles: MockElement[] = [];
+      const anchorRegex = /<a\b([^>]*)>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = anchorRegex.exec(indexHtml)) !== null) {
+        const attrs: Record<string, string> = {};
+        const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+        let attrMatch: RegExpExecArray | null;
+        while ((attrMatch = attrRe.exec(match[1])) !== null) {
+          attrs[attrMatch[1]] = attrMatch[2] !== undefined ? attrMatch[2] : '';
+        }
+        if (Object.prototype.hasOwnProperty.call(attrs, 'href')) {
+          const el = new MockElement('a', attrs);
+          anchors.push(el);
+          const role = el.getAttribute('data-install-role');
+          if (role === 'primary' || role === 'secondary') {
+            const slot = new MockElement('div', {
+              'data-install-slot': el.getAttribute('data-cta-location') || 'slot',
+            });
+            slot.append(el);
+            slots.push(slot);
+          } else if (role === 'single') {
+            singles.push(el);
+          }
+        }
+      }
+
+      let fullDocScans = 0;
+      let urlParses = 0;
+      const sessionMap = new Map<string, string>();
+      const winListeners: Record<string, Array<() => void>> = {};
+      const CountingURL = function (input: string, base?: string) {
+        urlParses += 1;
+        return new URL(input, base);
+      };
+
+      const docLanding: Record<string, unknown> = {
+        readyState: 'interactive',
+        documentElement: new MockElement('html'),
+        body: new MockElement('body'),
+        head: { appendChild: () => {} },
+        getElementsByTagName: () => [{ appendChild: () => {} }],
+        getElementById: () => null,
+        createElement: (tag: string) => new MockElement(tag),
+        createTextNode: (text: string) => ({ textContent: text }),
+        querySelector: () => null,
+        querySelectorAll: (sel: string) => {
+          if (sel === 'a[href]') {
+            fullDocScans += 1;
+            return anchors;
+          }
+          if (sel === '[data-install-slot]') return slots;
+          if (sel === '[data-install-role="single"]') return singles;
+          return [];
+        },
+        addEventListener: () => {},
+      };
+
+      const winLanding: Record<string, unknown> = {
+        YEARLY_GWM_APPROVED: true,
+        location: new URL(
+          'https://yearly.click/?utm_source=google&utm_medium=cpc&utm_campaign=landing_test&gclid=gclid_idx'
+        ),
+        navigator: {
+          userAgent:
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+        },
+        sessionStorage: {
+          getItem: (k: string) => (sessionMap.has(k) ? sessionMap.get(k)! : null),
+          setItem: (k: string, v: string) => sessionMap.set(k, String(v)),
+          removeItem: (k: string) => sessionMap.delete(k),
+        },
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        addEventListener: (type: string, cb: () => void) => {
+          if (!winListeners[type]) winListeners[type] = [];
+          winListeners[type].push(cb);
+        },
+        Intl,
+        URL: CountingURL,
+        URLSearchParams,
+        WeakMap,
+      };
+      winLanding.window = winLanding;
+      winLanding.document = docLanding;
+
+      const ctx = vm.createContext({
+        window: winLanding,
+        document: docLanding,
+        navigator: winLanding.navigator,
+        URL: CountingURL,
+        URLSearchParams,
+        Intl,
+        WeakMap,
+        console,
+      });
+
+      vm.runInContext(analyticsCode, ctx);
+      vm.runInContext(installCode, ctx);
+      for (const cb of winListeners.load || []) cb();
+
+      expect(fullDocScans).toBe(1);
+      // 55 initial valid anchors + only rewritten CTA anchors (down from 4 full passes / 220 parses)
+      expect(urlParses).toBeLessThan(80);
+      const primaryStoreAnchors = anchors.filter(
+        (a) => a.getAttribute('data-install-role') === 'primary'
+      );
+      expect(primaryStoreAnchors.length).toBeGreaterThan(0);
+      for (const a of primaryStoreAnchors) {
+        const parsed = new URL(a.getAttribute('href') || '');
+        expect(parsed.searchParams.get('utm_source')).toBe('google');
+        expect(parsed.searchParams.get('utm_campaign')).toBe('landing_test');
+        expect(parsed.searchParams.has('gclid')).toBe(false);
+      }
+    });
   });
 });

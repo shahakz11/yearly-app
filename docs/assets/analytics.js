@@ -924,13 +924,59 @@
     return suffix.length > 2 ? cleanBase + suffix : cleanBase;
   }
 
-  function decorateAnchor(anchor, attribution) {
-    if (!anchor || !anchor.getAttribute) {
+  var decoratedAnchorCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function buildAttributionSignature(attribution) {
+    var parts = [];
+    for (var i = 0; i < ATTRIBUTION_KEYS.length; i++) {
+      var key = ATTRIBUTION_KEYS[i];
+      if (attribution[key]) {
+        parts.push(key + '=' + encodeURIComponent(attribution[key]));
+      }
+    }
+    return parts.join('&');
+  }
+
+  function resolveAnchorTargets(target) {
+    if (!target) {
+      return document.querySelectorAll('a[href]');
+    }
+    if (typeof target.getAttribute === 'function') {
+      var tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+      if (tag === 'A' || typeof target.querySelectorAll !== 'function') {
+        return [target];
+      }
+      return target.querySelectorAll('a[href]');
+    }
+    if (typeof target.querySelectorAll === 'function') {
+      return target.querySelectorAll('a[href]');
+    }
+    if (typeof target.length === 'number') {
+      return target;
+    }
+    return document.querySelectorAll('a[href]');
+  }
+
+  function decorateAnchor(anchor, attribution, attributionSignature) {
+    if (!anchor || !anchor.getAttribute || !attribution) {
+      return;
+    }
+    var signature =
+      typeof attributionSignature === 'string'
+        ? attributionSignature
+        : buildAttributionSignature(attribution);
+    if (!signature) {
       return;
     }
     var rawHref = anchor.getAttribute('href');
     if (!rawHref) {
       return;
+    }
+    if (decoratedAnchorCache) {
+      var cached = decoratedAnchorCache.get(anchor);
+      if (cached && cached.href === rawHref && cached.signature === signature) {
+        return;
+      }
     }
     var trimmedHref = rawHref.trim();
     if (
@@ -938,11 +984,9 @@
       trimmedHref.charAt(0) === '#' ||
       /^(mailto:|tel:|sms:|javascript:|blob:|data:)/i.test(trimmedHref)
     ) {
-      return;
-    }
-
-    var keys = Object.keys(attribution);
-    if (keys.length === 0) {
+      if (decoratedAnchorCache) {
+        decoratedAnchorCache.set(anchor, { href: rawHref, signature: signature });
+      }
       return;
     }
 
@@ -953,6 +997,7 @@
       return;
     }
 
+    var finalHref = rawHref;
     if (isInternalYearlyUrl(urlObj)) {
       var changedInternal = false;
       for (var i = 0; i < ATTRIBUTION_KEYS.length; i++) {
@@ -964,10 +1009,11 @@
       }
       if (changedInternal) {
         if (urlObj.origin === window.location.origin && !/^https?:\/\//i.test(trimmedHref)) {
-          anchor.setAttribute('href', urlObj.pathname + urlObj.search + urlObj.hash);
+          finalHref = urlObj.pathname + urlObj.search + urlObj.hash;
         } else {
-          anchor.setAttribute('href', urlObj.toString());
+          finalHref = urlObj.toString();
         }
+        anchor.setAttribute('href', finalHref);
       }
     } else if (isChromeWebStoreUrl(urlObj) || isWorkspaceMarketplaceUrl(urlObj)) {
       var changedStore = false;
@@ -979,7 +1025,8 @@
         }
       }
       if (changedStore) {
-        anchor.setAttribute('href', urlObj.toString());
+        finalHref = urlObj.toString();
+        anchor.setAttribute('href', finalHref);
       }
     } else if (isFloristOneUrl(urlObj)) {
       var existingSubId = urlObj.searchParams.get('sub_id');
@@ -991,20 +1038,29 @@
         var nextSubId = buildFloristOneSubId(baseSubId, attribution);
         if (nextSubId && nextSubId !== existingSubId) {
           urlObj.searchParams.set('sub_id', nextSubId);
-          anchor.setAttribute('href', urlObj.toString());
+          finalHref = urlObj.toString();
+          anchor.setAttribute('href', finalHref);
         }
       }
     }
+
+    if (decoratedAnchorCache) {
+      decoratedAnchorCache.set(anchor, { href: finalHref, signature: signature });
+    }
   }
 
-  function decorateLinks() {
-    var attribution = getAttributionParams();
-    if (Object.keys(attribution).length === 0) {
+  function decorateLinks(target) {
+    if (target && typeof target.length === 'number' && target.length === 0) {
       return;
     }
-    var anchors = document.querySelectorAll('a[href]');
+    var attribution = getAttributionParams();
+    var signature = buildAttributionSignature(attribution);
+    if (!signature) {
+      return;
+    }
+    var anchors = resolveAnchorTargets(target);
     for (var i = 0; i < anchors.length; i++) {
-      decorateAnchor(anchors[i], attribution);
+      decorateAnchor(anchors[i], attribution, signature);
     }
   }
 
@@ -1145,8 +1201,9 @@
     }
 
     var attribution = getAttributionParams();
-    if (Object.keys(attribution).length > 0) {
-      decorateAnchor(anchor, attribution);
+    var signature = buildAttributionSignature(attribution);
+    if (signature) {
+      decorateAnchor(anchor, attribution, signature);
     }
 
     var rawHref = anchor.getAttribute('href');
@@ -1283,7 +1340,6 @@
   } else {
     onDomReady();
   }
-  window.addEventListener('load', decorateLinks);
 
   window.YearlyAnalytics = {
     _initialized: true,
