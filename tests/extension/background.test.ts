@@ -3105,6 +3105,127 @@ describe('Startup/alarm sync gating and stale sync state recovery (extension/bac
         nowSpy.mockRestore();
       }
     });
+
+    it('coalesces 50-row bulk import job checkpoints into bounded storage writes while preserving intermediate progress', async () => {
+      const jobWrites: Array<{ status: string; importedCount: number; pendingCount: number }> = [];
+      const origSet = env.chrome.storage.local.set.bind(env.chrome.storage.local);
+      env.chrome.storage.local.set = jest.fn((items: any, cb?: any) => {
+        if (items && items.yearly_bulk_import_job) {
+          const snapshot = items.yearly_bulk_import_job;
+          jobWrites.push({
+            status: snapshot.status,
+            importedCount: snapshot.importedCount,
+            pendingCount: snapshot.pendingCount,
+          });
+        }
+        return origSet(items, cb);
+      });
+
+      const bulkStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn(async (inputs: any[], opts: any) => {
+          const results: any[] = [];
+          const createdCelebrations: any[] = [];
+          for (let i = 0; i < inputs.length; i++) {
+            const celebration = {
+              id: `evt-bulk50-${i}`,
+              recipientName: inputs[i].recipientName,
+              daysUntil: i + 1,
+            };
+            const rowRes = { ok: true, eventId: celebration.id, celebration };
+            results.push(rowRes);
+            createdCelebrations.push(celebration);
+            if (typeof opts.onRowResult === 'function') {
+              await opts.onRowResult(i, rowRes);
+            }
+          }
+          return {
+            ok: true,
+            importedCount: createdCelebrations.length,
+            failedCount: 0,
+            createdCelebrations,
+            results,
+          };
+        }),
+      };
+
+      try {
+        const worker = loadBackground(bulkStorage);
+        const rows = Array.from({ length: 50 }, (_, i) => ({
+          recipientName: `Import User ${i + 1}`,
+          occasion: 'birthday',
+          month: 6,
+          day: (i % 28) + 1,
+        }));
+
+        const res = await worker.startBulkImportJob(
+          { format: 'csv', rows },
+          { awaitCompletion: true, interactive: false }
+        );
+
+        expect(res.ok).toBe(true);
+        expect(res.job.status).toBe('completed');
+        expect(res.job.importedCount).toBe(50);
+        expect(res.job.pendingCount).toBe(0);
+
+        // Initial start + running + intermediate checkpoints (15, 30, 45) + final completed = 6 writes (vs 52 previously)
+        expect(jobWrites.length).toBeLessThanOrEqual(8);
+        expect(jobWrites.length).toBeGreaterThanOrEqual(4);
+
+        const intermediateRunningWrites = jobWrites.filter(
+          (w) => w.status === 'running' && w.importedCount > 0 && w.pendingCount > 0
+        );
+        expect(intermediateRunningWrites.length).toBeGreaterThanOrEqual(2);
+        expect(jobWrites[jobWrites.length - 1]).toMatchObject({
+          status: 'completed',
+          importedCount: 50,
+          pendingCount: 0,
+        });
+      } finally {
+        env.chrome.storage.local.set = origSet;
+      }
+    });
+
+    it('preserves uncheckpointed in-memory row completions and persists terminal state when batch throws mid-import', async () => {
+      const crashingStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn(async (inputs: any[], opts: any) => {
+          // Complete 4 rows (below the 15-row checkpoint threshold), then throw unexpectedly
+          for (let i = 0; i < 4; i++) {
+            await opts.onRowResult(i, {
+              ok: true,
+              eventId: `evt-before-crash-${i}`,
+              celebration: { id: `evt-before-crash-${i}`, recipientName: inputs[i].recipientName },
+            });
+          }
+          throw new Error('Unexpected mid-batch crash');
+        }),
+      };
+
+      const worker = loadBackground(crashingStorage);
+      const rows = Array.from({ length: 8 }, (_, i) => ({
+        recipientName: `Crash Row ${i + 1}`,
+        occasion: 'birthday',
+        month: 7,
+        day: i + 1,
+      }));
+
+      const res = await worker.startBulkImportJob(
+        { format: 'csv', rows },
+        { awaitCompletion: true, interactive: false }
+      );
+
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('Unexpected mid-batch crash');
+
+      const status = await worker.getBulkImportStatus();
+      expect(status.job.status).toBe('completed_with_errors');
+      expect(status.job.importedCount).toBe(4);
+      expect(status.job.failedCount).toBe(4);
+      expect(status.job.pendingCount).toBe(0);
+      expect(status.job.rows.slice(0, 4).every((r: any) => r.status === 'created')).toBe(true);
+      expect(status.job.rows.slice(4).every((r: any) => r.status === 'failed')).toBe(true);
+    });
   });
 
   describe('Single-flight coalesced badge scheduler with area filtering', () => {
