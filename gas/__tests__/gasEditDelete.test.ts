@@ -587,6 +587,57 @@ describe('GAS Add-on Inline Edit & Delete Celebrations (gas/AddOn.js)', () => {
     const emptyUndo = AddOn.onUndoDeleteCelebration({ parameters: {} });
     expect(JSON.stringify(emptyUndo)).toContain('No recently deleted');
   });
+
+  it('fetchGasMasterEvent passes { fields: EVENT_GET_FIELDS } to Calendar.Events.get directly and during edit/delete flows', () => {
+    seedPrimaryEvent({
+      id: 'master-mask-1',
+      summary: "Clara's Birthday",
+      description: 'Prefers peonies',
+      location: 'Austin, TX',
+    });
+    seedPrimaryEvent({
+      id: 'master-mask-1_20260514',
+      recurringEventId: 'master-mask-1',
+      summary: "Clara's Birthday",
+      description: 'Prefers peonies',
+    });
+
+    const eventsGetSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'get');
+    const fetched = AddOn.fetchGasMasterEvent('primary', 'master-mask-1', null);
+    expect(fetched).not.toBeNull();
+    expect(fetched.id).toBe('master-mask-1');
+    expect(eventsGetSpy).toHaveBeenCalledWith('primary', 'master-mask-1', {
+      fields: AddOn.EVENT_GET_FIELDS,
+    });
+
+    eventsGetSpy.mockClear();
+    const saveResp = AddOn.onSaveEditCelebration({
+      parameters: {
+        calendarId: 'primary',
+        eventId: 'master-mask-1_20260514',
+        masterEventId: 'master-mask-1',
+        initialRecipientName: 'Clara',
+        initialOccasion: 'birthday',
+        initialMonth: '5',
+        initialDay: '14',
+        initialRepeatYearly: 'true',
+      },
+      commonEventObject: {
+        formInputs: {
+          editRecipientName: { stringInputs: { value: ['Clara'] } },
+          editOccasion: { stringInputs: { value: ['birthday'] } },
+          editMonth: { stringInputs: { value: ['5'] } },
+          editDay: { stringInputs: { value: ['14'] } },
+          editRepeatYearly: { stringInputs: { value: ['true'] } },
+          editNotes: { stringInputs: { value: ['Prefers peonies and tea'] } },
+        },
+      },
+    });
+    expect(saveResp.type).toBe('ActionResponse');
+    expect(eventsGetSpy).toHaveBeenCalledWith('primary', 'master-mask-1', {
+      fields: AddOn.EVENT_GET_FIELDS,
+    });
+  });
 });
 
 export {};
