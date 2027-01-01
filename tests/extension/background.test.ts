@@ -2132,4 +2132,749 @@ describe('Startup/alarm sync gating and stale sync state recovery (extension/bac
       expect(localStore.autogifter_telemetry_logs[199].message).toBe('entry-209');
     });
   });
+
+  describe('Background Bulk Import Coordinator (checkpoints, locks, recovery, messages)', () => {
+    it('executes bulk import via start_bulk_import message, persists per-row checkpoints, updates cache incrementally, and recalculates toolbar badge', async () => {
+      const createdInCalendar: Record<string, any> = {};
+      const badgeTextCalls: string[] = [];
+      env.chrome.action.setBadgeText = jest.fn((opts: { text: string }) => {
+        badgeTextCalls.push(opts.text);
+      });
+
+      const realStorage = require('../../extension/storage.js');
+      const batchSpy = jest
+        .spyOn(realStorage, 'createCelebrationEventsBatch')
+        .mockImplementation((async (inputs: any[], opts: any) => {
+          expect(opts.incrementalCacheUpdate).toBe(true);
+          expect(opts.skipCacheUpdate).toBe(false);
+          const results: any[] = [];
+          const createdCelebrations: any[] = [];
+          for (let i = 0; i < inputs.length; i++) {
+            const inp = inputs[i];
+            const eventId = realStorage.buildDeterministicCalendarEventId(inp.idempotencyKey);
+            const celebration = {
+              id: eventId,
+              calendarId: 'primary',
+              recipientName: inp.recipientName,
+              celebrationType: inp.occasion,
+              daysUntil: 3,
+              date: '2027-01-04',
+            };
+            createdInCalendar[eventId] = celebration;
+            await realStorage.upsertCelebrationInCache(celebration);
+            const rowRes = { ok: true, eventId, celebration };
+            results.push(rowRes);
+            createdCelebrations.push(celebration);
+            if (typeof opts.onRowResult === 'function') {
+              await opts.onRowResult(i, rowRes);
+            }
+          }
+          return {
+            ok: true,
+            importedCount: createdCelebrations.length,
+            failedCount: 0,
+            createdCelebrations,
+            results,
+          };
+        }) as any);
+
+      const worker = loadBackground(realStorage);
+
+      const startResponse = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          {
+            action: 'start_bulk_import',
+            format: 'csv',
+            interactive: true,
+            rows: [
+              { recipientName: 'Elena Rostova', occasion: 'birthday', month: 5, day: 14 },
+              { recipientName: 'Marcus Vance', occasion: 'anniversary', month: 6, day: 10 },
+            ],
+          },
+          {},
+          resolve
+        );
+      });
+
+      expect(startResponse.ok).toBe(true);
+      expect(startResponse.startedInBackground).toBe(true);
+      expect(startResponse.job.jobId).toBeTruthy();
+
+      // Wait for async background worker execution to complete
+      await new Promise((r) => setTimeout(r, 40));
+
+      const statusResponse = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger({ action: 'get_bulk_import_status' }, {}, resolve);
+      });
+      expect(statusResponse.ok).toBe(true);
+      expect(statusResponse.inProgress).toBe(false);
+      expect(statusResponse.job.status).toBe('completed');
+      expect(statusResponse.job.importedCount).toBe(2);
+      expect(statusResponse.job.failedCount).toBe(0);
+      expect(statusResponse.job.rows.every((r: any) => r.status === 'created' && r.eventId)).toBe(
+        true
+      );
+
+      // Local cache contains both created celebrations
+      const cachedRes: any = await new Promise((resolve) =>
+        env.chrome.storage.local.get(['autogifter_cached_celebrations'], resolve)
+      );
+      expect(cachedRes.autogifter_cached_celebrations || []).toHaveLength(2);
+      // Toolbar badge recalculated
+      expect(badgeTextCalls).toContain('2');
+      // Session lock released
+      const lockRes: any = await new Promise((resolve) =>
+        env.chrome.storage.session.get([worker.BULK_IMPORT_LOCK_KEY], resolve)
+      );
+      expect(lockRes[worker.BULK_IMPORT_LOCK_KEY]).toBeUndefined();
+
+      // Clear job via message handler
+      const clearResponse = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger({ action: 'clear_bulk_import_job' }, {}, resolve);
+      });
+      expect(clearResponse.ok).toBe(true);
+      const clearedJobRes: any = await new Promise((resolve) =>
+        env.chrome.storage.local.get([worker.BULK_IMPORT_JOB_KEY], resolve)
+      );
+      expect(clearedJobRes[worker.BULK_IMPORT_JOB_KEY]).toBeUndefined();
+
+      batchSpy.mockRestore();
+    });
+
+    it('prevents concurrent bulk import workers via session lock', async () => {
+      let releaseFirstBatch: (() => void) | null = null;
+      const slowStorage = {
+        createCelebrationEventsBatch: jest.fn(
+          () =>
+            new Promise((resolve) => {
+              releaseFirstBatch = () =>
+                resolve({
+                  ok: true,
+                  importedCount: 1,
+                  failedCount: 0,
+                  createdCelebrations: [],
+                  results: [{ ok: true, eventId: 'evt-lock-1' }],
+                });
+            })
+        ),
+        getSettings: jest.fn().mockResolvedValue({}),
+      };
+
+      const worker = loadBackground(slowStorage);
+
+      const first = await worker.startBulkImportJob({
+        format: 'csv',
+        rows: [{ recipientName: 'First User', occasion: 'birthday', month: 5, day: 1 }],
+      });
+      expect(first.ok).toBe(true);
+      const activeLock: any = await new Promise((resolve) =>
+        env.chrome.storage.session.get([worker.BULK_IMPORT_LOCK_KEY], resolve)
+      );
+      expect(activeLock[worker.BULK_IMPORT_LOCK_KEY]).toBeDefined();
+
+      const second = await worker.startBulkImportJob({
+        format: 'csv',
+        rows: [{ recipientName: 'Second User', occasion: 'birthday', month: 5, day: 2 }],
+      });
+      expect(second.ok).toBe(false);
+      expect(second.inProgress).toBe(true);
+
+      // Wait until the first batch enters createCelebrationEventsBatch, then release it
+      await new Promise((r) => setTimeout(r, 15));
+      expect(releaseFirstBatch).not.toBeNull();
+      if (releaseFirstBatch) (releaseFirstBatch as () => void)();
+      await new Promise((r) => setTimeout(r, 25));
+      const releasedLock: any = await new Promise((resolve) =>
+        env.chrome.storage.session.get([worker.BULK_IMPORT_LOCK_KEY], resolve)
+      );
+      expect(releasedLock[worker.BULK_IMPORT_LOCK_KEY]).toBeUndefined();
+    });
+
+    it('recovers interrupted bulk import on simulated service worker restart and resumes only pending rows with zero duplicates', async () => {
+      // Seed an interrupted job left behind when the previous MV3 service worker was killed mid-batch
+      const interruptedJob = {
+        jobId: 'imp-crash-1',
+        format: 'csv',
+        status: 'running',
+        createdAt: Date.now() - 5000,
+        updatedAt: Date.now() - 2000,
+        completedAt: null,
+        totalRows: 3,
+        importedCount: 1,
+        failedCount: 0,
+        pendingCount: 2,
+        lastError: null,
+        authFailed: false,
+        rows: [
+          {
+            rowId: 'row-0',
+            index: 0,
+            rowNumber: 2,
+            idempotencyKey: 'imp-crash-1:row-0:birthday:5:14',
+            recipientName: 'Already Created',
+            occasion: 'birthday',
+            month: 5,
+            day: 14,
+            repeatYearly: true,
+            includeGiftLinks: true,
+            status: 'created',
+            eventId: 'evimpexisting0',
+            error: null,
+          },
+          {
+            rowId: 'row-1',
+            index: 1,
+            rowNumber: 3,
+            idempotencyKey: 'imp-crash-1:row-1:birthday:6:10',
+            recipientName: 'Uncertain Row',
+            occasion: 'birthday',
+            month: 6,
+            day: 10,
+            repeatYearly: true,
+            includeGiftLinks: true,
+            status: 'pending',
+            eventId: null,
+            error: null,
+          },
+          {
+            rowId: 'row-2',
+            index: 2,
+            rowNumber: 4,
+            idempotencyKey: 'imp-crash-1:row-2:anniversary:7:20',
+            recipientName: 'Remaining Row',
+            occasion: 'anniversary',
+            month: 7,
+            day: 20,
+            repeatYearly: true,
+            includeGiftLinks: true,
+            status: 'pending',
+            eventId: null,
+            error: null,
+          },
+        ],
+      };
+
+      await new Promise<void>((resolve) =>
+        env.chrome.storage.local.set({ yearly_bulk_import_job: interruptedJob }, resolve)
+      );
+      await new Promise<void>((resolve) =>
+        env.chrome.storage.session.set(
+          {
+            yearly_bulk_import_lock: {
+              lockId: 'orphaned-lock',
+              lockedAt: Date.now() - 4000,
+              heartbeatAt: Date.now() - 4000,
+            },
+          },
+          resolve
+        )
+      );
+
+      const seenInputs: any[] = [];
+      const resumeStorage = {
+        createCelebrationEventsBatch: jest.fn(async (inputs: any[], opts: any) => {
+          seenInputs.push(...inputs);
+          const results: any[] = [];
+          for (let i = 0; i < inputs.length; i++) {
+            const rowRes = {
+              ok: true,
+              deduplicated: i === 0,
+              eventId: `evimp-resumed-${i}`,
+              celebration: { id: `evimp-resumed-${i}`, recipientName: inputs[i].recipientName },
+            };
+            results.push(rowRes);
+            if (typeof opts.onRowResult === 'function') {
+              await opts.onRowResult(i, rowRes);
+            }
+          }
+          return {
+            ok: true,
+            importedCount: inputs.length,
+            failedCount: 0,
+            createdCelebrations: results.map((r) => r.celebration),
+            results,
+          };
+        }),
+        getSettings: jest.fn().mockResolvedValue({}),
+      };
+
+      // Simulate fresh service worker boot
+      const worker = loadBackground(resumeStorage);
+      const statusAfterBoot = await worker.getBulkImportStatus();
+
+      // Orphaned lock cleared and stale running job marked interrupted
+      const clearedLock: any = await new Promise((resolve) =>
+        env.chrome.storage.session.get([worker.BULK_IMPORT_LOCK_KEY], resolve)
+      );
+      expect(clearedLock[worker.BULK_IMPORT_LOCK_KEY]).toBeUndefined();
+      expect(statusAfterBoot.job.status).toBe('interrupted');
+      expect(statusAfterBoot.job.pendingCount).toBe(2);
+
+      // Resume job — should only process the 2 pending rows, skipping row-0
+      const resumeRes = await worker.resumeBulkImportJob({
+        interactive: false,
+        awaitCompletion: true,
+      });
+      expect(resumeRes.ok).toBe(true);
+      expect(seenInputs).toHaveLength(2);
+      expect(seenInputs.map((r) => r.recipientName)).toEqual(['Uncertain Row', 'Remaining Row']);
+      expect(seenInputs[0].idempotencyKey).toBe('imp-crash-1:row-1:birthday:6:10');
+      expect(seenInputs[1].idempotencyKey).toBe('imp-crash-1:row-2:anniversary:7:20');
+      expect(resumeRes.job.status).toBe('completed');
+      expect(resumeRes.job.importedCount).toBe(3);
+      expect(resumeRes.job.failedCount).toBe(0);
+    });
+
+    it('handles partial failures, retryFailed resume via message bridge, and clear_bulk_import_job', async () => {
+      let attempt = 0;
+      const retryStorage = {
+        createCelebrationEventsBatch: jest.fn(async (inputs: any[], opts: any) => {
+          attempt += 1;
+          const results: any[] = [];
+          const createdCelebrations: any[] = [];
+          for (let i = 0; i < inputs.length; i++) {
+            const shouldFail = attempt === 1 && inputs[i].recipientName === 'Bad Row';
+            const rowRes = shouldFail
+              ? { ok: false, error: 'HTTP 400 Invalid date' }
+              : {
+                  ok: true,
+                  eventId: `evimp-retry-${attempt}-${i}`,
+                  celebration: {
+                    id: `evimp-retry-${attempt}-${i}`,
+                    recipientName: inputs[i].recipientName,
+                    daysUntil: 4,
+                  },
+                };
+            results.push(rowRes);
+            if (rowRes.ok && rowRes.celebration) {
+              createdCelebrations.push(rowRes.celebration);
+            }
+            if (typeof opts.onRowResult === 'function') {
+              await opts.onRowResult(i, rowRes);
+            }
+          }
+          return {
+            ok: true,
+            importedCount: createdCelebrations.length,
+            failedCount: results.filter((r) => !r.ok).length,
+            createdCelebrations,
+            results,
+          };
+        }),
+        getSettings: jest.fn().mockResolvedValue({}),
+      };
+
+      const waitUntilSettled = async (w: any) => {
+        for (let i = 0; i < 40; i++) {
+          const st = await w.getBulkImportStatus();
+          if (!st.job || st.job.status !== 'running') return st;
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        return w.getBulkImportStatus();
+      };
+
+      const worker = loadBackground(retryStorage);
+      const startRes = await worker.startBulkImportJob({
+        format: 'ics',
+        rows: [
+          { recipientName: 'Good Row', occasion: 'birthday', month: 4, day: 1, originYear: 1990 },
+          { recipientName: 'Bad Row', occasion: 'anniversary', month: 5, day: 2, notes: 'Note' },
+        ],
+      });
+      expect(startRes.ok).toBe(true);
+      await waitUntilSettled(worker);
+
+      // Query status via chrome.runtime.onMessage
+      const statusMsg = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger({ action: 'get_bulk_import_status' }, {}, resolve);
+      });
+      expect(statusMsg.ok).toBe(true);
+      expect(statusMsg.job.status).toBe('completed_with_errors');
+      expect(statusMsg.job.importedCount).toBe(1);
+      expect(statusMsg.job.failedCount).toBe(1);
+
+      // Retry failed row via chrome.runtime.onMessage
+      const resumeMsg = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger(
+          { action: 'resume_bulk_import', retryFailed: true },
+          {},
+          resolve
+        );
+      });
+      expect(resumeMsg.ok).toBe(true);
+      const completedStatus = await waitUntilSettled(worker);
+      expect(completedStatus.job.status).toBe('completed');
+      expect(completedStatus.job.importedCount).toBe(2);
+      expect(completedStatus.job.failedCount).toBe(0);
+
+      // Calling resume on an already-completed job returns completed without re-running batch
+      const callsBefore = retryStorage.createCelebrationEventsBatch.mock.calls.length;
+      const alreadyDone = await worker.resumeBulkImportJob({ retryFailed: true });
+      expect(alreadyDone.ok).toBe(true);
+      expect(retryStorage.createCelebrationEventsBatch.mock.calls.length).toBe(callsBefore);
+
+      // Clear job via runtime message
+      const clearMsg = await new Promise<any>((resolve) => {
+        env.chrome.runtime.onMessage._trigger({ action: 'clear_bulk_import_job' }, {}, resolve);
+      });
+      expect(clearMsg.ok).toBe(true);
+
+      const emptyStatus = await worker.getBulkImportStatus();
+      expect(emptyStatus.job).toBeNull();
+    });
+
+    it('handles validation errors, missing storage batch API, batch ok=false, and thrown exceptions gracefully', async () => {
+      const waitUntilSettled = async (w: any) => {
+        for (let i = 0; i < 40; i++) {
+          const st = await w.getBulkImportStatus();
+          if (!st.job || st.job.status !== 'running') return st;
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        return w.getBulkImportStatus();
+      };
+
+      // 1. Empty rows
+      const worker1 = loadBackground({ getSettings: jest.fn().mockResolvedValue({}) });
+      const emptyStart = await worker1.startBulkImportJob({ rows: [] });
+      expect(emptyStart.ok).toBe(false);
+      const noJobResume = await worker1.resumeBulkImportJob({});
+      expect(noJobResume.ok).toBe(false);
+
+      // 2. Missing createCelebrationEventsBatch on storage
+      const worker2 = loadBackground({ getSettings: jest.fn().mockResolvedValue({}) });
+      const noBatchRes = await worker2.startBulkImportJob({
+        rows: [{ recipientName: 'Alice', occasion: 'birthday', month: 3, day: 15 }],
+      });
+      expect(noBatchRes.ok).toBe(true);
+      const noBatchStatus = await waitUntilSettled(worker2);
+      expect(noBatchStatus.job.status).toBe('failed');
+      expect(noBatchStatus.job.lastError).toMatch(/unavailable/i);
+
+      // 3. Batch returns ok: false with authFailed: true (e.g. OAuth failure)
+      const authFailStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn().mockResolvedValue({
+          ok: false,
+          authFailed: true,
+          error: 'OAuth token expired',
+        }),
+      };
+      const worker3 = loadBackground(authFailStorage);
+      await worker3.startBulkImportJob({
+        rows: [{ recipientName: 'Bob', occasion: 'birthday', month: 7, day: 4 }],
+      });
+      const authFailStatus = await waitUntilSettled(worker3);
+      expect(authFailStatus.job.status).toBe('failed');
+      expect(authFailStatus.job.lastError).toContain('OAuth token expired');
+
+      // 4. Batch throws an exception
+      const throwStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn().mockRejectedValue(new Error('Network crash')),
+      };
+      const worker4 = loadBackground(throwStorage);
+      await worker4.startBulkImportJob({
+        rows: [{ recipientName: 'Cara', occasion: 'birthday', month: 8, day: 9 }],
+      });
+      const throwStatus = await waitUntilSettled(worker4);
+      expect(throwStatus.job.status).toBe('failed');
+      expect(throwStatus.job.lastError).toContain('Network crash');
+    });
+
+    it('reconciles stale running job with zero pending rows to completed on startup and takes over stale session locks', async () => {
+      // Seed a running job where all rows were already created before crash
+      const alreadyDoneJob = {
+        jobId: 'imp-all-created',
+        format: 'vcard',
+        status: 'running',
+        totalRows: 1,
+        importedCount: 1,
+        failedCount: 0,
+        pendingCount: 0,
+        createdAt: Date.now() - 40000,
+        updatedAt: Date.now() - 35000,
+        completedAt: null,
+        lastError: null,
+        rows: [
+          {
+            rowIndex: 0,
+            idempotencyKey: 'imp-all-created:row-0:birthday:9:1',
+            recipientName: 'Done Person',
+            occasion: 'birthday',
+            month: 9,
+            day: 1,
+            status: 'created',
+            eventId: 'evimp-done-0',
+            error: null,
+          },
+        ],
+      };
+      await new Promise<void>((resolve) =>
+        env.chrome.storage.local.set({ yearly_bulk_import_job: alreadyDoneJob }, resolve)
+      );
+
+      const staleLockStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn(async (inputs: any[], opts: any) => {
+          const rowRes = {
+            ok: true,
+            eventId: 'evimp-stale-0',
+            celebration: { id: 'evimp-stale-0', recipientName: inputs[0].recipientName },
+          };
+          if (typeof opts.onRowResult === 'function') await opts.onRowResult(0, rowRes);
+          return {
+            ok: true,
+            importedCount: 1,
+            failedCount: 0,
+            createdCelebrations: [rowRes.celebration],
+            results: [rowRes],
+          };
+        }),
+      };
+      const worker = loadBackground(staleLockStorage);
+      const status = await worker.getBulkImportStatus();
+      expect(status.job.status).toBe('completed');
+      expect(status.job.completedAt).toBeTruthy();
+
+      // Seed a stale lock (>30s old) and verify startBulkImportJob takes it over
+      await new Promise<void>((resolve) =>
+        env.chrome.storage.session.set(
+          {
+            [worker.BULK_IMPORT_LOCK_KEY]: {
+              ownerId: 'dead-worker',
+              jobId: 'old-job',
+              acquiredAt: Date.now() - 60000,
+              heartbeatAt: Date.now() - 60000,
+            },
+          },
+          resolve
+        )
+      );
+      const startAfterStale = await worker.startBulkImportJob({
+        rows: [{ recipientName: 'Fresh Row', occasion: 'birthday', month: 10, day: 10 }],
+      });
+      expect(startAfterStale.ok).toBe(true);
+      let finalStatus = await worker.getBulkImportStatus();
+      for (let i = 0; i < 40 && finalStatus.job && finalStatus.job.status === 'running'; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+        finalStatus = await worker.getBulkImportStatus();
+      }
+      expect(finalStatus.job.status).toBe('completed');
+    });
+
+    it('supports selective rowIds retry, awaitCompletion option, fresh session lock rejection, and in-flight resume/clear guards', async () => {
+      // 1. Fresh external session lock rejects runBulkImportJob
+      const lockedStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn(),
+      };
+      const lockedWorker = loadBackground(lockedStorage);
+      await new Promise<void>((resolve) =>
+        env.chrome.storage.session.set(
+          {
+            [lockedWorker.BULK_IMPORT_LOCK_KEY]: {
+              lockId: 'other-worker-lock',
+              lockedAt: Date.now(),
+              heartbeatAt: Date.now(),
+            },
+          },
+          resolve
+        )
+      );
+      const lockedRes = await lockedWorker.startBulkImportJob(
+        {
+          rows: [{ recipientName: 'Blocked', occasion: 'birthday', month: 1, day: 1 }],
+        },
+        { awaitCompletion: true }
+      );
+      expect(lockedRes.ok).toBe(false);
+      expect(lockedStorage.createCelebrationEventsBatch).not.toHaveBeenCalled();
+
+      // Clear fresh lock for next scenario
+      await new Promise<void>((resolve) =>
+        env.chrome.storage.session.remove([lockedWorker.BULK_IMPORT_LOCK_KEY], resolve)
+      );
+
+      // 2. Selective rowIds retry: 2 failed rows, user selects only row-1 (row-2 becomes skipped)
+      let releaseSecond: (() => void) | null = null;
+      let runCount = 0;
+      const selectiveStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn(async (inputs: any[], opts: any) => {
+          runCount += 1;
+          if (runCount === 1) {
+            const results = inputs.map(() => ({ ok: false, error: 'HTTP 400' }));
+            for (let i = 0; i < results.length; i++) {
+              await opts.onRowResult(i, results[i]);
+            }
+            return { ok: false, importedCount: 0, failedCount: inputs.length, results };
+          }
+          // Second run: pause briefly to test in-flight resumeBulkImportJob & clearBulkImportJob guards
+          await new Promise<void>((r) => {
+            releaseSecond = r;
+          });
+          const results = inputs.map((inp, i) => ({
+            ok: true,
+            eventId: `evimp-sel-${i}`,
+            celebration: { id: `evimp-sel-${i}`, recipientName: inp.recipientName },
+          }));
+          for (let i = 0; i < results.length; i++) {
+            await opts.onRowResult(i, results[i]);
+          }
+          return {
+            ok: true,
+            importedCount: results.length,
+            failedCount: 0,
+            createdCelebrations: results.map((r) => r.celebration),
+            results,
+          };
+        }),
+      };
+
+      const worker = loadBackground(selectiveStorage);
+      const firstPass = await worker.startBulkImportJob(
+        {
+          format: 'csv',
+          rows: [
+            { rowId: 'row-a', recipientName: 'Row A', occasion: 'birthday', month: 2, day: 2 },
+            { rowId: 'row-b', recipientName: 'Row B', occasion: 'birthday', month: 3, day: 3 },
+          ],
+        },
+        { awaitCompletion: true }
+      );
+      expect(firstPass.job.status).toBe('failed');
+
+      // Resume with only row-a selected
+      const resumePromise = worker.resumeBulkImportJob({
+        retryFailed: true,
+        rowIds: ['row-a'],
+        awaitCompletion: true,
+      });
+      for (let i = 0; i < 20 && !releaseSecond; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      // While running: resumeBulkImportJob returns inProgress and clearBulkImportJob is rejected
+      const inFlightResume = await worker.resumeBulkImportJob({ retryFailed: true });
+      expect(inFlightResume.inProgress).toBe(true);
+      const inFlightClear = await worker.clearBulkImportJob();
+      expect(inFlightClear.ok).toBe(false);
+      expect(inFlightClear.inProgress).toBe(true);
+
+      if (releaseSecond) (releaseSecond as () => void)();
+      const resumed = await resumePromise;
+      expect(resumed.ok).toBe(true);
+      expect(resumed.job.status).toBe('completed');
+      expect(resumed.job.importedCount).toBe(1);
+      expect(resumed.job.rows.find((r: any) => r.rowId === 'row-b').status).toBe('skipped');
+    });
+
+    it('reconciles batch results when onRowResult is omitted and handles unavailable session/local storage gracefully', async () => {
+      // 1. Batch returns results array without calling onRowResult (both ok and failed rows)
+      const noCallbackStorage = {
+        getSettings: jest.fn().mockResolvedValue({}),
+        createCelebrationEventsBatch: jest.fn().mockResolvedValue({
+          ok: true,
+          importedCount: 1,
+          failedCount: 1,
+          createdCelebrations: [{ id: 'evimp-nc-0', recipientName: 'Ok Row' }],
+          results: [
+            { ok: true, eventId: 'evimp-nc-0', celebration: { id: 'evimp-nc-0' } },
+            { ok: false, error: 'Calendar quota exceeded' },
+          ],
+        }),
+      };
+
+      // Simulate chrome.storage.session unavailable so lock falls back to in-memory
+      const savedSession = env.chrome.storage.session;
+      delete (env.chrome.storage as any).session;
+      try {
+        const worker = loadBackground(noCallbackStorage);
+        const res = await worker.startBulkImportJob(
+          {
+            format: 'csv',
+            rows: [
+              { recipientName: 'Ok Row', occasion: 'birthday', month: 4, day: 10 },
+              { recipientName: 'Quota Row', occasion: 'birthday', month: 4, day: 11 },
+            ],
+          },
+          { awaitCompletion: true }
+        );
+        expect(res.ok).toBe(true);
+        expect(res.job.status).toBe('completed_with_errors');
+        expect(res.job.importedCount).toBe(1);
+        expect(res.job.failedCount).toBe(1);
+        expect(res.job.rows[1].error).toBe('Calendar quota exceeded');
+      } finally {
+        (env.chrome.storage as any).session = savedSession;
+      }
+
+      // 2. Storage write failure in saveBulkImportJob returns ok: false cleanly
+      const workerErr = loadBackground({ getSettings: jest.fn().mockResolvedValue({}) });
+      const origSet = env.chrome.storage.local.set;
+      env.chrome.storage.local.set = jest.fn((_items: any, cb?: () => void) => {
+        env.chrome.runtime.lastError = { message: 'Quota exceeded' };
+        if (cb) cb();
+        env.chrome.runtime.lastError = null;
+      }) as any;
+      try {
+        const saveFailRes = await workerErr.startBulkImportJob({
+          rows: [{ recipientName: 'Fail Save', occasion: 'birthday', month: 5, day: 5 }],
+        });
+        expect(saveFailRes.ok).toBe(false);
+      } finally {
+        env.chrome.storage.local.set = origSet;
+      }
+
+      // 3. Clear job storage error + heartbeat refresh (>5s elapsed between rows)
+      const origRemove = env.chrome.storage.local.remove;
+      env.chrome.storage.local.remove = jest.fn((_keys: any, cb?: () => void) => {
+        env.chrome.runtime.lastError = { message: 'Remove failed' };
+        if (cb) cb();
+        env.chrome.runtime.lastError = null;
+      }) as any;
+      try {
+        const clearFail = await workerErr.clearBulkImportJob();
+        expect(clearFail.ok).toBe(false);
+      } finally {
+        env.chrome.storage.local.remove = origRemove;
+      }
+
+      // 4. Heartbeat refresh fires when >= 5000ms elapse between onRowResult calls
+      let fakeNow = Date.now();
+      const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+      try {
+        const hbStorage = {
+          getSettings: jest.fn().mockResolvedValue({}),
+          createCelebrationEventsBatch: jest.fn(async (inputs: any[], opts: any) => {
+            const results: any[] = [];
+            for (let i = 0; i < inputs.length; i++) {
+              fakeNow += 6000;
+              const r = {
+                ok: true,
+                eventId: `evimp-hb-${i}`,
+                celebration: { id: `evimp-hb-${i}` },
+              };
+              results.push(r);
+              await opts.onRowResult(i, r);
+            }
+            return { ok: true, importedCount: results.length, failedCount: 0, results };
+          }),
+        };
+        const hbWorker = loadBackground(hbStorage);
+        const hbRes = await hbWorker.startBulkImportJob(
+          {
+            rows: [
+              { recipientName: 'HB 1', occasion: 'birthday', month: 6, day: 1 },
+              { recipientName: 'HB 2', occasion: 'birthday', month: 6, day: 2 },
+            ],
+          },
+          { awaitCompletion: true }
+        );
+        expect(hbRes.ok).toBe(true);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+  });
 });

@@ -6901,4 +6901,136 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(cleared.recipientPhone).toBeUndefined();
     });
   });
+
+  describe('Idempotent bulk import writes and incremental cache persistence', () => {
+    it('generates deterministic Google Calendar base32hex event IDs from idempotency keys', () => {
+      const id1 = storage.buildDeterministicCalendarEventId('job-1:row-0:birthday:5:14');
+      const id2 = storage.buildDeterministicCalendarEventId('job-1:row-0:birthday:5:14');
+      const id3 = storage.buildDeterministicCalendarEventId('job-1:row-1:birthday:5:14');
+
+      expect(id1).toBe(id2);
+      expect(id1).not.toBe(id3);
+      expect(id1).toMatch(/^[a-v0-9]{5,1024}$/);
+      expect(storage.buildDeterministicCalendarEventId('')).toBeNull();
+    });
+
+    it('sends deterministic id and extendedProperties.private.yearlyImportKey and deduplicates HTTP 409 responses', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('idemp-token')
+      );
+
+      const idempotencyKey = 'imp-123:row-0:birthday:6:15';
+      const expectedEventId = storage.buildDeterministicCalendarEventId(idempotencyKey);
+      let postCount = 0;
+      let getCount = 0;
+
+      (global as any).fetch = jest.fn(async (url: string, opts: any) => {
+        if (opts.method === 'POST') {
+          postCount += 1;
+          const body = JSON.parse(opts.body);
+          expect(body.id).toBe(expectedEventId);
+          expect(body.extendedProperties?.private?.yearlyImportKey).toBe(idempotencyKey);
+          return makeResponse(409, { error: { code: 409, message: 'Identifier already exists' } });
+        }
+        if (opts.method === 'GET' && url.includes(expectedEventId)) {
+          getCount += 1;
+          return makeResponse(200, {
+            id: expectedEventId,
+            summary: "Elena Rostova's Birthday 🎂",
+            start: { date: '2026-06-15' },
+            end: { date: '2026-06-16' },
+            htmlLink: 'https://calendar.google.com/event?eid=existing',
+          });
+        }
+        return makeResponse(404, {});
+      });
+
+      const res = await storage.createCelebrationEvent(
+        {
+          recipientName: 'Elena Rostova',
+          occasion: 'birthday',
+          month: 6,
+          day: 15,
+          idempotencyKey,
+        },
+        { interactive: false, referenceDate: new Date(2026, 4, 1) }
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.deduplicated).toBe(true);
+      expect(res.eventId).toBe(expectedEventId);
+      expect(res.celebration.id).toBe(expectedEventId);
+      expect(postCount).toBe(1);
+      expect(getCount).toBe(1);
+    });
+
+    it('persists created celebrations incrementally into autogifter_cached_celebrations when incrementalCacheUpdate is true', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('inc-token')
+      );
+
+      const cacheSnapshots: number[] = [];
+      let seq = 0;
+      (global as any).fetch = jest.fn(async (_url: string, opts: any) => {
+        const body = JSON.parse(opts.body);
+        seq += 1;
+        return makeResponse(200, {
+          id: body.id || `evt-inc-${seq}`,
+          summary: body.summary,
+          start: body.start,
+          end: body.end,
+        });
+      });
+
+      const saveCacheSpy = jest.spyOn(storage, 'saveCachedCelebrations');
+      saveCacheSpy.mockClear();
+
+      const rows = [
+        {
+          recipientName: 'Row Alpha',
+          occasion: 'birthday',
+          month: 6,
+          day: 1,
+          idempotencyKey: 'job-inc:row-0',
+        },
+        {
+          recipientName: 'Row Beta',
+          occasion: 'anniversary',
+          month: 6,
+          day: 2,
+          idempotencyKey: 'job-inc:row-1',
+        },
+        {
+          recipientName: 'Row Gamma',
+          occasion: 'birthday',
+          month: 6,
+          day: 3,
+          idempotencyKey: 'job-inc:row-2',
+        },
+      ];
+
+      const rowResults: Array<{ idx: number; ok: boolean }> = [];
+      const res = await storage.createCelebrationEventsBatch(rows, {
+        interactive: false,
+        recipientProfiles: {},
+        referenceDate: new Date(2026, 4, 1),
+        incrementalCacheUpdate: true,
+        skipCacheUpdate: false,
+        onRowResult: async (idx: number, r: any) => {
+          rowResults.push({ idx, ok: Boolean(r && r.ok) });
+          const cached = await storage.getCachedCelebrationsAsync();
+          cacheSnapshots.push(cached.length);
+        },
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.importedCount).toBe(3);
+      expect(rowResults).toHaveLength(3);
+      expect(saveCacheSpy).toHaveBeenCalledTimes(3);
+      expect(cacheSnapshots).toEqual([1, 2, 3]);
+      const finalCached = await storage.getCachedCelebrationsAsync();
+      expect(finalCached).toHaveLength(3);
+      saveCacheSpy.mockRestore();
+    });
+  });
 });

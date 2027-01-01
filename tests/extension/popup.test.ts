@@ -5426,6 +5426,299 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         (global as any).fetch = originalFetch;
       }
     });
+
+    it('delegates handleImportConfirm to background worker and updates live progress and completion banner via chrome.storage.onChanged', async () => {
+      const dom = mountCreatorDom();
+      const syncFeedback = env.document.createElement('div');
+      syncFeedback.id = 'syncFeedback';
+      env.document.body.appendChild(syncFeedback);
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+
+      const storageListeners: Array<(changes: any, areaName: string) => void> = [];
+      (global as any).chrome.storage.onChanged = {
+        addListener: jest.fn((fn: any) => storageListeners.push(fn)),
+      };
+      const prevReadyState = env.document.readyState;
+      env.document.readyState = 'loading';
+      jest.resetModules();
+      const freshPopup = require('../../extension/popup/popup.js');
+      env.document.readyState = prevReadyState;
+      await freshPopup.init();
+
+      const sentMessages: any[] = [];
+      env.chrome.runtime._sendMessageHandler = (msg: any, cb?: (res: any) => void) => {
+        sentMessages.push(msg);
+        if (msg.action === 'start_bulk_import') {
+          if (cb) {
+            cb({
+              ok: true,
+              startedInBackground: true,
+              job: {
+                jobId: 'imp-bg-1',
+                format: 'csv',
+                status: 'running',
+                totalRows: 2,
+                importedCount: 0,
+                failedCount: 0,
+                pendingCount: 2,
+                rows: [
+                  {
+                    rowId: 'row-0',
+                    index: 0,
+                    rowNumber: 2,
+                    recipientName: 'Elena Rostova',
+                    occasion: 'birthday',
+                    month: 5,
+                    day: 14,
+                    dateLabel: 'May 14',
+                    status: 'pending',
+                  },
+                  {
+                    rowId: 'row-1',
+                    index: 1,
+                    rowNumber: 3,
+                    recipientName: 'Marcus Vance',
+                    occasion: 'birthday',
+                    month: 11,
+                    day: 18,
+                    dateLabel: 'Nov 18',
+                    status: 'pending',
+                  },
+                ],
+              },
+            });
+          }
+          return;
+        }
+        if (msg.action === 'clear_bulk_import_job') {
+          if (cb) cb({ ok: true });
+          return;
+        }
+        if (cb) cb(null);
+      };
+
+      try {
+        const csvText = [
+          'Name,Occasion,Date',
+          'Elena Rostova,Birthday,05/14',
+          'Marcus Vance,Birthday,11/18',
+        ].join('\n');
+        freshPopup.handleImportFileContent('bg-test.csv', csvText);
+
+        const confirmRes = await freshPopup.handleImportConfirm();
+        expect(confirmRes.ok).toBe(true);
+        expect(confirmRes.startedInBackground).toBe(true);
+        expect(sentMessages[0].action).toBe('start_bulk_import');
+        expect(sentMessages[0].rows).toHaveLength(2);
+        const progressEl = env.document.getElementById('importProgressText')!;
+        expect(dom.importConfirmBtn.textContent).toBe('Importing...');
+        expect(dom.importConfirmBtn.disabled).toBe(true);
+        expect(progressEl.textContent).toContain('Importing 0 of 2');
+
+        // Simulate background worker persisting mid-batch progress via chrome.storage.onChanged
+        storageListeners.forEach((fn) =>
+          fn(
+            {
+              yearly_bulk_import_job: {
+                newValue: {
+                  jobId: 'imp-bg-1',
+                  format: 'csv',
+                  status: 'running',
+                  totalRows: 2,
+                  importedCount: 1,
+                  failedCount: 0,
+                  pendingCount: 1,
+                  rows: [
+                    {
+                      rowId: 'row-0',
+                      index: 0,
+                      rowNumber: 2,
+                      recipientName: 'Elena Rostova',
+                      occasion: 'birthday',
+                      month: 5,
+                      day: 14,
+                      dateLabel: 'May 14',
+                      status: 'created',
+                    },
+                    {
+                      rowId: 'row-1',
+                      index: 1,
+                      rowNumber: 3,
+                      recipientName: 'Marcus Vance',
+                      occasion: 'birthday',
+                      month: 11,
+                      day: 18,
+                      dateLabel: 'Nov 18',
+                      status: 'pending',
+                    },
+                  ],
+                },
+              },
+            },
+            'local'
+          )
+        );
+        expect(progressEl.textContent).toContain('Importing 1 of 2');
+        expect(dom.importPreviewList.textContent).toContain('Imported');
+        expect(dom.importPreviewList.textContent).toContain('Pending');
+
+        // Simulate background worker completion via chrome.storage.onChanged
+        storageListeners.forEach((fn) =>
+          fn(
+            {
+              yearly_bulk_import_job: {
+                newValue: {
+                  jobId: 'imp-bg-1',
+                  format: 'csv',
+                  status: 'completed',
+                  totalRows: 2,
+                  importedCount: 2,
+                  failedCount: 0,
+                  pendingCount: 0,
+                  rows: [],
+                },
+              },
+            },
+            'local'
+          )
+        );
+        expect(syncFeedback.textContent).toContain('Imported 2 celebrations to Google Calendar.');
+        expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(true);
+        expect(sentMessages.some((m) => m.action === 'clear_bulk_import_job')).toBe(true);
+      } finally {
+        env.chrome.runtime._sendMessageHandler = null;
+      }
+    });
+
+    it('rehydrates running, interrupted, and failed retry bulk import states when reopening popup', async () => {
+      const dom = mountCreatorDom();
+      const syncFeedback = env.document.createElement('div');
+      syncFeedback.id = 'syncFeedback';
+      env.document.body.appendChild(syncFeedback);
+
+      // 1. Rehydrate interrupted job -> Resume Import (1)
+      env.chrome.storage._localMap.yearly_bulk_import_job = {
+        jobId: 'imp-rehydrate-int',
+        format: 'csv',
+        status: 'interrupted',
+        totalRows: 2,
+        importedCount: 1,
+        failedCount: 0,
+        pendingCount: 1,
+        lastError: 'Previous import was interrupted before completion.',
+        rows: [
+          {
+            rowId: 'row-0',
+            index: 0,
+            rowNumber: 2,
+            recipientName: 'Done Row',
+            occasion: 'birthday',
+            month: 5,
+            day: 14,
+            dateLabel: 'May 14',
+            status: 'created',
+          },
+          {
+            rowId: 'row-1',
+            index: 1,
+            rowNumber: 3,
+            recipientName: 'Pending Row',
+            occasion: 'birthday',
+            month: 6,
+            day: 20,
+            dateLabel: 'Jun 20',
+            status: 'pending',
+          },
+        ],
+      };
+
+      await popup.rehydrateBulkImportState();
+      expect(dom.importPreviewPanel.classList.contains('hidden')).toBe(false);
+      expect(dom.importPreviewSummary.textContent).toContain('1 imported');
+      expect(dom.importPreviewSummary.textContent).toContain('1 remaining');
+      expect(dom.importConfirmBtn.textContent).toBe('Resume Import (1)');
+
+      // 2. Rehydrate completed_with_errors -> Retry Failed (1) and dispatch resume_bulk_import
+      env.chrome.storage._localMap.yearly_bulk_import_job = {
+        jobId: 'imp-rehydrate-err',
+        format: 'csv',
+        status: 'completed_with_errors',
+        totalRows: 2,
+        importedCount: 1,
+        failedCount: 1,
+        pendingCount: 0,
+        rows: [
+          {
+            rowId: 'row-0',
+            index: 0,
+            rowNumber: 2,
+            recipientName: 'Done Row',
+            occasion: 'birthday',
+            month: 5,
+            day: 14,
+            dateLabel: 'May 14',
+            status: 'created',
+          },
+          {
+            rowId: 'row-1',
+            index: 1,
+            rowNumber: 3,
+            recipientName: 'Failed Row',
+            occasion: 'birthday',
+            month: 6,
+            day: 20,
+            dateLabel: 'Jun 20',
+            status: 'failed',
+            error: 'Failed to create celebration (HTTP 429)',
+          },
+        ],
+      };
+
+      await popup.rehydrateBulkImportState();
+      expect(dom.importPreviewSummary.textContent).toContain('1 imported');
+      expect(dom.importPreviewSummary.textContent).toContain('1 failed');
+      expect(dom.importConfirmBtn.textContent).toBe('Retry Failed (1)');
+      expect(dom.importPreviewList.textContent).toContain('HTTP 429');
+
+      const resumeMessages: any[] = [];
+      env.chrome.runtime._sendMessageHandler = (msg: any, cb?: (res: any) => void) => {
+        resumeMessages.push(msg);
+        if (msg.action === 'resume_bulk_import') {
+          if (cb) {
+            cb({
+              ok: true,
+              startedInBackground: true,
+              job: {
+                jobId: 'imp-rehydrate-err',
+                format: 'csv',
+                status: 'running',
+                totalRows: 2,
+                importedCount: 1,
+                failedCount: 0,
+                pendingCount: 1,
+                rows: env.chrome.storage._localMap.yearly_bulk_import_job.rows,
+              },
+            });
+          }
+          return;
+        }
+        if (cb) cb(null);
+      };
+
+      try {
+        await popup.handleImportConfirm();
+        expect(resumeMessages[0]).toEqual(
+          expect.objectContaining({
+            action: 'resume_bulk_import',
+            retryFailed: true,
+            rowIds: ['row-1'],
+          })
+        );
+      } finally {
+        env.chrome.runtime._sendMessageHandler = null;
+        delete env.chrome.storage._localMap.yearly_bulk_import_job;
+      }
+    });
   });
 
   describe('Compact Accordion Rows & Unified Filter Bar', () => {

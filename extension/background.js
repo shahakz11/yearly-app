@@ -176,9 +176,13 @@ function clearTelemetryLogs() {
 })();
 var SYNC_LOCK_KEY = 'yearly_sync_lock';
 var SYNC_STATUS_KEY = 'yearly_sync_status';
+var BULK_IMPORT_JOB_KEY = 'yearly_bulk_import_job';
+var BULK_IMPORT_LOCK_KEY = 'yearly_bulk_import_lock';
 var OAUTH_CONSENTED_KEY = 'yearly_oauth_consented';
 var SYNC_LOCK_STALE_MS = 30 * 1000;
 var SYNC_LOCK_HEARTBEAT_INTERVAL_MS = 5 * 1000;
+var BULK_IMPORT_LOCK_STALE_MS = 30 * 1000;
+var BULK_IMPORT_LOCK_HEARTBEAT_INTERVAL_MS = 5 * 1000;
 var LAST_SYNC_AT_KEY = 'autogifter_last_sync_at';
 var CACHED_CELEBRATIONS_KEY = 'autogifter_cached_celebrations';
 var GIFT_HISTORY_KEY = 'autogifter_gift_history';
@@ -199,6 +203,12 @@ var lastBroadcastSentAt = 0;
 var pendingProgressBroadcast = null;
 var pendingProgressTimer = null;
 var startupRecoveryPromise = null;
+var localBulkImportLockHeld = false;
+var activeBulkImportLockId = null;
+var lastBulkImportLockHeartbeatAt = 0;
+var inFlightBulkImportPromise = null;
+var bulkImportJobWriteQueue = Promise.resolve();
+var bulkImportStartupRecoveryPromise = null;
 
 function getLastSyncAt() {
   var chromeStorage = getChromeStorage();
@@ -684,6 +694,657 @@ function recoverStaleSyncStateOnStartup() {
       };
     }
   );
+}
+
+// ==========================================
+// Background Bulk Import Coordinator
+// ==========================================
+
+function enqueueBulkImportJobWrite(operation) {
+  var next = bulkImportJobWriteQueue.then(operation, operation);
+  bulkImportJobWriteQueue = next.catch(function () {});
+  return next;
+}
+
+function acquireBulkImportLock() {
+  if (localBulkImportLockHeld) {
+    return Promise.resolve(null);
+  }
+  localBulkImportLockHeld = true;
+
+  var lockId = 'imp-lock-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  var chromeStorage = getChromeStorage();
+
+  if (
+    !chromeStorage ||
+    !chromeStorage.isAvailable('session', 'get') ||
+    !chromeStorage.isAvailable('session', 'set')
+  ) {
+    activeBulkImportLockId = lockId;
+    lastBulkImportLockHeartbeatAt = Date.now();
+    return Promise.resolve(lockId);
+  }
+
+  return chromeStorage.get('session', [BULK_IMPORT_LOCK_KEY]).then(function (getRes) {
+    if (!getRes.ok) {
+      activeBulkImportLockId = lockId;
+      lastBulkImportLockHeartbeatAt = Date.now();
+      return lockId;
+    }
+
+    var existing = getRes.data && getRes.data[BULK_IMPORT_LOCK_KEY];
+    var now = Date.now();
+    var lockTs =
+      existing && typeof existing.heartbeatAt === 'number' && isFinite(existing.heartbeatAt)
+        ? existing.heartbeatAt
+        : existing && typeof existing.lockedAt === 'number' && isFinite(existing.lockedAt)
+          ? existing.lockedAt
+          : null;
+    if (existing && typeof lockTs === 'number' && now - lockTs < BULK_IMPORT_LOCK_STALE_MS) {
+      localBulkImportLockHeld = false;
+      activeBulkImportLockId = null;
+      lastBulkImportLockHeartbeatAt = 0;
+      return null;
+    }
+
+    var payload = {};
+    payload[BULK_IMPORT_LOCK_KEY] = {
+      lockedAt: now,
+      heartbeatAt: now,
+      lockId: lockId,
+    };
+
+    return chromeStorage.set('session', payload).then(function () {
+      activeBulkImportLockId = lockId;
+      lastBulkImportLockHeartbeatAt = now;
+      return lockId;
+    });
+  });
+}
+
+function refreshBulkImportLockHeartbeat(forceRefresh) {
+  if (!localBulkImportLockHeld || !activeBulkImportLockId) {
+    return;
+  }
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('session', 'set')) {
+    return;
+  }
+  var now = Date.now();
+  if (
+    !forceRefresh &&
+    now - lastBulkImportLockHeartbeatAt < BULK_IMPORT_LOCK_HEARTBEAT_INTERVAL_MS
+  ) {
+    return;
+  }
+  lastBulkImportLockHeartbeatAt = now;
+  var payload = {};
+  payload[BULK_IMPORT_LOCK_KEY] = {
+    lockedAt: now,
+    heartbeatAt: now,
+    lockId: activeBulkImportLockId,
+  };
+  chromeStorage.set('session', payload);
+}
+
+function releaseBulkImportLock() {
+  localBulkImportLockHeld = false;
+  activeBulkImportLockId = null;
+  lastBulkImportLockHeartbeatAt = 0;
+
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('session', 'remove')) {
+    return Promise.resolve();
+  }
+
+  return chromeStorage.remove('session', [BULK_IMPORT_LOCK_KEY]).then(function () {});
+}
+
+function clearOrphanedBulkImportLockOnStartup() {
+  if (inFlightBulkImportPromise || localBulkImportLockHeld) {
+    return Promise.resolve(false);
+  }
+  var chromeStorage = getChromeStorage();
+  if (
+    !chromeStorage ||
+    !chromeStorage.isAvailable('session', 'get') ||
+    !chromeStorage.isAvailable('session', 'remove')
+  ) {
+    return Promise.resolve(false);
+  }
+
+  return chromeStorage.get('session', [BULK_IMPORT_LOCK_KEY]).then(function (getRes) {
+    if (!getRes.ok || inFlightBulkImportPromise || localBulkImportLockHeld) {
+      return false;
+    }
+    if (!getRes.data || !getRes.data[BULK_IMPORT_LOCK_KEY]) {
+      return false;
+    }
+    return chromeStorage.remove('session', [BULK_IMPORT_LOCK_KEY]).then(function () {
+      return true;
+    });
+  });
+}
+
+function getBulkImportJob() {
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('local', 'get')) {
+    return Promise.resolve(null);
+  }
+  return chromeStorage.get('local', [BULK_IMPORT_JOB_KEY]).then(function (getRes) {
+    if (!getRes.ok) return null;
+    var job = getRes.data && getRes.data[BULK_IMPORT_JOB_KEY];
+    return job && typeof job === 'object' ? job : null;
+  });
+}
+
+function saveBulkImportJob(job) {
+  return enqueueBulkImportJobWrite(function () {
+    var chromeStorage = getChromeStorage();
+    if (!chromeStorage || !chromeStorage.isAvailable('local', 'set')) {
+      return Promise.resolve({ ok: false, error: 'Storage unavailable' });
+    }
+    var payload = {};
+    payload[BULK_IMPORT_JOB_KEY] = job;
+    return chromeStorage.set('local', payload).then(function (setRes) {
+      if (!setRes.ok) {
+        return { ok: false, error: formatStorageError(setRes.error, 'Storage write error') };
+      }
+      return { ok: true, job: job };
+    });
+  });
+}
+
+function clearBulkImportJob() {
+  if (inFlightBulkImportPromise || localBulkImportLockHeld) {
+    return Promise.resolve({
+      ok: false,
+      inProgress: true,
+      error: 'Cannot clear a bulk import while it is running.',
+    });
+  }
+  return enqueueBulkImportJobWrite(function () {
+    var chromeStorage = getChromeStorage();
+    if (!chromeStorage || !chromeStorage.isAvailable('local', 'remove')) {
+      return Promise.resolve({ ok: false, error: 'Storage unavailable' });
+    }
+    return chromeStorage.remove('local', [BULK_IMPORT_JOB_KEY]).then(function (res) {
+      if (!res.ok) {
+        return { ok: false, error: formatStorageError(res.error, 'Storage remove error') };
+      }
+      return { ok: true };
+    });
+  });
+}
+
+function recomputeBulkImportJobCounts(job) {
+  var rows = job && Array.isArray(job.rows) ? job.rows : [];
+  var importedCount = 0;
+  var failedCount = 0;
+  var pendingCount = 0;
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (!row) continue;
+    if (row.status === 'created') {
+      importedCount += 1;
+    } else if (row.status === 'failed') {
+      failedCount += 1;
+    } else if (row.status === 'pending') {
+      pendingCount += 1;
+    }
+  }
+  job.totalRows = rows.length;
+  job.importedCount = importedCount;
+  job.failedCount = failedCount;
+  job.pendingCount = pendingCount;
+  return job;
+}
+
+function buildBulkImportRowRecord(jobId, rawRow, index) {
+  var r = rawRow && typeof rawRow === 'object' ? rawRow : {};
+  var rowId = r.rowId ? String(r.rowId) : 'row-' + index;
+  var name = String(r.recipientName || r.name || '').trim();
+  var occasion = r.occasion === 'anniversary' || r.occasion === 'other' ? r.occasion : 'birthday';
+  var month = Number(r.month) || 0;
+  var day = Number(r.day) || 0;
+  var originYear =
+    r.originYear !== undefined && r.originYear !== null
+      ? Number(r.originYear) || null
+      : r.year !== undefined && r.year !== null
+        ? Number(r.year) || null
+        : null;
+  var idempotencyKey =
+    r.idempotencyKey && String(r.idempotencyKey).trim()
+      ? String(r.idempotencyKey).trim()
+      : jobId + ':' + rowId + ':' + occasion + ':' + month + ':' + day;
+  return {
+    rowId: rowId,
+    index: typeof r.index === 'number' ? r.index : index,
+    rowNumber: typeof r.rowNumber === 'number' ? r.rowNumber : index + 2,
+    idempotencyKey: idempotencyKey,
+    recipientName: name,
+    occasion: occasion,
+    month: month,
+    day: day,
+    year: originYear,
+    originYear: originYear,
+    turningAge: typeof r.turningAge === 'number' ? r.turningAge : null,
+    dateLabel: typeof r.dateLabel === 'string' ? r.dateLabel : '',
+    repeatYearly: r.repeatYearly !== false,
+    includeGiftLinks: r.includeGiftLinks !== false,
+    status: 'pending',
+    eventId: null,
+    error: null,
+  };
+}
+
+function reconcileStaleBulkImportJobOnStartup() {
+  if (inFlightBulkImportPromise || localBulkImportLockHeld) {
+    return Promise.resolve(false);
+  }
+  return getBulkImportJob().then(function (job) {
+    if (!job || job.status !== 'running') {
+      return false;
+    }
+    if (inFlightBulkImportPromise || localBulkImportLockHeld) {
+      return false;
+    }
+    recomputeBulkImportJobCounts(job);
+    if (job.pendingCount > 0) {
+      job.status = 'interrupted';
+      job.lastError =
+        'Previous import was interrupted before completion. Resume to finish remaining rows.';
+    } else if (job.failedCount > 0) {
+      job.status = job.importedCount > 0 ? 'completed_with_errors' : 'failed';
+      job.completedAt = Date.now();
+    } else {
+      job.status = 'completed';
+      job.completedAt = Date.now();
+    }
+    job.updatedAt = Date.now();
+    return saveBulkImportJob(job).then(function (res) {
+      return Boolean(res && res.ok);
+    });
+  });
+}
+
+function recoverStaleBulkImportStateOnStartup() {
+  return Promise.all([
+    clearOrphanedBulkImportLockOnStartup(),
+    reconcileStaleBulkImportJobOnStartup(),
+  ]).then(function (results) {
+    return {
+      clearedLock: Boolean(results[0]),
+      reconciledJob: Boolean(results[1]),
+    };
+  });
+}
+
+function runBulkImportJob(jobId, options) {
+  var opts = options || {};
+  if (inFlightBulkImportPromise) {
+    return inFlightBulkImportPromise;
+  }
+
+  var runPromise = (async function () {
+    var storage = resolveBackgroundStorage(opts.storageOverride);
+    var lockId = await acquireBulkImportLock();
+    if (!lockId) {
+      return {
+        ok: false,
+        skipped: true,
+        reason: 'locked',
+        error: 'A bulk import is already running.',
+      };
+    }
+
+    try {
+      if (!storage || typeof storage.createCelebrationEventsBatch !== 'function') {
+        throw new Error('Calendar storage unavailable.');
+      }
+      var job = await getBulkImportJob();
+      if (!job || (jobId && job.jobId !== jobId)) {
+        return { ok: false, error: 'Bulk import job not found.' };
+      }
+
+      var pendingIndices = [];
+      var batchInputs = [];
+      for (var i = 0; i < job.rows.length; i++) {
+        var row = job.rows[i];
+        if (row && row.status === 'pending') {
+          pendingIndices.push(i);
+          var itemInput = {
+            recipientName: row.recipientName,
+            occasion: row.occasion,
+            month: row.month,
+            day: row.day,
+            repeatYearly: row.repeatYearly !== false,
+            includeGiftLinks: row.includeGiftLinks !== false,
+            idempotencyKey: row.idempotencyKey,
+          };
+          if (row.originYear) {
+            itemInput.originYear = row.originYear;
+          }
+          batchInputs.push(itemInput);
+        }
+      }
+
+      if (batchInputs.length === 0) {
+        recomputeBulkImportJobCounts(job);
+        job.status =
+          job.failedCount > 0
+            ? job.importedCount > 0
+              ? 'completed_with_errors'
+              : 'failed'
+            : 'completed';
+        job.completedAt = Date.now();
+        job.updatedAt = Date.now();
+        await saveBulkImportJob(job);
+        await recalculateToolbarBadge(storage);
+        return { ok: job.importedCount > 0, job: job };
+      }
+
+      job.status = 'running';
+      job.authFailed = false;
+      job.lastError = null;
+      job.updatedAt = Date.now();
+      recomputeBulkImportJobCounts(job);
+      await saveBulkImportJob(job);
+
+      var batchRes = await storage.createCelebrationEventsBatch(batchInputs, {
+        interactive: opts.interactive !== false,
+        recipientProfiles: opts.recipientProfiles,
+        referenceDate: opts.referenceDate,
+        skipCacheUpdate: false,
+        incrementalCacheUpdate: true,
+        onRowResult: async function (batchIdx, rowRes) {
+          var originalIdx = pendingIndices[batchIdx];
+          var targetRow = job.rows[originalIdx];
+          if (!targetRow) return;
+          if (rowRes && rowRes.ok) {
+            targetRow.status = 'created';
+            targetRow.eventId =
+              rowRes.eventId || (rowRes.celebration && rowRes.celebration.id) || null;
+            targetRow.error = null;
+          } else {
+            targetRow.status = 'failed';
+            targetRow.error = (rowRes && rowRes.error) || 'Failed to create celebration.';
+          }
+          recomputeBulkImportJobCounts(job);
+          job.updatedAt = Date.now();
+          refreshBulkImportLockHeartbeat(false);
+          await saveBulkImportJob(job);
+        },
+      });
+
+      if (batchRes && batchRes.authFailed) {
+        var authErr = batchRes.error || 'Google authorization was not completed.';
+        for (var a = 0; a < pendingIndices.length; a++) {
+          var pRow = job.rows[pendingIndices[a]];
+          if (pRow && pRow.status === 'pending') {
+            pRow.status = 'failed';
+            pRow.error = authErr;
+          }
+        }
+        job.authFailed = true;
+        job.lastError = authErr;
+      } else {
+        // Ensure any remaining pending rows that didn't hit onRowResult are reconciled
+        var resultsArr = batchRes && Array.isArray(batchRes.results) ? batchRes.results : [];
+        for (var r = 0; r < pendingIndices.length; r++) {
+          var rowRec = job.rows[pendingIndices[r]];
+          if (!rowRec || rowRec.status !== 'pending') continue;
+          var rRes = resultsArr[r];
+          if (rRes && rRes.ok) {
+            rowRec.status = 'created';
+            rowRec.eventId = rRes.eventId || (rRes.celebration && rRes.celebration.id) || null;
+            rowRec.error = null;
+          } else {
+            rowRec.status = 'failed';
+            rowRec.error =
+              (rRes && rRes.error) ||
+              (batchRes && batchRes.error) ||
+              'Failed to create celebration.';
+          }
+        }
+      }
+
+      recomputeBulkImportJobCounts(job);
+      if (job.failedCount === 0) {
+        job.status = 'completed';
+        job.lastError = null;
+      } else if (job.importedCount > 0) {
+        job.status = 'completed_with_errors';
+      } else {
+        job.status = 'failed';
+        if (!job.lastError) {
+          job.lastError =
+            (batchRes && batchRes.error) ||
+            'Could not import selected celebrations. Please check your Google Calendar connection.';
+        }
+      }
+      job.completedAt = Date.now();
+      job.updatedAt = Date.now();
+      await saveBulkImportJob(job);
+
+      if (job.importedCount > 0) {
+        await recalculateToolbarBadge(storage);
+      }
+
+      return {
+        ok: job.importedCount > 0 && job.failedCount === 0 ? true : job.importedCount > 0,
+        job: job,
+      };
+    } catch (err) {
+      var errMsg = err && err.message ? err.message : String(err);
+      reportBackgroundIssue(
+        'ERROR',
+        'Bulk import execution failed',
+        { phase: 'runBulkImportJob', jobId: jobId || null },
+        err
+      );
+      try {
+        var failedJob = await getBulkImportJob();
+        if (failedJob && (!jobId || failedJob.jobId === jobId)) {
+          for (var j = 0; j < failedJob.rows.length; j++) {
+            if (failedJob.rows[j] && failedJob.rows[j].status === 'pending') {
+              failedJob.rows[j].status = 'failed';
+              failedJob.rows[j].error = errMsg;
+            }
+          }
+          recomputeBulkImportJobCounts(failedJob);
+          failedJob.status = failedJob.importedCount > 0 ? 'completed_with_errors' : 'failed';
+          failedJob.lastError = errMsg;
+          failedJob.completedAt = Date.now();
+          failedJob.updatedAt = Date.now();
+          await saveBulkImportJob(failedJob);
+        }
+      } catch (_) {}
+      return { ok: false, error: errMsg };
+    } finally {
+      inFlightBulkImportPromise = null;
+      await releaseBulkImportLock();
+    }
+  })();
+
+  inFlightBulkImportPromise = runPromise;
+  return runPromise;
+}
+
+async function startBulkImportJob(payload, options) {
+  var opts = options || {};
+  if (bulkImportStartupRecoveryPromise) {
+    await bulkImportStartupRecoveryPromise;
+  }
+
+  var rawRows = payload && Array.isArray(payload.rows) ? payload.rows : [];
+  if (rawRows.length === 0) {
+    return { ok: false, error: 'Select at least one valid row to import.' };
+  }
+
+  if (inFlightBulkImportPromise || localBulkImportLockHeld) {
+    var activeJob = await getBulkImportJob();
+    return {
+      ok: false,
+      inProgress: true,
+      job: activeJob,
+      error: 'A bulk import is already in progress.',
+    };
+  }
+
+  var now = Date.now();
+  var jobId = 'imp-' + now + '-' + Math.random().toString(36).slice(2, 8);
+  var normalizedRows = [];
+  for (var i = 0; i < rawRows.length; i++) {
+    normalizedRows.push(buildBulkImportRowRecord(jobId, rawRows[i], i));
+  }
+
+  var job = recomputeBulkImportJobCounts({
+    jobId: jobId,
+    format: (payload && payload.format) || 'csv',
+    status: 'running',
+    createdAt: now,
+    updatedAt: now,
+    completedAt: null,
+    totalRows: normalizedRows.length,
+    importedCount: 0,
+    failedCount: 0,
+    pendingCount: normalizedRows.length,
+    lastError: null,
+    authFailed: false,
+    rows: normalizedRows,
+  });
+
+  var saveRes = await saveBulkImportJob(job);
+  if (!saveRes || !saveRes.ok) {
+    return { ok: false, error: (saveRes && saveRes.error) || 'Failed to persist import job.' };
+  }
+
+  var runPromise = runBulkImportJob(jobId, {
+    interactive: payload && payload.interactive !== false,
+    recipientProfiles: payload && payload.recipientProfiles,
+    referenceDate: opts.referenceDate,
+    storageOverride: opts.storageOverride,
+  });
+
+  if (opts.awaitCompletion === true) {
+    var finalRes = await runPromise;
+    return {
+      ok: Boolean(finalRes && finalRes.ok),
+      startedInBackground: true,
+      job: (finalRes && finalRes.job) || (await getBulkImportJob()) || job,
+      error: finalRes && finalRes.error ? finalRes.error : undefined,
+    };
+  }
+
+  return {
+    ok: true,
+    startedInBackground: true,
+    job: job,
+  };
+}
+
+async function resumeBulkImportJob(options) {
+  var opts = options || {};
+  if (bulkImportStartupRecoveryPromise) {
+    await bulkImportStartupRecoveryPromise;
+  }
+
+  if (inFlightBulkImportPromise || localBulkImportLockHeld) {
+    var activeJob = await getBulkImportJob();
+    return {
+      ok: true,
+      inProgress: true,
+      startedInBackground: true,
+      job: activeJob,
+    };
+  }
+
+  var job = await getBulkImportJob();
+  if (!job || !Array.isArray(job.rows) || job.rows.length === 0) {
+    return { ok: false, error: 'No bulk import job found to resume.' };
+  }
+
+  var retryFailed = opts.retryFailed === true;
+  var hasRowIdFilter = Array.isArray(opts.rowIds) && opts.rowIds.length > 0;
+  var selectedRowIdMap = null;
+  if (hasRowIdFilter) {
+    selectedRowIdMap = {};
+    for (var f = 0; f < opts.rowIds.length; f++) {
+      selectedRowIdMap[String(opts.rowIds[f])] = true;
+    }
+  }
+
+  for (var i = 0; i < job.rows.length; i++) {
+    var row = job.rows[i];
+    if (!row || row.status === 'created') continue;
+    if (hasRowIdFilter) {
+      if (selectedRowIdMap[String(row.rowId)]) {
+        row.status = 'pending';
+        row.error = null;
+      } else if (row.status === 'failed' || row.status === 'pending') {
+        row.status = 'skipped';
+      }
+    } else if (retryFailed && row.status === 'failed') {
+      row.status = 'pending';
+      row.error = null;
+    }
+  }
+
+  recomputeBulkImportJobCounts(job);
+  if (job.pendingCount === 0) {
+    job.status =
+      job.failedCount > 0
+        ? job.importedCount > 0
+          ? 'completed_with_errors'
+          : 'failed'
+        : 'completed';
+    job.completedAt = Date.now();
+    job.updatedAt = Date.now();
+    await saveBulkImportJob(job);
+    return { ok: job.importedCount > 0, job: job };
+  }
+
+  job.status = 'running';
+  job.authFailed = false;
+  job.lastError = null;
+  job.updatedAt = Date.now();
+  await saveBulkImportJob(job);
+
+  var runPromise = runBulkImportJob(job.jobId, {
+    interactive: opts.interactive !== false,
+    recipientProfiles: opts.recipientProfiles,
+    referenceDate: opts.referenceDate,
+    storageOverride: opts.storageOverride,
+  });
+
+  if (opts.awaitCompletion === true) {
+    var finalRes = await runPromise;
+    return {
+      ok: Boolean(finalRes && finalRes.ok),
+      startedInBackground: true,
+      job: (finalRes && finalRes.job) || (await getBulkImportJob()) || job,
+      error: finalRes && finalRes.error ? finalRes.error : undefined,
+    };
+  }
+
+  return {
+    ok: true,
+    startedInBackground: true,
+    job: job,
+  };
+}
+
+async function getBulkImportStatus() {
+  if (bulkImportStartupRecoveryPromise) {
+    await bulkImportStartupRecoveryPromise;
+  }
+  var job = await getBulkImportJob();
+  return {
+    ok: true,
+    job: job,
+    inProgress: Boolean(inFlightBulkImportPromise || (job && job.status === 'running')),
+  };
 }
 
 /**
@@ -1187,6 +1848,7 @@ async function shouldRunSilentBackgroundSync() {
 
 if (typeof chrome !== 'undefined' && chrome.storage) {
   startupRecoveryPromise = recoverStaleSyncStateOnStartup();
+  bulkImportStartupRecoveryPromise = recoverStaleBulkImportStateOnStartup();
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime) {
@@ -1269,13 +1931,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           }
         });
       }
-      recoverStaleSyncStateOnStartup().then(function () {
-        shouldRunSilentBackgroundSync().then(function (canSync) {
-          if (canSync) {
-            performBackgroundSync();
-          }
-        });
-      });
+      Promise.all([recoverStaleSyncStateOnStartup(), recoverStaleBulkImportStateOnStartup()]).then(
+        function () {
+          shouldRunSilentBackgroundSync().then(function (canSync) {
+            if (canSync) {
+              performBackgroundSync();
+            }
+          });
+        }
+      );
     });
   }
 
@@ -1378,6 +2042,64 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           }
         })();
         return true; // Keep message channel open for async response
+      }
+
+      if (action === 'start_bulk_import') {
+        (async function () {
+          try {
+            var startRes = await startBulkImportJob({
+              format: message.format || 'csv',
+              rows: Array.isArray(message.rows) ? message.rows : [],
+              interactive: message.interactive !== false,
+              recipientProfiles: message.recipientProfiles,
+            });
+            sendResponse(startRes);
+          } catch (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        })();
+        return true;
+      }
+
+      if (action === 'get_bulk_import_status') {
+        (async function () {
+          try {
+            var statusRes = await getBulkImportStatus();
+            sendResponse(statusRes);
+          } catch (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        })();
+        return true;
+      }
+
+      if (action === 'resume_bulk_import') {
+        (async function () {
+          try {
+            var resumeRes = await resumeBulkImportJob({
+              interactive: message.interactive !== false,
+              retryFailed: message.retryFailed === true,
+              rowIds: Array.isArray(message.rowIds) ? message.rowIds : undefined,
+              recipientProfiles: message.recipientProfiles,
+            });
+            sendResponse(resumeRes);
+          } catch (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        })();
+        return true;
+      }
+
+      if (action === 'clear_bulk_import_job') {
+        (async function () {
+          try {
+            var clearRes = await clearBulkImportJob();
+            sendResponse(clearRes);
+          } catch (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        })();
+        return true;
       }
 
       if (action === 'open_calendar') {
@@ -1496,6 +2218,13 @@ if (typeof module !== 'undefined' && module.exports) {
     reconcileStaleSyncStatus: reconcileStaleSyncStatus,
     clearOrphanedSyncLockOnStartup: clearOrphanedSyncLockOnStartup,
     recoverStaleSyncStateOnStartup: recoverStaleSyncStateOnStartup,
+    recoverStaleBulkImportStateOnStartup: recoverStaleBulkImportStateOnStartup,
+    clearOrphanedBulkImportLockOnStartup: clearOrphanedBulkImportLockOnStartup,
+    startBulkImportJob: startBulkImportJob,
+    resumeBulkImportJob: resumeBulkImportJob,
+    getBulkImportStatus: getBulkImportStatus,
+    getBulkImportJob: getBulkImportJob,
+    clearBulkImportJob: clearBulkImportJob,
     openOrFocusGoogleCalendar: openOrFocusGoogleCalendar,
     updateToolbarBadge: updateToolbarBadge,
     recalculateToolbarBadge: recalculateToolbarBadge,
@@ -1507,6 +2236,10 @@ if (typeof module !== 'undefined' && module.exports) {
     SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
     SYNC_LOCK_KEY: SYNC_LOCK_KEY,
     SYNC_STATUS_KEY: SYNC_STATUS_KEY,
+    BULK_IMPORT_JOB_KEY: BULK_IMPORT_JOB_KEY,
+    BULK_IMPORT_LOCK_KEY: BULK_IMPORT_LOCK_KEY,
+    BULK_IMPORT_LOCK_STALE_MS: BULK_IMPORT_LOCK_STALE_MS,
+    BULK_IMPORT_LOCK_HEARTBEAT_INTERVAL_MS: BULK_IMPORT_LOCK_HEARTBEAT_INTERVAL_MS,
     OAUTH_CONSENTED_KEY: OAUTH_CONSENTED_KEY,
     SYNC_LOCK_STALE_MS: SYNC_LOCK_STALE_MS,
     SYNC_LOCK_HEARTBEAT_INTERVAL_MS: SYNC_LOCK_HEARTBEAT_INTERVAL_MS,

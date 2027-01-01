@@ -9330,6 +9330,7 @@
 
       renderAccountSection();
       await refreshCelebrations();
+      await rehydrateBulkImportState();
       if (tokenAvailable && (!loadedCelebrations || loadedCelebrations.length === 0)) {
         setStatusPill('connected');
       }
@@ -9355,6 +9356,106 @@
     var selectedQuickAddOccasion = 'birthday';
     var isQuickAddPanelOpen = false;
     var parsedImportState = null;
+    var BULK_IMPORT_JOB_KEY = 'yearly_bulk_import_job';
+    var activeBulkImportJobId = null;
+    var lastHandledCompletedBulkImportJobId = null;
+
+    function sendBulkImportMessage(payload) {
+      if (
+        typeof chrome === 'undefined' ||
+        !chrome.runtime ||
+        typeof chrome.runtime.sendMessage !== 'function'
+      ) {
+        return Promise.resolve(null);
+      }
+      return new Promise(function (resolve) {
+        try {
+          chrome.runtime.sendMessage(payload, function (response) {
+            if (chrome.runtime && chrome.runtime.lastError) {
+              resolve(null);
+              return;
+            }
+            if (response && typeof response === 'object') {
+              resolve(response);
+            } else {
+              resolve(null);
+            }
+          });
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    function getPopupChromeStorage() {
+      if (typeof AutoGifterChromeStorage !== 'undefined') return AutoGifterChromeStorage;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterChromeStorage) {
+        return globalThis.AutoGifterChromeStorage;
+      }
+      return null;
+    }
+
+    function readPersistedBulkImportJobDirect() {
+      var chromeStorage = getPopupChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        return chromeStorage.get('local', [BULK_IMPORT_JOB_KEY]).then(function (res) {
+          if (!res || !res.ok || !res.data) return null;
+          var job = res.data[BULK_IMPORT_JOB_KEY];
+          return job && typeof job === 'object' ? job : null;
+        });
+      }
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.storage &&
+        chrome.storage.local &&
+        typeof chrome.storage.local.get === 'function'
+      ) {
+        return new Promise(function (resolve) {
+          try {
+            chrome.storage.local.get([BULK_IMPORT_JOB_KEY], function (data) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve(null);
+                return;
+              }
+              var job = data && data[BULK_IMPORT_JOB_KEY];
+              resolve(job && typeof job === 'object' ? job : null);
+            });
+          } catch (_) {
+            resolve(null);
+          }
+        });
+      }
+      return Promise.resolve(null);
+    }
+
+    function clearPersistedBulkImportJob() {
+      return sendBulkImportMessage({ action: 'clear_bulk_import_job' }).then(function (res) {
+        if (res && typeof res === 'object') {
+          return res;
+        }
+        var chromeStorage = getPopupChromeStorage();
+        if (chromeStorage && chromeStorage.isAvailable('local', 'remove')) {
+          return chromeStorage.remove('local', [BULK_IMPORT_JOB_KEY]);
+        }
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.storage &&
+          chrome.storage.local &&
+          typeof chrome.storage.local.remove === 'function'
+        ) {
+          return new Promise(function (resolve) {
+            try {
+              chrome.storage.local.remove([BULK_IMPORT_JOB_KEY], function () {
+                resolve({ ok: true });
+              });
+            } catch (_) {
+              resolve({ ok: false });
+            }
+          });
+        }
+        return { ok: false };
+      });
+    }
 
     function getImportParser() {
       if (typeof window !== 'undefined' && window.YearlyImportParser) {
@@ -9825,11 +9926,19 @@
     function updateImportConfirmButtonLabel() {
       var confirmBtn = document.getElementById('importConfirmBtn');
       var clearBtn = document.getElementById('importClearBtn');
+      var isRunning = Boolean(parsedImportState && parsedImportState.isRunning);
       var isRetry = Boolean(parsedImportState && parsedImportState.isRetry);
+      var isInterrupted = Boolean(parsedImportState && parsedImportState.isInterrupted);
       if (clearBtn) {
-        clearBtn.textContent = isRetry ? 'Dismiss' : 'Clear';
+        clearBtn.textContent = isRetry || isInterrupted ? 'Dismiss' : 'Clear';
+        clearBtn.disabled = isRunning;
       }
       if (!confirmBtn) return;
+      if (isRunning) {
+        confirmBtn.textContent = 'Importing...';
+        confirmBtn.disabled = true;
+        return;
+      }
       var selectedCount = 0;
       if (parsedImportState && Array.isArray(parsedImportState.rows)) {
         for (var i = 0; i < parsedImportState.rows.length; i++) {
@@ -9838,8 +9947,12 @@
           }
         }
       }
-      confirmBtn.textContent =
-        (isRetry ? 'Retry Failed (' : 'Import Selected (') + selectedCount + ')';
+      var prefix = isInterrupted
+        ? 'Resume Import ('
+        : isRetry
+          ? 'Retry Failed ('
+          : 'Import Selected (';
+      confirmBtn.textContent = prefix + selectedCount + ')';
       confirmBtn.disabled = selectedCount === 0;
     }
 
@@ -9850,12 +9963,32 @@
       var listEl = document.getElementById('importPreviewList');
       var progressEl = document.getElementById('importProgressText');
       var clearBtn = document.getElementById('importClearBtn');
+      var isRunning = Boolean(parsed && parsed.isRunning);
       var isRetry = Boolean(parsed && parsed.isRetry);
+      var isInterrupted = Boolean(parsed && parsed.isInterrupted);
 
       if (!previewPanel || !listEl) return;
       if (progressEl) {
-        progressEl.textContent = '';
-        progressEl.classList.add('hidden');
+        if (isRunning) {
+          var completedRows =
+            typeof parsed.completedCount === 'number'
+              ? parsed.completedCount
+              : (parsed.importedCount || 0) + (parsed.failedCount || 0);
+          var totalRows =
+            typeof parsed.totalRows === 'number' ? parsed.totalRows : parsed.rows.length;
+          progressEl.textContent =
+            'Importing ' +
+            completedRows +
+            ' of ' +
+            totalRows +
+            '... (' +
+            (parsed.importedCount || 0) +
+            ' imported)';
+          progressEl.classList.remove('hidden');
+        } else {
+          progressEl.textContent = '';
+          progressEl.classList.add('hidden');
+        }
       }
 
       if (!parsed || !Array.isArray(parsed.rows) || parsed.rows.length === 0) {
@@ -9885,7 +10018,42 @@
 
       if (summaryEl) {
         summaryEl.innerHTML = '';
-        if (isRetry) {
+        if (isRunning) {
+          var runCompleted =
+            typeof parsed.completedCount === 'number'
+              ? parsed.completedCount
+              : (parsed.importedCount || 0) + (parsed.failedCount || 0);
+          var runTotal =
+            typeof parsed.totalRows === 'number' ? parsed.totalRows : parsed.rows.length;
+          summaryEl.textContent =
+            'Background import running: ' +
+            runCompleted +
+            ' of ' +
+            runTotal +
+            ' processed (' +
+            (parsed.importedCount || 0) +
+            ' imported' +
+            (parsed.failedCount > 0 ? ', ' + parsed.failedCount + ' failed' : '') +
+            ')';
+        } else if (isInterrupted) {
+          var interruptedImported =
+            typeof parsed.importedCount === 'number' && parsed.importedCount > 0
+              ? parsed.importedCount
+              : 0;
+          var remainingCount = parsed.rows.length;
+          if (interruptedImported > 0) {
+            var doneSpan = document.createElement('span');
+            doneSpan.textContent = interruptedImported + ' imported · ';
+            summaryEl.appendChild(doneSpan);
+          }
+          var remSpan = document.createElement('span');
+          remSpan.className = 'import-summary-resumable';
+          remSpan.textContent = remainingCount + ' remaining';
+          summaryEl.appendChild(remSpan);
+          var resumeSuffix = document.createElement('span');
+          resumeSuffix.textContent = ' — resume import';
+          summaryEl.appendChild(resumeSuffix);
+        } else if (isRetry) {
           var importedCount =
             typeof parsed.importedCount === 'number' && parsed.importedCount > 0
               ? parsed.importedCount
@@ -9936,7 +10104,7 @@
       listEl.innerHTML = '';
       for (var i = 0; i < parsed.rows.length; i++) {
         (function (row) {
-          var isFailedRow = Boolean(row.importError);
+          var isFailedRow = Boolean(row.importError) || row.jobStatus === 'failed';
           var rowEl = document.createElement('label');
           rowEl.className = isFailedRow
             ? 'import-preview-row import-preview-row--failed'
@@ -9945,7 +10113,7 @@
           var checkbox = document.createElement('input');
           checkbox.type = 'checkbox';
           checkbox.checked = Boolean(row.selected);
-          checkbox.disabled = !row.valid;
+          checkbox.disabled = isRunning || !row.valid;
           checkbox.addEventListener('change', function () {
             row.selected = Boolean(checkbox.checked);
             updateImportConfirmButtonLabel();
@@ -9959,7 +10127,13 @@
           nameSpan.textContent = row.recipientName || '(Missing name)';
 
           var badge = document.createElement('span');
-          if (isFailedRow) {
+          if (row.jobStatus === 'created') {
+            badge.className = 'import-row-badge created';
+            badge.textContent = 'Imported';
+          } else if (row.jobStatus === 'pending' && (isRunning || isInterrupted)) {
+            badge.className = 'import-row-badge pending';
+            badge.textContent = 'Pending';
+          } else if (isFailedRow) {
             badge.className = 'import-row-badge failed';
             badge.textContent = 'Failed';
           } else if (!row.valid) {
@@ -10011,7 +10185,7 @@
 
             var errorSpan = document.createElement('span');
             errorSpan.className = 'import-row-error';
-            errorSpan.textContent = String(row.importError);
+            errorSpan.textContent = String(row.importError || 'Failed to create celebration.');
             mainDiv.appendChild(errorSpan);
 
             rowEl.appendChild(checkbox);
@@ -10031,8 +10205,13 @@
       updateImportConfirmButtonLabel();
     }
 
-    function clearImportPreview() {
+    function clearImportPreview(options) {
+      var opts = options && typeof options === 'object' ? options : {};
+      var hadBackgroundJob = Boolean(
+        activeBulkImportJobId || (parsedImportState && parsedImportState.jobId)
+      );
       parsedImportState = null;
+      activeBulkImportJobId = null;
       var previewPanel = document.getElementById('importPreviewPanel');
       var listEl = document.getElementById('importPreviewList');
       var fileInput = document.getElementById('importFileInput');
@@ -10041,12 +10220,196 @@
       if (previewPanel) previewPanel.classList.add('hidden');
       if (listEl) listEl.innerHTML = '';
       if (fileInput) fileInput.value = '';
-      if (clearBtn) clearBtn.textContent = 'Clear';
+      if (clearBtn) {
+        clearBtn.textContent = 'Clear';
+        clearBtn.disabled = false;
+      }
       if (progressEl) {
         progressEl.textContent = '';
         progressEl.classList.add('hidden');
       }
       setCreatorFeedback('importFeedback', '', 'success');
+      if (hadBackgroundJob && opts.keepPersistedJob !== true) {
+        clearPersistedBulkImportJob();
+      }
+    }
+
+    function mapJobRowToPreviewRow(row) {
+      return {
+        rowId: row.rowId,
+        index: row.index,
+        rowNumber: row.rowNumber,
+        idempotencyKey: row.idempotencyKey,
+        recipientName: row.recipientName,
+        occasion: row.occasion,
+        month: row.month,
+        day: row.day,
+        year: row.year || row.originYear || null,
+        originYear: row.originYear || row.year || null,
+        turningAge: typeof row.turningAge === 'number' ? row.turningAge : null,
+        dateLabel: row.dateLabel || '',
+        repeatYearly: row.repeatYearly !== false,
+        valid: true,
+        isDuplicate: false,
+        duplicateReason: null,
+        error: null,
+        selected: row.status !== 'created',
+        jobStatus: row.status,
+        importError: row.status === 'failed' ? row.error || 'Failed to create celebration.' : null,
+      };
+    }
+
+    function applyBulkImportJobState(job) {
+      if (!job || typeof job !== 'object') {
+        return false;
+      }
+
+      var rows = Array.isArray(job.rows) ? job.rows : [];
+      var importedCount = typeof job.importedCount === 'number' ? job.importedCount : 0;
+      var failedCount = typeof job.failedCount === 'number' ? job.failedCount : 0;
+      var totalRows = typeof job.totalRows === 'number' ? job.totalRows : rows.length;
+
+      if (job.status === 'running') {
+        activeBulkImportJobId = job.jobId || null;
+        setQuickAddPanelOpen(true);
+        setActiveCreatorTab('import');
+        renderImportPreview({
+          jobId: job.jobId,
+          format: job.format || 'csv',
+          rows: rows.map(mapJobRowToPreviewRow),
+          validCount: rows.length,
+          duplicateCount: 0,
+          invalidCount: 0,
+          isRunning: true,
+          totalRows: totalRows,
+          completedCount: importedCount + failedCount,
+          importedCount: importedCount,
+          failedCount: failedCount,
+        });
+        return true;
+      }
+
+      if (job.status === 'completed') {
+        if (job.jobId && lastHandledCompletedBulkImportJobId === job.jobId) {
+          return false;
+        }
+        lastHandledCompletedBulkImportJobId = job.jobId || '__completed__';
+        if (importedCount > 0) {
+          isGoogleAuthorized = true;
+        }
+        clearImportPreview({ keepPersistedJob: true });
+        setQuickAddPanelOpen(false);
+        if (importedCount > 0) {
+          renderSyncFeedbackBanner(
+            'success',
+            'Imported ' +
+              importedCount +
+              ' celebration' +
+              (importedCount === 1 ? '' : 's') +
+              ' to Google Calendar.',
+            false
+          );
+        }
+        clearPersistedBulkImportJob();
+        return true;
+      }
+
+      if (job.status === 'interrupted') {
+        activeBulkImportJobId = job.jobId || null;
+        var remainingRows = rows
+          .filter(function (r) {
+            return r && (r.status === 'pending' || r.status === 'failed');
+          })
+          .map(mapJobRowToPreviewRow);
+        if (remainingRows.length === 0) {
+          clearPersistedBulkImportJob();
+          return false;
+        }
+        setQuickAddPanelOpen(true);
+        setActiveCreatorTab('import');
+        renderImportPreview({
+          jobId: job.jobId,
+          format: job.format || 'csv',
+          rows: remainingRows,
+          validCount: remainingRows.length,
+          duplicateCount: 0,
+          invalidCount: 0,
+          isInterrupted: true,
+          importedCount: importedCount,
+          failedCount: failedCount,
+        });
+        if (job.lastError) {
+          setCreatorFeedback('importFeedback', job.lastError, 'error');
+        }
+        return true;
+      }
+
+      if (job.status === 'completed_with_errors' || job.status === 'failed') {
+        activeBulkImportJobId = job.jobId || null;
+        var failedPreviewRows = rows
+          .filter(function (r) {
+            return r && r.status === 'failed';
+          })
+          .map(mapJobRowToPreviewRow);
+        setQuickAddPanelOpen(true);
+        setActiveCreatorTab('import');
+        if (importedCount > 0) {
+          isGoogleAuthorized = true;
+          renderSyncFeedbackBanner(
+            'success',
+            'Imported ' +
+              importedCount +
+              ' celebration' +
+              (importedCount === 1 ? '' : 's') +
+              ' to Google Calendar (' +
+              failedPreviewRows.length +
+              ' failed).',
+            false
+          );
+        }
+        if (failedPreviewRows.length > 0) {
+          renderImportPreview({
+            jobId: job.jobId,
+            format: job.format || 'csv',
+            rows: failedPreviewRows,
+            validCount: failedPreviewRows.length,
+            duplicateCount: 0,
+            invalidCount: 0,
+            isRetry: true,
+            importedCount: importedCount,
+            failedCount: failedPreviewRows.length,
+          });
+        }
+        if (importedCount === 0) {
+          setCreatorFeedback(
+            'importFeedback',
+            job.lastError ||
+              'Could not import selected celebrations. Please check your Google Calendar connection.',
+            'error'
+          );
+        }
+        return true;
+      }
+
+      return false;
+    }
+
+    async function rehydrateBulkImportState() {
+      var persistedJob = await readPersistedBulkImportJobDirect();
+      if (!persistedJob) {
+        return false;
+      }
+      var job = persistedJob;
+      if (persistedJob.status === 'running') {
+        var statusRes = await sendBulkImportMessage({ action: 'get_bulk_import_status' });
+        if (statusRes && statusRes.ok && statusRes.job) {
+          job = statusRes.job;
+        }
+      }
+      if (job) {
+        return applyBulkImportJobState(job);
+      }
+      return false;
     }
 
     function handleImportFileContent(fileName, content) {
@@ -10114,6 +10477,77 @@
         return { ok: false, importedCount: 0, failedCount: 0 };
       }
 
+      var currentFormat = parsedImportState.format || 'csv';
+      var isBackgroundResume = Boolean(
+        parsedImportState.jobId && (parsedImportState.isRetry || parsedImportState.isInterrupted)
+      );
+
+      // Primary: Delegate bulk import to MV3 background service worker with persisted checkpoints
+      var bgPayload;
+      if (isBackgroundResume) {
+        bgPayload = {
+          action: 'resume_bulk_import',
+          interactive: true,
+          retryFailed: Boolean(parsedImportState.isRetry),
+          rowIds: selectedRows
+            .map(function (r) {
+              return r.rowId;
+            })
+            .filter(Boolean),
+          recipientProfiles: loadedRecipientProfiles,
+        };
+      } else {
+        bgPayload = {
+          action: 'start_bulk_import',
+          format: currentFormat,
+          interactive: true,
+          recipientProfiles: loadedRecipientProfiles,
+          rows: selectedRows.map(function (row) {
+            return {
+              index: row.index,
+              rowNumber: row.rowNumber,
+              recipientName: row.recipientName,
+              occasion: row.occasion,
+              month: row.month,
+              day: row.day,
+              year: row.year || null,
+              originYear: row.originYear || row.year || null,
+              turningAge: typeof row.turningAge === 'number' ? row.turningAge : null,
+              dateLabel: row.dateLabel || '',
+              repeatYearly: row.repeatYearly !== false,
+              includeGiftLinks: true,
+            };
+          }),
+        };
+      }
+
+      var bgRes = await sendBulkImportMessage(bgPayload);
+      if (bgRes && typeof bgRes === 'object') {
+        if (bgRes.job) {
+          applyBulkImportJobState(bgRes.job);
+        }
+        if (bgRes.ok) {
+          return {
+            ok: true,
+            startedInBackground: true,
+            jobId: bgRes.job ? bgRes.job.jobId : null,
+            importedCount: bgRes.job ? bgRes.job.importedCount || 0 : 0,
+            failedCount: bgRes.job ? bgRes.job.failedCount || 0 : 0,
+          };
+        }
+        setCreatorFeedback(
+          'importFeedback',
+          bgRes.error || 'Could not start background import.',
+          'error'
+        );
+        return {
+          ok: false,
+          startedInBackground: false,
+          importedCount: bgRes.job ? bgRes.job.importedCount || 0 : 0,
+          failedCount: bgRes.job ? bgRes.job.failedCount || 0 : selectedRows.length,
+        };
+      }
+
       var storage = getStorage();
       if (!storage || typeof storage.createCelebrationEvent !== 'function') {
         setCreatorFeedback('importFeedback', 'Calendar storage unavailable.', 'error');
@@ -10130,7 +10564,6 @@
       var createdCelebrations = [];
       var failedRows = [];
       var failedCount = 0;
-      var currentFormat = parsedImportState.format || 'csv';
 
       try {
         if (progressEl) {
@@ -10576,6 +11009,14 @@
             syncToolbarBadge(currentSettings);
             renderCelebrationsPage();
           }
+          if (changes[BULK_IMPORT_JOB_KEY]) {
+            var nextImportJob = changes[BULK_IMPORT_JOB_KEY].newValue;
+            if (nextImportJob && typeof nextImportJob === 'object') {
+              applyBulkImportJobState(nextImportJob);
+            } else if (activeBulkImportJobId) {
+              clearImportPreview({ keepPersistedJob: true });
+            }
+          }
           if (changes.recipientRegion && changes.recipientRegion.newValue) {
             var nextLocalRegion = normalizePopupRegion(
               changes.recipientRegion.newValue,
@@ -10697,6 +11138,8 @@
       handleImportFileContent: handleImportFileContent,
       handleImportConfirm: handleImportConfirm,
       clearImportPreview: clearImportPreview,
+      rehydrateBulkImportState: rehydrateBulkImportState,
+      applyBulkImportJobState: applyBulkImportJobState,
       updateSyncProgress: updateSyncProgress,
       createIconText: createIconText,
       parsePopupViewParam: parsePopupViewParam,
