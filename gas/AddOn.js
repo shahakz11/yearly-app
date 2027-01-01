@@ -8321,6 +8321,21 @@ function buildCelebrationCard(
       : savedProfileForCatalog && typeof savedProfileForCatalog.deliveryZip === 'string'
         ? savedProfileForCatalog.deliveryZip
         : '';
+  var activeShippingAddress =
+    greetingOptions && greetingOptions.shippingAddress !== undefined
+      ? sanitizeGasShippingAddress(greetingOptions.shippingAddress)
+      : sanitizeGasShippingAddress(
+          savedProfileForCatalog && savedProfileForCatalog.shippingAddress
+        );
+  var activeRecipientPhone =
+    greetingOptions && greetingOptions.recipientPhone !== undefined
+      ? sanitizeGasRecipientPhone(greetingOptions.recipientPhone)
+      : sanitizeGasRecipientPhone(savedProfileForCatalog && savedProfileForCatalog.recipientPhone);
+  if (activeShippingAddress && activeShippingAddress.postalCode && !activeDeliveryZip) {
+    activeDeliveryZip = activeShippingAddress.postalCode;
+  }
+  var formattedCheckoutAddress = formatGasShippingAddress(activeShippingAddress);
+  var hasSavedShippingDetails = Boolean(formattedCheckoutAddress || activeRecipientPhone);
   var activeFloralPrefs =
     greetingOptions && greetingOptions.floralPreferences !== undefined
       ? sanitizeGasFloralPreferences(greetingOptions.floralPreferences)
@@ -9081,6 +9096,44 @@ function buildCelebrationCard(
       );
     }
 
+    if (hasSavedShippingDetails) {
+      addFloristWidget(
+        CardService.newDecoratedText()
+          .setTopLabel('📋 Ready for FloristOne Checkout')
+          .setText('<b>Checkout Copy Summary</b>')
+          .setBottomLabel('Select & copy details below before opening FloristOne.')
+          .setWrapText(true)
+      );
+      if (typeof CardService.newTextInput === 'function') {
+        if (formattedCheckoutAddress) {
+          addFloristWidget(
+            CardService.newTextInput()
+              .setFieldName('checkoutCopyAddress')
+              .setTitle('Full Shipping Address (copy)')
+              .setMultiline(true)
+              .setValue(formattedCheckoutAddress)
+          );
+        }
+        if (activeRecipientPhone) {
+          addFloristWidget(
+            CardService.newTextInput()
+              .setFieldName('checkoutCopyPhone')
+              .setTitle('Recipient Phone (copy)')
+              .setValue(activeRecipientPhone)
+          );
+        }
+        if (suggestedGreeting) {
+          addFloristWidget(
+            CardService.newTextInput()
+              .setFieldName('checkoutCopyCardNote')
+              .setTitle('Card Note (copy)')
+              .setMultiline(true)
+              .setValue(suggestedGreeting)
+          );
+        }
+      }
+    }
+
     bestsellers.slice(0, 3).forEach(function (item, index) {
       // 1. Bouquet Thumbnail Image
       if (typeof CardService.newImage === 'function' && (item.thumbnailImage || item.detailImage)) {
@@ -9566,10 +9619,66 @@ function buildCelebrationCard(
 
     if (typeof CardService.newTextInput === 'function') {
       floralFilterSection.addWidget(
+        CardService.newDecoratedText()
+          .setTopLabel('📦 Recipient Delivery Details')
+          .setText(
+            hasSavedShippingDetails
+              ? '<b>Saved for FloristOne checkout</b>'
+              : '<b>Save address & phone once for faster checkout</b>'
+          )
+          .setWrapText(true)
+      );
+      floralFilterSection.addWidget(
+        CardService.newTextInput()
+          .setFieldName('shippingStreet')
+          .setTitle('Street Address')
+          .setValue(activeShippingAddress ? activeShippingAddress.street : '')
+      );
+      floralFilterSection.addWidget(
+        CardService.newTextInput()
+          .setFieldName('shippingUnit')
+          .setTitle('Apt / Unit (optional)')
+          .setValue(activeShippingAddress ? activeShippingAddress.unit : '')
+      );
+      floralFilterSection.addWidget(
+        CardService.newTextInput()
+          .setFieldName('shippingCity')
+          .setTitle('City')
+          .setValue(activeShippingAddress ? activeShippingAddress.city : '')
+      );
+      floralFilterSection.addWidget(
+        CardService.newTextInput()
+          .setFieldName('shippingState')
+          .setTitle('State / Province')
+          .setValue(activeShippingAddress ? activeShippingAddress.state : '')
+      );
+      floralFilterSection.addWidget(
         CardService.newTextInput()
           .setFieldName('deliveryZip')
           .setTitle('Recipient ZIP / Postal Code (US & Canada)')
-          .setValue(activeDeliveryZip)
+          .setValue(
+            activeShippingAddress && activeShippingAddress.postalCode
+              ? activeShippingAddress.postalCode
+              : activeDeliveryZip
+          )
+      );
+      floralFilterSection.addWidget(
+        CardService.newTextInput()
+          .setFieldName('recipientPhone')
+          .setTitle('Recipient Phone')
+          .setValue(activeRecipientPhone)
+      );
+      floralFilterSection.addWidget(
+        CardService.newButtonSet().addButton(
+          CardService.newTextButton()
+            .setText('Save Delivery Details')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onSaveRecipientProfile')
+                .setParameters(greetingActionParams)
+            )
+        )
       );
     }
 
@@ -12005,6 +12114,12 @@ var RECIPIENT_PROFILES_PROP_KEY = 'AUTOGIFTER_RECIPIENT_PROFILES';
 var MAX_GAS_RECIPIENT_NOTE_LENGTH = 300;
 var MAX_GAS_RECIPIENT_TAGS = 10;
 var MAX_GAS_RECIPIENT_TAG_LENGTH = 40;
+var MAX_GAS_SHIPPING_STREET_LENGTH = 100;
+var MAX_GAS_SHIPPING_UNIT_LENGTH = 30;
+var MAX_GAS_SHIPPING_CITY_LENGTH = 60;
+var MAX_GAS_SHIPPING_STATE_LENGTH = 30;
+var MAX_GAS_SHIPPING_POSTAL_LENGTH = 16;
+var MAX_GAS_RECIPIENT_PHONE_LENGTH = 30;
 var MAX_GAS_RECIPIENT_PROFILES_BYTES = 7500;
 var GAS_PROFILE_TONES = ['warm', 'fun', 'formal'];
 var GAS_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
@@ -12098,6 +12213,55 @@ function sanitizeGasFloralPreferences(rawPrefs) {
   };
 }
 
+function sanitizeGasShippingField(value, maxLen) {
+  if (value === null || value === undefined) return '';
+  var raw = String(value);
+  var out = '';
+  for (var i = 0; i < raw.length; i++) {
+    var code = raw.charCodeAt(i);
+    out += code < 32 || code === 127 ? ' ' : raw.charAt(i);
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, maxLen).trim();
+}
+
+function sanitizeGasRecipientPhone(rawPhone) {
+  return sanitizeGasShippingField(rawPhone, MAX_GAS_RECIPIENT_PHONE_LENGTH);
+}
+
+function sanitizeGasShippingAddress(rawAddress) {
+  if (!rawAddress || typeof rawAddress !== 'object' || Array.isArray(rawAddress)) {
+    return null;
+  }
+  var street = sanitizeGasShippingField(rawAddress.street, MAX_GAS_SHIPPING_STREET_LENGTH);
+  var unit = sanitizeGasShippingField(rawAddress.unit, MAX_GAS_SHIPPING_UNIT_LENGTH);
+  var city = sanitizeGasShippingField(rawAddress.city, MAX_GAS_SHIPPING_CITY_LENGTH);
+  var state = sanitizeGasShippingField(rawAddress.state, MAX_GAS_SHIPPING_STATE_LENGTH);
+  var postalCode = sanitizeGasDeliveryZip(
+    sanitizeGasShippingField(rawAddress.postalCode, MAX_GAS_SHIPPING_POSTAL_LENGTH)
+  );
+  if (!street && !unit && !city && !state && !postalCode) {
+    return null;
+  }
+  return {
+    street: street,
+    unit: unit,
+    city: city,
+    state: state,
+    postalCode: postalCode,
+  };
+}
+
+function formatGasShippingAddress(rawAddress) {
+  var addr = sanitizeGasShippingAddress(rawAddress);
+  if (!addr) return '';
+  var line1 = addr.street && addr.unit ? addr.street + ', ' + addr.unit : addr.street || addr.unit;
+  var cityState = addr.city && addr.state ? addr.city + ', ' + addr.state : addr.city || addr.state;
+  var line2 =
+    cityState && addr.postalCode ? cityState + ' ' + addr.postalCode : cityState || addr.postalCode;
+  if (line1 && line2) return line1 + '\n' + line2;
+  return line1 || line2 || '';
+}
+
 function sanitizeGasRecipientProfile(raw) {
   if (!raw || typeof raw !== 'object') return null;
   var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -12108,10 +12272,17 @@ function sanitizeGasRecipientProfile(raw) {
     typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_GAS_RECIPIENT_NOTE_LENGTH) : '';
   var tags = sanitizeGasRecipientTags(raw.tags);
   var deliveryZip = sanitizeGasDeliveryZip(raw.deliveryZip);
+  var shippingAddress = sanitizeGasShippingAddress(raw.shippingAddress);
+  if (shippingAddress && shippingAddress.postalCode) {
+    deliveryZip = shippingAddress.postalCode;
+  } else if (shippingAddress && deliveryZip) {
+    shippingAddress.postalCode = deliveryZip;
+  }
+  var recipientPhone = sanitizeGasRecipientPhone(raw.recipientPhone);
   var floralPreferences = sanitizeGasFloralPreferences(raw.floralPreferences);
   var updatedAt =
     typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
-  return {
+  var profile = {
     tone: tone,
     relationship: relationship,
     notes: notes,
@@ -12120,6 +12291,13 @@ function sanitizeGasRecipientProfile(raw) {
     floralPreferences: floralPreferences,
     updatedAt: updatedAt,
   };
+  if (shippingAddress) {
+    profile.shippingAddress = shippingAddress;
+  }
+  if (recipientPhone) {
+    profile.recipientPhone = recipientPhone;
+  }
+  return profile;
 }
 
 /**
@@ -12182,6 +12360,32 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
     ? sanitizeGasRecipientProfile(map[key])
     : null;
   var input = patch && typeof patch === 'object' ? patch : {};
+  var nextShippingAddress =
+    input.shippingAddress !== undefined
+      ? sanitizeGasShippingAddress(input.shippingAddress)
+      : existing
+        ? sanitizeGasShippingAddress(existing.shippingAddress)
+        : null;
+  var nextDeliveryZip =
+    input.deliveryZip !== undefined
+      ? sanitizeGasDeliveryZip(input.deliveryZip)
+      : existing
+        ? existing.deliveryZip
+        : '';
+  if (input.shippingAddress !== undefined && input.deliveryZip === undefined) {
+    nextDeliveryZip = nextShippingAddress ? nextShippingAddress.postalCode : '';
+  } else if (input.deliveryZip !== undefined && input.shippingAddress === undefined) {
+    if (nextShippingAddress) {
+      nextShippingAddress.postalCode = nextDeliveryZip;
+      nextShippingAddress = sanitizeGasShippingAddress(nextShippingAddress);
+    }
+  }
+  var nextRecipientPhone =
+    input.recipientPhone !== undefined
+      ? sanitizeGasRecipientPhone(input.recipientPhone)
+      : existing
+        ? sanitizeGasRecipientPhone(existing.recipientPhone)
+        : '';
   var merged = sanitizeGasRecipientProfile({
     tone: input.tone !== undefined ? input.tone : existing ? existing.tone : 'warm',
     relationship:
@@ -12192,8 +12396,9 @@ function saveGasRecipientProfile(recipientName, patch, preloadedUserProps) {
           : 'friend',
     notes: input.notes !== undefined ? input.notes : existing ? existing.notes : '',
     tags: input.tags !== undefined ? input.tags : existing ? existing.tags : [],
-    deliveryZip:
-      input.deliveryZip !== undefined ? input.deliveryZip : existing ? existing.deliveryZip : '',
+    deliveryZip: nextDeliveryZip,
+    shippingAddress: nextShippingAddress,
+    recipientPhone: nextRecipientPhone,
     floralPreferences:
       input.floralPreferences !== undefined
         ? input.floralPreferences
@@ -12683,6 +12888,67 @@ function onSaveRecipientProfile(e) {
           Object.prototype.hasOwnProperty.call(e.formInput, 'floralStemType') ||
           Object.prototype.hasOwnProperty.call(e.formInput, 'floralAttributes'))))
   );
+  var hasCardFormField = function (fieldName) {
+    return Boolean(
+      e &&
+      ((e.commonEventObject &&
+        e.commonEventObject.formInputs &&
+        Object.prototype.hasOwnProperty.call(e.commonEventObject.formInputs, fieldName)) ||
+        (e.formInputs && Object.prototype.hasOwnProperty.call(e.formInputs, fieldName)) ||
+        (e.formInput && Object.prototype.hasOwnProperty.call(e.formInput, fieldName)))
+    );
+  };
+  var hasShippingFields =
+    hasCardFormField('shippingStreet') ||
+    hasCardFormField('shippingUnit') ||
+    hasCardFormField('shippingCity') ||
+    hasCardFormField('shippingState') ||
+    hasCardFormField('shippingPostalCode');
+  var hasPhoneField = hasCardFormField('recipientPhone');
+  var existingShipping =
+    existingProfile && existingProfile.shippingAddress ? existingProfile.shippingAddress : null;
+  var nextShippingAddress = hasShippingFields
+    ? sanitizeGasShippingAddress({
+        street: hasCardFormField('shippingStreet')
+          ? extractCardFormStringInput(e, 'shippingStreet')
+          : existingShipping
+            ? existingShipping.street
+            : '',
+        unit: hasCardFormField('shippingUnit')
+          ? extractCardFormStringInput(e, 'shippingUnit')
+          : existingShipping
+            ? existingShipping.unit
+            : '',
+        city: hasCardFormField('shippingCity')
+          ? extractCardFormStringInput(e, 'shippingCity')
+          : existingShipping
+            ? existingShipping.city
+            : '',
+        state: hasCardFormField('shippingState')
+          ? extractCardFormStringInput(e, 'shippingState')
+          : existingShipping
+            ? existingShipping.state
+            : '',
+        postalCode: hasCardFormField('shippingPostalCode')
+          ? extractCardFormStringInput(e, 'shippingPostalCode')
+          : existingShipping
+            ? existingShipping.postalCode
+            : deliveryZip,
+      })
+    : existingShipping;
+  if (hasCardFormField('shippingPostalCode')) {
+    var postalFromShipping = sanitizeGasDeliveryZip(
+      extractCardFormStringInput(e, 'shippingPostalCode')
+    );
+    if (postalFromShipping || !hasZipField) {
+      deliveryZip = postalFromShipping;
+    }
+  }
+  var nextRecipientPhone = hasPhoneField
+    ? sanitizeGasRecipientPhone(extractCardFormStringInput(e, 'recipientPhone'))
+    : existingProfile
+      ? sanitizeGasRecipientPhone(existingProfile.recipientPhone)
+      : '';
   var saved = saveGasRecipientProfile(
     recipientName,
     {
@@ -12695,6 +12961,8 @@ function onSaveRecipientProfile(e) {
           ? existingProfile.tags
           : [],
       deliveryZip: deliveryZip,
+      shippingAddress: nextShippingAddress,
+      recipientPhone: nextRecipientPhone,
       floralPreferences: hasAnyFloralFormField
         ? floralPrefs
         : existingProfile
@@ -15586,7 +15854,16 @@ if (typeof module !== 'undefined' && module.exports) {
     MAX_GAS_RECIPIENT_PROFILES_BYTES: MAX_GAS_RECIPIENT_PROFILES_BYTES,
     MAX_GAS_RECIPIENT_TAGS: MAX_GAS_RECIPIENT_TAGS,
     MAX_GAS_RECIPIENT_TAG_LENGTH: MAX_GAS_RECIPIENT_TAG_LENGTH,
+    MAX_GAS_SHIPPING_STREET_LENGTH: MAX_GAS_SHIPPING_STREET_LENGTH,
+    MAX_GAS_SHIPPING_UNIT_LENGTH: MAX_GAS_SHIPPING_UNIT_LENGTH,
+    MAX_GAS_SHIPPING_CITY_LENGTH: MAX_GAS_SHIPPING_CITY_LENGTH,
+    MAX_GAS_SHIPPING_STATE_LENGTH: MAX_GAS_SHIPPING_STATE_LENGTH,
+    MAX_GAS_SHIPPING_POSTAL_LENGTH: MAX_GAS_SHIPPING_POSTAL_LENGTH,
+    MAX_GAS_RECIPIENT_PHONE_LENGTH: MAX_GAS_RECIPIENT_PHONE_LENGTH,
     sanitizeGasRecipientTags: sanitizeGasRecipientTags,
+    sanitizeGasShippingAddress: sanitizeGasShippingAddress,
+    sanitizeGasRecipientPhone: sanitizeGasRecipientPhone,
+    formatGasShippingAddress: formatGasShippingAddress,
     sanitizeGasRecipientProfile: sanitizeGasRecipientProfile,
     sanitizeGasClaimLink: sanitizeGasClaimLink,
     normalizeGasRecipientKey: normalizeGasRecipientKey,

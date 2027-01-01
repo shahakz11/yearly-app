@@ -213,6 +213,12 @@
     var MAX_RECIPIENT_NOTE_LENGTH = 300;
     var MAX_RECIPIENT_TAGS = 10;
     var MAX_RECIPIENT_TAG_LENGTH = 40;
+    var MAX_SHIPPING_STREET_LENGTH = 100;
+    var MAX_SHIPPING_UNIT_LENGTH = 30;
+    var MAX_SHIPPING_CITY_LENGTH = 60;
+    var MAX_SHIPPING_STATE_LENGTH = 30;
+    var MAX_SHIPPING_POSTAL_LENGTH = 16;
+    var MAX_RECIPIENT_PHONE_LENGTH = 30;
     var MAX_RECIPIENT_PROFILES = 200;
     var VALID_PROFILE_TONES = ['warm', 'fun', 'formal'];
     var VALID_PROFILE_RELATIONSHIPS = ['friend', 'family', 'partner', 'colleague', 'client'];
@@ -1693,6 +1699,56 @@
       return fallback;
     }
 
+    function sanitizeShippingField(value, maxLen) {
+      if (value === null || value === undefined) return '';
+      var raw = String(value);
+      var cleaned = '';
+      for (var i = 0; i < raw.length; i++) {
+        var code = raw.charCodeAt(i);
+        cleaned += code < 32 || code === 127 ? ' ' : raw.charAt(i);
+      }
+      return cleaned.replace(/\s+/g, ' ').trim().slice(0, maxLen).trim();
+    }
+
+    function sanitizeRecipientPhone(rawPhone) {
+      return sanitizeShippingField(rawPhone, MAX_RECIPIENT_PHONE_LENGTH);
+    }
+
+    function sanitizeShippingAddress(rawAddress) {
+      if (!rawAddress || typeof rawAddress !== 'object' || Array.isArray(rawAddress)) {
+        return null;
+      }
+      var street = sanitizeShippingField(rawAddress.street, MAX_SHIPPING_STREET_LENGTH);
+      var unit = sanitizeShippingField(rawAddress.unit, MAX_SHIPPING_UNIT_LENGTH);
+      var city = sanitizeShippingField(rawAddress.city, MAX_SHIPPING_CITY_LENGTH);
+      var state = sanitizeShippingField(rawAddress.state, MAX_SHIPPING_STATE_LENGTH);
+      var postalCode = sanitizeDeliveryZip(
+        sanitizeShippingField(rawAddress.postalCode, MAX_SHIPPING_POSTAL_LENGTH)
+      );
+      if (!street && !unit && !city && !state && !postalCode) {
+        return null;
+      }
+      return {
+        street: street,
+        unit: unit,
+        city: city,
+        state: state,
+        postalCode: postalCode,
+      };
+    }
+
+    function cloneShippingAddress(addr) {
+      var sanitized = sanitizeShippingAddress(addr);
+      if (!sanitized) return null;
+      return {
+        street: sanitized.street,
+        unit: sanitized.unit,
+        city: sanitized.city,
+        state: sanitized.state,
+        postalCode: sanitized.postalCode,
+      };
+    }
+
     function sanitizeRecipientProfile(raw) {
       if (!raw || typeof raw !== 'object') return null;
       var rawTone = typeof raw.tone === 'string' ? raw.tone.trim().toLowerCase() : '';
@@ -1704,6 +1760,13 @@
         typeof raw.notes === 'string' ? raw.notes.trim().slice(0, MAX_RECIPIENT_NOTE_LENGTH) : '';
       var tags = sanitizeRecipientTags(raw.tags);
       var deliveryZip = sanitizeDeliveryZip(raw.deliveryZip);
+      var shippingAddress = sanitizeShippingAddress(raw.shippingAddress);
+      if (shippingAddress && shippingAddress.postalCode) {
+        deliveryZip = shippingAddress.postalCode;
+      } else if (shippingAddress && deliveryZip) {
+        shippingAddress.postalCode = deliveryZip;
+      }
+      var recipientPhone = sanitizeRecipientPhone(raw.recipientPhone);
       var floralPreferences = sanitizeProfileFloralPreferences(raw.floralPreferences);
       var reminderDays = sanitizeReminderDaysOverride(raw.reminderDays);
       var updatedAt =
@@ -1717,6 +1780,12 @@
         floralPreferences: floralPreferences,
         updatedAt: updatedAt,
       };
+      if (shippingAddress) {
+        profile.shippingAddress = shippingAddress;
+      }
+      if (recipientPhone) {
+        profile.recipientPhone = recipientPhone;
+      }
       if (reminderDays) {
         profile.reminderDays = reminderDays;
       }
@@ -1734,6 +1803,14 @@
         floralPreferences: cloneFloralPreferences(profile.floralPreferences),
         updatedAt: profile.updatedAt,
       };
+      var addrCopy = cloneShippingAddress(profile.shippingAddress);
+      if (addrCopy) {
+        copy.shippingAddress = addrCopy;
+      }
+      var phoneCopy = sanitizeRecipientPhone(profile.recipientPhone);
+      if (phoneCopy) {
+        copy.recipientPhone = phoneCopy;
+      }
       var customDays = sanitizeReminderDaysOverride(profile.reminderDays);
       if (customDays) {
         copy.reminderDays = customDays;
@@ -2587,12 +2664,34 @@
         updatedAt: Date.now(),
       };
       var input = patch && typeof patch === 'object' ? patch : {};
+      var nextShippingAddress =
+        input.shippingAddress !== undefined
+          ? sanitizeShippingAddress(input.shippingAddress)
+          : cloneShippingAddress(existing.shippingAddress);
+      var nextDeliveryZip =
+        input.deliveryZip !== undefined
+          ? sanitizeDeliveryZip(input.deliveryZip)
+          : existing.deliveryZip;
+      if (input.shippingAddress !== undefined && input.deliveryZip === undefined) {
+        nextDeliveryZip = nextShippingAddress ? nextShippingAddress.postalCode : '';
+      } else if (input.deliveryZip !== undefined && input.shippingAddress === undefined) {
+        if (nextShippingAddress) {
+          nextShippingAddress.postalCode = nextDeliveryZip;
+          nextShippingAddress = sanitizeShippingAddress(nextShippingAddress);
+        }
+      }
+      var nextRecipientPhone =
+        input.recipientPhone !== undefined
+          ? sanitizeRecipientPhone(input.recipientPhone)
+          : sanitizeRecipientPhone(existing.recipientPhone);
       var merged = sanitizeRecipientProfile({
         tone: input.tone !== undefined ? input.tone : existing.tone,
         relationship: input.relationship !== undefined ? input.relationship : existing.relationship,
         notes: input.notes !== undefined ? input.notes : existing.notes,
         tags: input.tags !== undefined ? input.tags : existing.tags,
-        deliveryZip: input.deliveryZip !== undefined ? input.deliveryZip : existing.deliveryZip,
+        deliveryZip: nextDeliveryZip,
+        shippingAddress: nextShippingAddress,
+        recipientPhone: nextRecipientPhone,
         floralPreferences:
           input.floralPreferences !== undefined
             ? input.floralPreferences
@@ -8243,6 +8342,15 @@
       BACKUP_SCHEMA_VERSION: BACKUP_SCHEMA_VERSION,
       MAX_RECIPIENT_NOTE_LENGTH: MAX_RECIPIENT_NOTE_LENGTH,
       MAX_RECIPIENT_TAGS: MAX_RECIPIENT_TAGS,
+      MAX_SHIPPING_STREET_LENGTH: MAX_SHIPPING_STREET_LENGTH,
+      MAX_SHIPPING_UNIT_LENGTH: MAX_SHIPPING_UNIT_LENGTH,
+      MAX_SHIPPING_CITY_LENGTH: MAX_SHIPPING_CITY_LENGTH,
+      MAX_SHIPPING_STATE_LENGTH: MAX_SHIPPING_STATE_LENGTH,
+      MAX_SHIPPING_POSTAL_LENGTH: MAX_SHIPPING_POSTAL_LENGTH,
+      MAX_RECIPIENT_PHONE_LENGTH: MAX_RECIPIENT_PHONE_LENGTH,
+      sanitizeShippingAddress: sanitizeShippingAddress,
+      sanitizeRecipientPhone: sanitizeRecipientPhone,
+      sanitizeRecipientProfile: sanitizeRecipientProfile,
       OVERDUE_LOOKBACK_DAYS: OVERDUE_LOOKBACK_DAYS,
       SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
       SNOOZE_ALARM_PREFIX: SNOOZE_ALARM_PREFIX,
