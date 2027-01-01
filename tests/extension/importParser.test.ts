@@ -288,4 +288,185 @@ describe('Client-Side CSV & ICS Celebration Import Parser (extension/popup/impor
       });
     });
   });
+
+  describe('Google Contacts CSV parsing', () => {
+    it('parses wide 20+ column Google Contacts CSV with split names, Birthday, Event 1 columns, yearless dates, and skipped no-birthday contacts', () => {
+      const refDate = new Date(2026, 0, 10);
+      const googleCsv = [
+        'First Name,Middle Name,Last Name,Phonetic First Name,Phonetic Middle Name,Phonetic Last Name,Name Prefix,Name Suffix,Nickname,File As,Organization Name,Organization Title,Organization Department,Birthday,Notes,Photo,Labels,E-mail 1 - Label,E-mail 1 - Value,Event 1 - Label,Event 1 - Value',
+        'Alice,Marie,Smith,,,,,,,,,,,1990-07-22,,,,,,alice@example.com,,',
+        'Bob,,Jones,,,,,,,,,,,--04-15,,,,,,bob@example.com,,',
+        'Clara,,Wu,,,,,,,,,,,,,,,,clara@example.com,Anniversary,2018-09-22',
+        'David,,Kim,,,,,,,,,,,,,,,,david@example.com,,',
+        'Eve,,NoBday,,,,,,,,,,,,,,,,eve@example.com,,',
+      ].join('\n');
+
+      const res = ImportParser.parseImportFileContent('contacts.csv', googleCsv, [], {
+        referenceDate: refDate,
+      });
+
+      expect(res.format).toBe('csv');
+      expect(res.validCount).toBe(3);
+      expect(res.duplicateCount).toBe(0);
+      expect(res.invalidCount).toBe(0);
+      expect(res.skippedNoDateCount).toBe(2);
+
+      expect(res.rows[0]).toMatchObject({
+        recipientName: 'Alice Marie Smith',
+        occasion: 'birthday',
+        month: 7,
+        day: 22,
+        originYear: 1990,
+        turningAge: 36,
+        repeatYearly: true,
+        valid: true,
+        selected: true,
+      });
+      expect(res.rows[1]).toMatchObject({
+        recipientName: 'Bob Jones',
+        occasion: 'birthday',
+        month: 4,
+        day: 15,
+        originYear: null,
+        turningAge: null,
+        valid: true,
+        selected: true,
+      });
+      expect(res.rows[2]).toMatchObject({
+        recipientName: 'Clara Wu',
+        occasion: 'anniversary',
+        month: 9,
+        day: 22,
+        originYear: 2018,
+        turningAge: 8,
+        valid: true,
+        selected: true,
+      });
+    });
+
+    it('recognizes Given Name and Family Name headers and handles contacts with both Birthday and Event 1', () => {
+      const csv = [
+        'Given Name,Family Name,Birthday,Event 1 - Label,Event 1 - Value',
+        'Maya,Lin,1992-05-14,Anniversary,--10-08',
+        'NoDate,Person,,,',
+      ].join('\n');
+
+      const res = ImportParser.parseCsvCelebrations(csv, []);
+      expect(res.validCount).toBe(2);
+      expect(res.invalidCount).toBe(0);
+      expect(res.skippedNoDateCount).toBe(1);
+      expect(res.rows[0]).toMatchObject({
+        recipientName: 'Maya Lin',
+        occasion: 'birthday',
+        month: 5,
+        day: 14,
+      });
+      expect(res.rows[1]).toMatchObject({
+        recipientName: 'Maya Lin',
+        occasion: 'anniversary',
+        month: 10,
+        day: 8,
+      });
+    });
+  });
+
+  describe('vCard 3.0 & 4.0 (.vcf) parsing', () => {
+    it('auto-detects .vcf and BEGIN:VCARD, unfolds RFC 6350 folded lines, parses FN/N, BDAY, ANNIVERSARY, yearless --MMDD, and skips no-birthday cards', () => {
+      const refDate = new Date(2026, 0, 10);
+      const vcf = [
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'FN:Alice',
+        '  Smith',
+        'BDAY:1990-07-22',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'N:Jones;Bob;Ray;;',
+        'BDAY:--0415',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:Clara\\, Wu',
+        'BDAY;VALUE=DATE:19881103',
+        'ANNIVERSARY;VALUE=DATE:2019-09-22',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:Apple Yearless',
+        'item1.BDAY;X-APPLE-OMIT-YEAR=1604:1604-06-18',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:No Birthday Contact',
+        'EMAIL:nobday@example.com',
+        'END:VCARD',
+      ].join('\r\n');
+
+      const res = ImportParser.parseImportFileContent('apple-contacts.vcf', vcf, [], {
+        referenceDate: refDate,
+      });
+
+      expect(res.format).toBe('vcard');
+      expect(res.validCount).toBe(5);
+      expect(res.duplicateCount).toBe(0);
+      expect(res.invalidCount).toBe(0);
+      expect(res.skippedNoDateCount).toBe(1);
+
+      expect(res.rows[0]).toMatchObject({
+        recipientName: 'Alice Smith',
+        occasion: 'birthday',
+        month: 7,
+        day: 22,
+        originYear: 1990,
+        turningAge: 36,
+        repeatYearly: true,
+      });
+      expect(res.rows[1]).toMatchObject({
+        recipientName: 'Bob Ray Jones',
+        occasion: 'birthday',
+        month: 4,
+        day: 15,
+        originYear: null,
+        turningAge: null,
+      });
+      expect(res.rows[2]).toMatchObject({
+        recipientName: 'Clara, Wu',
+        occasion: 'birthday',
+        month: 11,
+        day: 3,
+        originYear: 1988,
+      });
+      expect(res.rows[3]).toMatchObject({
+        recipientName: 'Clara, Wu',
+        occasion: 'anniversary',
+        month: 9,
+        day: 22,
+        originYear: 2019,
+        turningAge: 7,
+      });
+      expect(res.rows[4]).toMatchObject({
+        recipientName: 'Apple Yearless',
+        occasion: 'birthday',
+        month: 6,
+        day: 18,
+        originYear: null,
+        turningAge: null,
+      });
+    });
+
+    it('detects BEGIN:VCARD even when filename does not end in .vcf and parses yearless --MM-DD dates', () => {
+      const vcf = 'BEGIN:VCARD\nVERSION:4.0\nFN:Monica Friend\nBDAY:--08-09\nEND:VCARD\n';
+      const res = ImportParser.parseImportFileContent('export.txt', vcf, []);
+      expect(res.format).toBe('vcard');
+      expect(res.validCount).toBe(1);
+      expect(res.rows[0]).toMatchObject({
+        recipientName: 'Monica Friend',
+        occasion: 'birthday',
+        month: 8,
+        day: 9,
+        originYear: null,
+      });
+    });
+  });
 });

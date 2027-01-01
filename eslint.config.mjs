@@ -93,6 +93,7 @@ export default [
         define: 'readonly',
         AutoGifterCore: 'readonly',
         AutoGifterPartnerConfig: 'readonly',
+        AutoGifterChromeStorage: 'readonly',
         AutoGifterStorage: 'readonly',
         AutoGifterTelemetry: 'readonly',
         AutoGifterDialogController: 'readonly',

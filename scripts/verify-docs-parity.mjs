@@ -1223,7 +1223,18 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       const graphNodes = parsedBlocks.flatMap((parsed) =>
         Array.isArray(parsed['@graph']) ? parsed['@graph'] : []
       );
-      const hasWebPage = graphNodes.some((n) => n && n['@type'] === 'WebPage' && n.url && n.name);
+      const hasQuizNode = graphNodes.some(
+        (n) =>
+          n && (n['@type'] === 'Quiz' || (Array.isArray(n['@type']) && n['@type'].includes('Quiz')))
+      );
+      const webPageNode = graphNodes.find((n) => n && n['@type'] === 'WebPage' && n.url && n.name);
+      const webPageRefsAppById = Boolean(
+        webPageNode &&
+        webPageNode.about &&
+        typeof webPageNode.about === 'object' &&
+        webPageNode.about['@id'] === APP_ENTITY_ID &&
+        Object.keys(webPageNode.about).length === 1
+      );
       const hasBreadcrumb = graphNodes.some(
         (n) =>
           n &&
@@ -1231,25 +1242,39 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
           Array.isArray(n.itemListElement) &&
           n.itemListElement.length >= 2
       );
-      const quizNode = graphNodes.find((n) => n && n['@type'] === 'Quiz' && n.url && n.name);
-      const quizRefsAppById =
-        quizNode &&
-        quizNode.about &&
-        typeof quizNode.about === 'object' &&
-        quizNode.about['@id'] === APP_ENTITY_ID &&
-        Object.keys(quizNode.about).length === 1;
+      const faqNode = graphNodes.find(
+        (n) =>
+          n &&
+          n['@type'] === 'FAQPage' &&
+          n['@id'] === 'https://yearly.click/quiz/#faq' &&
+          Array.isArray(n.mainEntity) &&
+          n.mainEntity.length >= 3 &&
+          n.mainEntity.every(
+            (q) =>
+              q &&
+              q['@type'] === 'Question' &&
+              typeof q.name === 'string' &&
+              q.name.trim().length > 0 &&
+              q.acceptedAnswer &&
+              typeof q.acceptedAnswer.text === 'string' &&
+              q.acceptedAnswer.text.trim().length > 0
+          )
+      );
 
-      if (hasWebPage && hasBreadcrumb && quizNode && quizRefsAppById) {
+      if (!hasQuizNode && webPageNode && webPageRefsAppById && hasBreadcrumb && faqNode) {
         pass(
-          'docs/quiz/index.html: valid @graph with WebPage, BreadcrumbList, and Quiz referencing #app by @id'
+          'docs/quiz/index.html: valid @graph with WebPage (referencing #app by @id), BreadcrumbList, and FAQPage without @type "Quiz"'
         );
       } else {
-        const missing = [];
-        if (!hasWebPage) missing.push('WebPage');
-        if (!hasBreadcrumb) missing.push('BreadcrumbList');
-        if (!quizNode) missing.push('Quiz');
-        if (quizNode && !quizRefsAppById) missing.push('Quiz.about @id-only reference to #app');
-        fail(`docs/quiz/index.html: JSON-LD @graph missing or invalid (${missing.join(', ')})`);
+        const issues = [];
+        if (hasQuizNode) issues.push('disallowed @type "Quiz"');
+        if (!webPageNode) issues.push('WebPage');
+        if (webPageNode && !webPageRefsAppById) {
+          issues.push('WebPage.about @id-only reference to #app');
+        }
+        if (!hasBreadcrumb) issues.push('BreadcrumbList');
+        if (!faqNode) issues.push('FAQPage (#faq with >=3 Question items)');
+        fail(`docs/quiz/index.html: JSON-LD @graph missing or invalid (${issues.join(', ')})`);
       }
     }
   }
