@@ -328,13 +328,18 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
     it('previews CSV rows with duplicate and invalid detection, then imports selected rows into chosen writable calendar', () => {
       seedMixedCalendars();
 
-      // Seed an existing birthday in Family Shared to verify deduplication
-      const nextYear = new Date().getFullYear() + 1;
+      // Seed an existing birthday in Family Shared within the upcoming 366-day scan window to verify deduplication
+      const now = new Date();
+      const thisYearMay14 = Date.UTC(now.getUTCFullYear(), 4, 14);
+      const sarahYear =
+        thisYearMay14 >= now.getTime() - 12 * 60 * 60 * 1000
+          ? now.getUTCFullYear()
+          : now.getUTCFullYear() + 1;
       MockCalendarAdvancedService.addEvent('family-shared@group.calendar.google.com', {
         id: 'existing_sarah',
         summary: "Sarah Chen's Birthday 🎂",
-        start: { date: `${nextYear}-05-14` },
-        end: { date: `${nextYear}-05-15` },
+        start: { date: `${sarahYear}-05-14` },
+        end: { date: `${sarahYear}-05-15` },
       });
 
       const csvText = [
