@@ -1021,6 +1021,24 @@ function performBackgroundSync(options) {
         var events = await filterIgnoredFromStorage(res.data.sync.events || []);
         res.data.sync.events = events;
         var completedAt = Date.now();
+        var isPartialFailure = Boolean(res.partialFailure || res.data.sync.partialFailure);
+        var failedCalendars = Array.isArray(res.failedCalendars)
+          ? res.failedCalendars
+          : Array.isArray(res.data.sync.failedCalendars)
+            ? res.data.sync.failedCalendars
+            : [];
+        if (isPartialFailure) {
+          reportBackgroundIssue(
+            'WARN',
+            'Background sync completed with partial calendar failures',
+            {
+              interactive: isInteractive,
+              days: syncDays,
+              failedCalendars: failedCalendars,
+              failedCount: failedCalendars.length,
+            }
+          );
+        }
         var freshHistory =
           storage && typeof storage.getCelebrationHistory === 'function'
             ? await storage.getCelebrationHistory().catch(function () {
@@ -1033,13 +1051,18 @@ function performBackgroundSync(options) {
         });
 
         if (chromeStorage) {
+          var syncStatusPayload = {
+            inProgress: false,
+            lastSyncTime: completedAt,
+            celebrationCount: events.length,
+            lastError: null,
+          };
+          if (isPartialFailure) {
+            syncStatusPayload.partialFailure = true;
+            syncStatusPayload.failedCalendars = failedCalendars;
+          }
           var syncStatePayload = {
-            yearly_sync_status: {
-              inProgress: false,
-              lastSyncTime: completedAt,
-              celebrationCount: events.length,
-              lastError: null,
-            },
+            yearly_sync_status: syncStatusPayload,
           };
           syncStatePayload[LAST_SYNC_AT_KEY] = completedAt;
           chromeStorage.set('local', syncStatePayload);

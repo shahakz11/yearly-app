@@ -260,6 +260,86 @@ describe('Background Service Worker (extension/background.js)', () => {
       });
     });
 
+    it('updates badge, LAST_SYNC_AT_KEY, yearly_sync_status, and logs WARN telemetry on partial OAuth sync', async () => {
+      const telemetryMock = {
+        log: jest.fn(),
+        captureError: jest.fn(),
+      };
+      (global as any).AutoGifterTelemetry = telemetryMock;
+      try {
+        const failedCalendars = [
+          {
+            calendarId: 'shared@group.calendar.google.com',
+            calendarName: 'Shared Team',
+            status: 403,
+            error: 'Google Calendar API error (HTTP 403)',
+          },
+        ];
+        mockStorage.fetchCalendarEventsViaOAuth.mockResolvedValueOnce({
+          ok: true,
+          partialFailure: true,
+          failedCalendars,
+          calendarsSucceeded: 1,
+          data: {
+            status: 'ok',
+            sync: {
+              calendarsScanned: 2,
+              calendarsSucceeded: 1,
+              partialFailure: true,
+              failedCalendars,
+              events: [
+                {
+                  id: 'fresh-1',
+                  recipientName: 'Elena',
+                  celebrationType: 'birthday',
+                  daysUntil: 2,
+                },
+                {
+                  id: 'cached-sec-1',
+                  calendarId: 'shared@group.calendar.google.com',
+                  recipientName: 'Marcus',
+                  celebrationType: 'birthday',
+                  daysUntil: 5,
+                },
+              ],
+            },
+          },
+        });
+
+        const res = await bg.performBackgroundSync({ interactive: false, force: true });
+
+        expect(res.ok).toBe(true);
+        expect(res.partialFailure).toBe(true);
+        expect(env.chrome.action._badgeText).toBe('2');
+        expect(env.chrome.action._badgeColor).toBe('#e11d48');
+        expect(typeof env.chrome.storage._localMap[bg.LAST_SYNC_AT_KEY]).toBe('number');
+        expect(env.chrome.storage._localMap.yearly_sync_status).toMatchObject({
+          inProgress: false,
+          celebrationCount: 2,
+          lastError: null,
+          partialFailure: true,
+          failedCalendars,
+        });
+        expect(typeof env.chrome.storage._localMap.yearly_sync_status.lastSyncTime).toBe('number');
+        expect(telemetryMock.captureError).not.toHaveBeenCalled();
+        expect(telemetryMock.log).toHaveBeenCalledWith(
+          'WARN',
+          'BackgroundWorker',
+          'Background sync completed with partial calendar failures',
+          expect.objectContaining({
+            interactive: false,
+            days: 365,
+            failedCalendars,
+            failedCount: 1,
+          }),
+          null,
+          'extension_background'
+        );
+      } finally {
+        delete (global as any).AutoGifterTelemetry;
+      }
+    });
+
     it('catches thrown exceptions and persists lastError', async () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       mockStorage.fetchCalendarEventsViaOAuth.mockRejectedValueOnce(new Error('Network offline'));
