@@ -339,4 +339,49 @@ describe('Shared Accessibility Helpers (extension/shared/a11yHelpers.js)', () =>
       );
     });
   });
+
+  describe('buildLabelInName', () => {
+    it('formats visible label followed by context suffix with colon separator', () => {
+      expect(A11yHelpers.buildLabelInName('Edit Event', "Sarah's Birthday")).toBe(
+        "Edit Event: Sarah's Birthday"
+      );
+      expect(A11yHelpers.buildLabelInName('Delete Copy', 'Alex Reminder')).toBe(
+        'Delete Copy: Alex Reminder'
+      );
+      expect(
+        A11yHelpers.buildLabelInName('Open in Calendar', "Sarah's Birthday (Google Calendar)")
+      ).toBe("Open in Calendar: Sarah's Birthday (Google Calendar)");
+    });
+
+    it('trims and collapses whitespace and strips leading decorative symbols', () => {
+      expect(A11yHelpers.buildLabelInName('  ✎   Edit   Event  ', "  Sarah's   Birthday  ")).toBe(
+        "Edit Event: Sarah's Birthday"
+      );
+      expect(A11yHelpers.buildLabelInName('🗑 Delete Event', "Mom's Birthday")).toBe(
+        "Delete Event: Mom's Birthday"
+      );
+      expect(
+        A11yHelpers.buildLabelInName('↗ Open in Calendar', "Mom's Birthday (Google Calendar)")
+      ).toBe("Open in Calendar: Mom's Birthday (Google Calendar)");
+      expect(A11yHelpers.buildLabelInName('📅 Create Editable Copy', 'Team Party')).toBe(
+        'Create Editable Copy: Team Party'
+      );
+    });
+
+    it('avoids duplicate colons when visible label ends with a colon', () => {
+      expect(
+        A11yHelpers.buildLabelInName('Sending to:', 'recipient delivery ZIP or postal code for Sam')
+      ).toBe('Sending to: recipient delivery ZIP or postal code for Sam');
+    });
+
+    it('falls back cleanly when suffix or visible label is missing or empty', () => {
+      expect(A11yHelpers.buildLabelInName('✎ Edit Event')).toBe('Edit Event');
+      expect(A11yHelpers.buildLabelInName('Delete Event', '')).toBe('Delete Event');
+      expect(A11yHelpers.buildLabelInName('Delete Event', '   ')).toBe('Delete Event');
+      expect(A11yHelpers.buildLabelInName('Delete Event', null)).toBe('Delete Event');
+      expect(A11yHelpers.buildLabelInName('   ', 'Fallback Context')).toBe('Fallback Context');
+      expect(A11yHelpers.buildLabelInName('✎ 🗑', 'Fallback Context')).toBe('Fallback Context');
+      expect(A11yHelpers.buildLabelInName(null, undefined)).toBe('');
+    });
+  });
 });

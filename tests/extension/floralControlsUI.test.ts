@@ -169,8 +169,9 @@ describe('Shared Floral Controls & ZIP UI (extension/shared/floralControlsUI.js)
 
     const { elements } = controller;
     expect(elements.zipInput.id).toBe('autogifter-zip-input');
+    expect(elements.zipLabel.htmlFor).toBe('autogifter-zip-input');
     expect(elements.zipInput.getAttribute('aria-label')).toBe(
-      'Recipient delivery ZIP or postal code for Sarah'
+      'Sending to: recipient delivery ZIP or postal code for Sarah'
     );
     expect(elements.zipSaveBtn.textContent).toBe('Save ZIP & Prefs');
     expect(elements.facetsToggle.getAttribute('aria-expanded')).toBe('false');
