@@ -181,6 +181,12 @@
       alertHour: 11,
       reminderChannel: 'popup',
       showBadge: true,
+      desktopNotificationsEnabled: false,
+      digestCadence: 'off',
+      digestHour: 9,
+      quietHoursEnabled: false,
+      quietHoursStart: 22,
+      quietHoursEnd: 8,
       autoEnrichBackground: false,
       floristAffiliateId: '2026097209',
       syncWindowDays: 365,
@@ -219,6 +225,12 @@
       'alertHour',
       'reminderChannel',
       'showBadge',
+      'desktopNotificationsEnabled',
+      'digestCadence',
+      'digestHour',
+      'quietHoursEnabled',
+      'quietHoursStart',
+      'quietHoursEnd',
       'autoEnrichBackground',
       'syncWindowDays',
       'selectedCalendarIds',
@@ -809,6 +821,36 @@
       return value !== false;
     }
 
+    function normalizeDesktopNotificationsEnabled(value) {
+      return value === true;
+    }
+
+    function normalizeDigestCadence(value) {
+      var str = typeof value === 'string' ? value.trim().toLowerCase() : '';
+      if (str === 'daily' || str === 'weekly' || str === 'off') {
+        return str;
+      }
+      return DEFAULT_SETTINGS.digestCadence;
+    }
+
+    function normalizeHourWithDefault(value, fallbackHour) {
+      if (value === null || value === undefined || value === '') {
+        return fallbackHour;
+      }
+      var num = Number(value);
+      if (isFinite(num)) {
+        var rounded = Math.round(num);
+        if (rounded >= 0 && rounded <= 23) {
+          return rounded;
+        }
+      }
+      return fallbackHour;
+    }
+
+    function normalizeQuietHoursEnabled(value) {
+      return value === true;
+    }
+
     function normalizeRecipientRegion(value) {
       if (typeof value !== 'string') return null;
       var upper = value.trim().toUpperCase();
@@ -825,6 +867,20 @@
       obj.alertHour = normalizeAlertHour(obj.alertHour);
       obj.reminderChannel = normalizeReminderChannel(obj.reminderChannel);
       obj.showBadge = normalizeShowBadge(obj.showBadge);
+      obj.desktopNotificationsEnabled = normalizeDesktopNotificationsEnabled(
+        obj.desktopNotificationsEnabled
+      );
+      obj.digestCadence = normalizeDigestCadence(obj.digestCadence);
+      obj.digestHour = normalizeHourWithDefault(obj.digestHour, DEFAULT_SETTINGS.digestHour);
+      obj.quietHoursEnabled = normalizeQuietHoursEnabled(obj.quietHoursEnabled);
+      obj.quietHoursStart = normalizeHourWithDefault(
+        obj.quietHoursStart,
+        DEFAULT_SETTINGS.quietHoursStart
+      );
+      obj.quietHoursEnd = normalizeHourWithDefault(
+        obj.quietHoursEnd,
+        DEFAULT_SETTINGS.quietHoursEnd
+      );
       var resolvedAutoEnrich = obj.autoEnrichOnSync === true || obj.autoEnrichBackground === true;
       obj.autoEnrichOnSync = resolvedAutoEnrich;
       obj.autoEnrichBackground = resolvedAutoEnrich;
@@ -1317,6 +1373,12 @@
           'alertHour',
           'reminderChannel',
           'showBadge',
+          'desktopNotificationsEnabled',
+          'digestCadence',
+          'digestHour',
+          'quietHoursEnabled',
+          'quietHoursStart',
+          'quietHoursEnd',
           'autoEnrichBackground',
           'floristAffiliateId',
           'hasConnectedCalendar',
@@ -3126,6 +3188,7 @@
       var map = await getSnoozedEvents({ includeExpired: true });
       var keys = Object.keys(map);
       var clearedKeys = [];
+      var clearedRecords = [];
       var changed = false;
 
       for (var i = 0; i < keys.length; i++) {
@@ -3137,6 +3200,9 @@
           (rec.alarmName === specificAlarmName || getSnoozeAlarmName(key) === specificAlarmName);
         if (!rec || rec.wakeAt <= ts || matchesAlarm) {
           clearedKeys.push(key);
+          if (rec) {
+            clearedRecords.push(Object.assign({}, rec));
+          }
           if (
             typeof chrome !== 'undefined' &&
             chrome.alarms &&
@@ -3157,6 +3223,7 @@
 
       return {
         clearedKeys: clearedKeys,
+        clearedRecords: clearedRecords,
         remaining: cloneSnoozedEventsMap(map),
       };
     }
