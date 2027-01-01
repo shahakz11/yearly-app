@@ -423,6 +423,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'SelectionInput',
         'ButtonSet',
         'TextInput',
+        'SelectionInput',
         'ButtonSet',
       ]);
       const greetingBtns = greetingSection.widgets[1].buttons;
@@ -674,7 +675,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           'evt_minimal_mock'
         );
         expect(compatCard.type).toBe('Card');
-        expect(compatCard.sections.length).toBe(7);
+        // Includes the collapsible Snooze Reminder section added to buildCelebrationCard
+        expect(compatCard.sections.length).toBe(8);
       } finally {
         (global as any).CardService.newCardSection = origNewCardSection;
       }
