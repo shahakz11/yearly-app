@@ -11,6 +11,8 @@ let storyModalCopyShareLink = null;
 let storyModalCopyFeedbackTimer = null;
 let currentIsMobile = false;
 let confettiAnimationFrame = null;
+let cachedStoryCardEntry = null;
+let inFlightStoryCardGeneration = null;
 
 function getStoryModalElements() {
   return {
@@ -311,6 +313,109 @@ function canvasToBlob(canvas) {
   });
 }
 
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    if (typeof FileReader !== 'function') {
+      reject(new Error('FileReader unavailable'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Failed to read Story card preview Data URL'));
+      }
+    };
+    reader.onerror = () => {
+      reject(reader.error || new Error('Failed to read Story card preview Data URL'));
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+function buildStoryCardCacheKey(score, tier, incomingChallenge = null) {
+  const safeTier = tier || {};
+  const challengeScore =
+    incomingChallenge && incomingChallenge.score != null ? incomingChallenge.score : null;
+  return JSON.stringify([
+    score,
+    safeTier.badge ?? null,
+    safeTier.title ?? null,
+    safeTier.tagline ?? null,
+    safeTier.color ?? null,
+    challengeScore,
+  ]);
+}
+
+async function getOrCreateStoryCardAsset(score, tier, incomingChallenge = null) {
+  const key = buildStoryCardCacheKey(score, tier, incomingChallenge);
+  if (cachedStoryCardEntry && cachedStoryCardEntry.key === key) {
+    return cachedStoryCardEntry;
+  }
+  if (inFlightStoryCardGeneration && inFlightStoryCardGeneration.key === key) {
+    return inFlightStoryCardGeneration.promise;
+  }
+
+  // Replace any previous cache entry when the key changes so at most one entry is retained
+  cachedStoryCardEntry = null;
+  const filename = `yearly-milestone-memory-score-${score}.png`;
+
+  const promise = (async () => {
+    const canvas = await renderStoryCardCanvas(score, tier, incomingChallenge);
+    let blob = null;
+    let previewDataUrl = null;
+    if (typeof canvas.toBlob === 'function') {
+      blob = await canvasToBlob(canvas);
+    } else if (typeof canvas.toDataURL === 'function') {
+      previewDataUrl = canvas.toDataURL('image/png');
+    } else {
+      throw new Error('Canvas export unavailable');
+    }
+    const entry = {
+      key,
+      blob,
+      previewDataUrl,
+      previewDataUrlPromise: null,
+      filename,
+    };
+    if (inFlightStoryCardGeneration && inFlightStoryCardGeneration.promise === promise) {
+      cachedStoryCardEntry = entry;
+    }
+    return entry;
+  })();
+
+  inFlightStoryCardGeneration = { key, promise };
+
+  try {
+    return await promise;
+  } finally {
+    if (inFlightStoryCardGeneration && inFlightStoryCardGeneration.promise === promise) {
+      inFlightStoryCardGeneration = null;
+    }
+  }
+}
+
+async function ensureStoryCardPreviewDataUrl(entry) {
+  if (entry.previewDataUrl) {
+    return entry.previewDataUrl;
+  }
+  if (!entry.blob) {
+    throw new Error('Story card PNG unavailable');
+  }
+  if (!entry.previewDataUrlPromise) {
+    entry.previewDataUrlPromise = blobToDataUrl(entry.blob)
+      .then((dataUrl) => {
+        entry.previewDataUrl = dataUrl;
+        return dataUrl;
+      })
+      .finally(() => {
+        entry.previewDataUrlPromise = null;
+      });
+  }
+  return entry.previewDataUrlPromise;
+}
+
 export async function generateStoryCardBlob(score, tier, incomingChallenge = null) {
   const canvas = await renderStoryCardCanvas(score, tier, incomingChallenge);
   return canvasToBlob(canvas);
@@ -544,19 +649,18 @@ export async function handleDownloadStoryCard(score, tier, shareUrl, options = {
   initStoryPreviewModal(showToast);
 
   try {
-    const canvas = await renderStoryCardCanvas(score, tier, incomingChallenge);
-    const filename = `yearly-milestone-memory-score-${score}.png`;
+    const asset = await getOrCreateStoryCardAsset(score, tier, incomingChallenge);
+    const { blob, filename } = asset;
     const restrictedWebView = isIosOrSocialWebView();
-    let blob = null;
 
     // Use Web Share API file sharing when supported outside restricted social/iOS WebViews
     if (
       !restrictedWebView &&
+      blob &&
       typeof File === 'function' &&
       navigator.canShare &&
       typeof navigator.share === 'function'
     ) {
-      blob = await canvasToBlob(canvas);
       const cardFile = new File([blob], filename, { type: 'image/png' });
       let canShareFiles = false;
       try {
@@ -585,12 +689,7 @@ export async function handleDownloadStoryCard(score, tier, shareUrl, options = {
       }
     }
 
-    const allowDirectDownload = !currentIsMobile && !restrictedWebView;
-    if (allowDirectDownload && !blob) {
-      blob = await canvasToBlob(canvas);
-    }
-
-    const previewDataUrl = canvas.toDataURL('image/png');
+    const previewDataUrl = await ensureStoryCardPreviewDataUrl(asset);
     openStoryPreviewModal(previewDataUrl, filename, {
       blob,
       shareUrl,
