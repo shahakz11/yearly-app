@@ -3248,21 +3248,83 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     }
 
     // 2. Calendar Shadow DOM modal checks in both light and dark color schemes
+    await stubServiceWorkerAuthToken('mock-wcag-modal-token');
+    let [sw] = context.serviceWorkers();
+    if (!sw) {
+      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
+    }
+    calendarApiMock = (url, _headers, method, postData) => {
+      if (url.includes('/events/') && method === 'DELETE') {
+        return { status: 204, body: '' };
+      }
+      if (url.includes('/events') && method === 'POST') {
+        const parsed = postData ? JSON.parse(postData) : {};
+        return {
+          status: 200,
+          body: {
+            id: parsed.id || 'evt-sarah-bday',
+            summary: parsed.summary || "Sarah's Birthday",
+            start: parsed.start,
+            end: parsed.end,
+          },
+        };
+      }
+      if (url.includes('/events') && method === 'GET') {
+        return {
+          status: 200,
+          body: {
+            id: 'evt-sarah-bday',
+            summary: "Sarah's Birthday",
+            start: { date: '2026-10-12' },
+            end: { date: '2026-10-13' },
+          },
+        };
+      }
+      return null;
+    };
+
     const calPage = await context.newPage();
     try {
       await calPage.setViewportSize({ width: 1280, height: 800 });
       await calPage.emulateMedia({ colorScheme: 'light' });
-      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
-        waitUntil: 'domcontentloaded',
-      });
-
-      const badge = calPage.locator('button.autogifter-badge').first();
-      await expect(badge).toBeVisible({ timeout: 10000 });
 
       for (const scheme of ['light', 'dark'] as const) {
         const expectedRing = scheme === 'light' ? 'rgb(190, 18, 60)' : 'rgb(255, 178, 183)';
         const expectedInner = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(15, 23, 42)';
+        await sw.evaluate(async () => {
+          const g = globalThis as any;
+          await new Promise<void>((resolve) =>
+            g.chrome.storage.sync.set({ giftHistory: {} }, () => resolve())
+          );
+          await new Promise<void>((resolve) =>
+            g.chrome.storage.local.set(
+              {
+                autogifter_partner_credentials: {
+                  GOODY_PARTNER_ID: 'test-goody-wcag',
+                  GIFTCARDS_COM_AFFILIATE_ID: 'test-gc-wcag',
+                },
+                autogifter_cached_celebrations: [
+                  {
+                    id: 'evt-sarah-bday',
+                    calendarId: 'primary',
+                    rawTitle: "Sarah's Birthday",
+                    recipientName: 'Sarah',
+                    celebrationType: 'birthday',
+                    date: '2026-10-12',
+                    daysUntil: 5,
+                    isAllDay: true,
+                    isReadOnly: false,
+                  },
+                ],
+              },
+              () => resolve()
+            )
+          );
+        });
         await calPage.emulateMedia({ colorScheme: scheme });
+        await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+          waitUntil: 'domcontentloaded',
+        });
         // Mirror Google Calendar Light/Dark surface since detectCalendarTheme() is DOM-first
         await calPage.evaluate((mode) => {
           document.body.style.backgroundColor = mode === 'dark' ? '#131314' : '#f8fafc';
@@ -3272,6 +3334,9 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
             grid.style.backgroundColor = mode === 'dark' ? '#282a2f' : '#e2e8f0';
           }
         }, scheme);
+
+        const badge = calPage.locator('button.autogifter-badge').first();
+        await expect(badge).toBeVisible({ timeout: 10000 });
         await badge.click();
 
         const host = calPage.locator('#autogifter-modal-host');
@@ -3293,6 +3358,57 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
           }
         }
         await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-tag-remove'));
+
+        // Verify >=24x24px target size & zero overlap on budget chips and digital fallback footer link
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-budget-chip:visible'));
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-digital-fallback-link'));
+
+        // Enter unsupported ZIP to expose .autogifter-zip-fallback-btn
+        const zipInput = host.locator('#autogifter-zip-input');
+        await zipInput.fill('SW1A 1AA');
+        await expect(host.locator('.autogifter-zip-fallback-btn')).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-zip-fallback-btn'));
+
+        // Open floral facets to expose .autogifter-facet-pill and apply non-matching filters for .autogifter-empty-reset-btn
+        await host.locator('.autogifter-floral-facets-toggle').click();
+        await expect(host.locator('.autogifter-facet-pill').first()).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-facet-pill'));
+
+        const facetGroups = host.locator('.autogifter-facet-group');
+        const facetGroupCount = await facetGroups.count();
+        for (let g = 0; g < facetGroupCount; g += 1) {
+          const emptyReset = host.locator('.autogifter-empty-state .autogifter-empty-reset-btn');
+          if (await emptyReset.isVisible()) break;
+          const pills = facetGroups.nth(g).locator('.autogifter-facet-pill');
+          if ((await pills.count()) > 1) {
+            await pills.last().click();
+          }
+        }
+        await expect(
+          host.locator('.autogifter-empty-state .autogifter-empty-reset-btn')
+        ).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-empty-reset-btn'));
+
+        // Mark gift as sent to expose .autogifter-btn-undo-sent
+        const markSentBtn = host.locator('.autogifter-btn-mark-sent');
+        if (await markSentBtn.isVisible()) {
+          await markSentBtn.click();
+        }
+        const undoSentBtn = host.locator('.autogifter-btn-undo-sent');
+        await expect(undoSentBtn).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(undoSentBtn);
+        await undoSentBtn.click();
+        await expect(markSentBtn).toBeVisible({ timeout: 5000 });
+
+        // Delete event to expose .autogifter-btn-modal-undo
+        const deleteBtn = host.locator('.autogifter-btn-modal-delete');
+        await expect(deleteBtn).toBeVisible({ timeout: 5000 });
+        await deleteBtn.click();
+        const confirmDeleteBtn = host.locator('.autogifter-btn-modal-confirm-delete');
+        await expect(confirmDeleteBtn).toBeVisible({ timeout: 5000 });
+        await confirmDeleteBtn.click();
+        await expect(host.locator('.autogifter-btn-modal-undo')).toBeVisible({ timeout: 5000 });
+        await assertTargetsAtLeast24pxNoOverlap(host.locator('.autogifter-btn-modal-undo'));
 
         // Focus-visible checks for .autogifter-tag-input, .autogifter-gift-notes-input, and .autogifter-claim-link-input
         await addTagBtn.click();
@@ -3316,6 +3432,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
         await expect(host).toHaveCount(0);
       }
     } finally {
+      calendarApiMock = null;
+      await stubServiceWorkerAuthToken(null);
       await calPage.close();
     }
   });

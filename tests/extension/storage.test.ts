@@ -1222,7 +1222,8 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
             occasionCategory: 'birthday',
             existingNotes: '',
             affiliateId: '2026097209',
-            surface: 'cal_desc',
+            surface: 'ext_cal_desc',
+            deliveryDate: futureDate,
           })
         : '';
       return {
@@ -1330,7 +1331,8 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           occasionCategory: 'birthday',
           existingNotes: '',
           affiliateId: '2026097209',
-          surface: 'cal_desc',
+          surface: 'ext_cal_desc',
+          deliveryDate: futureDate,
         }),
         start: { date: futureDate },
         reminders: {
@@ -3926,7 +3928,8 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         celebrationType: 'birthday',
         occasionCategory: 'birthday',
         existingNotes: 'Loves tulips',
-        surface: 'cal_desc',
+        surface: 'ext_cal_desc',
+        deliveryDate: futureDate,
       });
 
       const patchBodies: any[] = [];
@@ -4029,7 +4032,8 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           celebrationType: 'birthday',
           occasionCategory: 'birthday',
           existingNotes: `Favorite cake #${idx}`,
-          surface: 'cal_desc',
+          surface: 'ext_cal_desc',
+          deliveryDate: futureDate,
         });
         return {
           id: `evt-slim-${idx}`,
@@ -7851,6 +7855,45 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
           failedCount: 1,
         })
       );
+    });
+  });
+
+  describe('Calendar enrichment ext_cal_desc attribution & delivery prefill', () => {
+    it('emits ext_cal_desc surface with delivery_date and saved recipient deliveryZip in enrichCalendarEvent', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('valid-token')
+      );
+      await storage.saveRecipientProfile('Maya Lin', { deliveryZip: '90210' });
+
+      const patchBodies: any[] = [];
+      (global as any).fetch = jest.fn(async (_url: string, init?: any) => {
+        if (init && init.method === 'PATCH') {
+          patchBodies.push(JSON.parse(init.body));
+          return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      });
+
+      const res = await storage.enrichCalendarEvent(
+        {
+          id: 'evt-maya-ext-cal',
+          calendarId: 'primary',
+          recipientName: 'Maya Lin',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          date: '2027-09-12',
+          description: 'Loves sunflowers',
+          isAllDay: true,
+        },
+        { interactive: false }
+      );
+
+      expect(res.ok).toBe(true);
+      expect(patchBodies).toHaveLength(1);
+      expect(patchBodies[0].description).toContain('sub_id=ext_cal_desc__birthday__slot1');
+      expect(patchBodies[0].description).toContain('sub_id=ext_cal_desc__birthday__browse');
+      expect(patchBodies[0].description).toContain('delivery_date=2027-09-12');
+      expect(patchBodies[0].description).toContain('zip=90210');
     });
   });
 });

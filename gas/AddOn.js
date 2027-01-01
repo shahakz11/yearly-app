@@ -4274,6 +4274,72 @@ function applyPopupReminders(event, reminders, calendarId, prefs, timeZone) {
  * Preserves existing user notes and reminders. Never silently bridges read-only events to the
  * primary calendar unless options.allowReadOnlyBridge === true (explicit user opt-in).
  */
+function extractGasEventDateIso(eventObj) {
+  if (!eventObj || typeof eventObj !== 'object') {
+    return undefined;
+  }
+  var raw =
+    (eventObj.start && typeof eventObj.start.date === 'string' && eventObj.start.date) ||
+    (eventObj.start &&
+      typeof eventObj.start.dateTime === 'string' &&
+      eventObj.start.dateTime.slice(0, 10)) ||
+    (typeof eventObj.date === 'string' && eventObj.date) ||
+    '';
+  var m = String(raw)
+    .trim()
+    .match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : undefined;
+}
+
+function resolveGasRecipientDeliveryZip(recipientName, preloadedUserProps) {
+  if (!recipientName) return undefined;
+  try {
+    var profile = getGasRecipientProfile(recipientName, preloadedUserProps);
+    if (profile && typeof profile.deliveryZip === 'string' && profile.deliveryZip.trim()) {
+      return profile.deliveryZip.trim();
+    }
+  } catch (_) {
+    // Ignore profile lookup errors when PropertiesService is unavailable
+  }
+  return undefined;
+}
+
+function resolveUpcomingGasReorderDeliveryDate(entry, core, nowInput) {
+  var rawDate = String((entry && (entry.eventDate || entry.date)) || '').trim();
+  var dm = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!dm) return '';
+  var now =
+    nowInput instanceof Date && !isNaN(nowInput.getTime())
+      ? nowInput
+      : nowInput
+        ? new Date(nowInput)
+        : new Date();
+  if (isNaN(now.getTime())) now = new Date();
+  var todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  var year = parseInt(dm[1], 10);
+  var month = parseInt(dm[2], 10);
+  var day = parseInt(dm[3], 10);
+  var isLeap = function (y) {
+    return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  };
+  if (Date.UTC(year, month - 1, day) < todayUtc) {
+    year = now.getFullYear();
+    if (month === 2 && day === 29) {
+      if (!isLeap(year) || Date.UTC(year, 1, 29) < todayUtc) {
+        year += 1;
+        while (!isLeap(year)) year += 1;
+      }
+    } else if (Date.UTC(year, month - 1, day) < todayUtc) {
+      year += 1;
+    }
+  }
+  var candidateIso = formatDateYMD(year, month - 1, day);
+  if (core && typeof core.resolveSafeDeliveryDateIso === 'function') {
+    return core.resolveSafeDeliveryDateIso(candidateIso, { now: now }) || candidateIso;
+  }
+  return candidateIso;
+}
+
 function enrichCalendarEvent(
   event,
   cal,
@@ -4321,6 +4387,10 @@ function enrichCalendarEvent(
     typeof opts.affiliateId === 'string' && opts.affiliateId.trim()
       ? opts.affiliateId.trim()
       : getConfiguredFloristAffiliateId(core);
+  var enrichUserProps = opts.userProps || (opts.reminderPrefs && opts.reminderPrefs.userPropsMap);
+  var enrichDeliveryZip =
+    (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+    resolveGasRecipientDeliveryZip(recipientName, enrichUserProps);
   var enrichedDescription = core.buildEnrichedEventDescription({
     recipientName: recipientName,
     celebrationType: celebrationType,
@@ -4331,7 +4401,9 @@ function enrichCalendarEvent(
     reminders: reminderDays,
     locale: userLocale,
     affiliateId: affiliateId,
-    surface: 'cal_desc',
+    surface: 'gas_cal_desc',
+    deliveryDate: extractGasEventDateIso(event),
+    deliveryZip: enrichDeliveryZip,
   });
 
   var preloadedGiftHistory = Array.isArray(opts.giftHistory) ? opts.giftHistory : undefined;
@@ -4561,7 +4633,9 @@ function enrichCalendarEvent(
             reminders: reminderDays,
             locale: userLocale,
             affiliateId: affiliateId,
-            surface: 'cal_desc',
+            surface: 'gas_cal_desc',
+            deliveryDate: extractGasEventDateIso(targetEvent) || extractGasEventDateIso(event),
+            deliveryZip: enrichDeliveryZip,
           });
           var targetReminders = buildPopupRemindersPayload(
             targetEvent,
@@ -6430,7 +6504,14 @@ function buildQuickAddEventResource(
       existingNotes: originNoteLine,
       reminders: reminderDays,
       affiliateId: affiliateId,
-      surface: 'cal_desc',
+      surface: 'gas_cal_desc',
+      deliveryDate: startDate,
+      deliveryZip:
+        (typeof data.deliveryZip === 'string' && data.deliveryZip.trim()) ||
+        resolveGasRecipientDeliveryZip(
+          name,
+          reminderPrefs && reminderPrefs.userPropsMap ? reminderPrefs.userPropsMap : undefined
+        ),
     };
     if (milestoneMeta && milestoneMeta.milestoneNumber) {
       descOptions.milestoneNumber = milestoneMeta.milestoneNumber;
@@ -12264,7 +12345,12 @@ function buildEditCelebrationPatchBody(masterEvent, input, options) {
               : 'birthday',
         existingNotes: editedNotes,
         affiliateId: opts.affiliateId || '',
-        surface: 'cal_desc',
+        surface: 'gas_cal_desc',
+        deliveryDate: extractGasEventDateIso(patchBody) || extractGasEventDateIso(master),
+        deliveryZip:
+          (typeof data.deliveryZip === 'string' && data.deliveryZip.trim()) ||
+          (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+          resolveGasRecipientDeliveryZip(recipientName, opts.userProps),
       });
     } else {
       patchBody.description = editedNotes;
@@ -16161,6 +16247,14 @@ function buildGasGiftReorderUrl(entry, core, options) {
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, '_') || 'general';
 
+  var reorderDeliveryDate =
+    (typeof opts.deliveryDate === 'string' && opts.deliveryDate.trim()) ||
+    resolveUpcomingGasReorderDeliveryDate(entry, resolvedCore, opts.now);
+  var reorderDeliveryZip =
+    (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+    (entry && typeof entry.deliveryZip === 'string' && entry.deliveryZip.trim()) ||
+    resolveGasRecipientDeliveryZip(entry && entry.recipientName, opts.userProps);
+
   var safeStoredReorder = sanitizeGasHttpsUrl(entry && entry.reorderUrl, 200);
   if (safeStoredReorder) {
     if (
@@ -16174,6 +16268,10 @@ function buildGasGiftReorderUrl(entry, core, options) {
           surface: 'gas_addon',
           occasion: occasion,
           slot: 'reorder',
+          deliveryDate: reorderDeliveryDate || undefined,
+          deliveryZip: reorderDeliveryZip || undefined,
+          now: opts.now,
+          region: opts.region,
         }),
         512
       );
@@ -16194,6 +16292,10 @@ function buildGasGiftReorderUrl(entry, core, options) {
         surface: 'gas_addon',
         occasion: occasion,
         slot: 'reorder',
+        deliveryDate: reorderDeliveryDate || undefined,
+        deliveryZip: reorderDeliveryZip || undefined,
+        now: opts.now,
+        region: opts.region,
       }),
       512
     );
@@ -16351,7 +16453,10 @@ function buildGiftTrackerCard(options) {
           ? normalizeOpenLinkUrl(validTrackingUrl)
           : '';
       var noteText = String(entry.thankYouNote || '').trim();
-      var reorderUrl = buildGasGiftReorderUrl(entry, core, { affiliateId: affiliateId });
+      var reorderUrl = buildGasGiftReorderUrl(entry, core, {
+        affiliateId: affiliateId,
+        userProps: userProps,
+      });
 
       var subParts = [];
       subParts.push('Status: ' + statusLabel);
