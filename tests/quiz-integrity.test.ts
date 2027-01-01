@@ -144,6 +144,7 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
         .replace(/&mdash;/gi, '—')
         .replace(/[\u2018\u2019]/g, "'")
         .replace(/\s+/g, ' ')
+        .replace(/\s+([,.:;?!])/g, '$1')
         .trim();
 
     const overviewMatch = quizHtml.match(
@@ -179,30 +180,42 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(jsonLdMatch).toBeTruthy();
     const parsedGraph = JSON.parse(jsonLdMatch?.[1] || '{}') as {
       '@graph'?: Array<{
-        '@type'?: string;
-        hasPart?: Array<{
+        '@type'?: string | string[];
+        '@id'?: string;
+        about?: { '@id'?: string };
+        itemListElement?: Array<unknown>;
+        mainEntity?: Array<{
           '@type'?: string;
           name?: string;
-          text?: string;
-          acceptedAnswer?: { text?: string };
-          suggestedAnswer?: Array<{ text?: string }>;
+          acceptedAnswer?: { '@type'?: string; text?: string };
         }>;
       }>;
     };
-    const quizNode = parsedGraph['@graph']?.find((node) => node['@type'] === 'Quiz');
-    expect(quizNode?.hasPart).toHaveLength(6);
+    const graphNodes = parsedGraph['@graph'] || [];
+    expect(
+      graphNodes.some(
+        (node) =>
+          node['@type'] === 'Quiz' ||
+          (Array.isArray(node['@type']) && node['@type'].includes('Quiz'))
+      )
+    ).toBe(false);
 
-    canonicalQuestions.forEach((q, idx) => {
-      const schemaQuestion = quizNode?.hasPart?.[idx];
-      expect(schemaQuestion?.['@type']).toBe('Question');
-      expect(schemaQuestion?.name).toBe(q.title);
-      expect(schemaQuestion?.text).toBe(q.title);
-      const schemaAnswers = [
-        schemaQuestion?.acceptedAnswer?.text,
-        ...(schemaQuestion?.suggestedAnswer?.map((a) => a.text) || []),
-      ];
-      expect(schemaAnswers).toEqual(q.options.map((o) => o.text));
-    });
+    const webPageNode = graphNodes.find((node) => node['@type'] === 'WebPage');
+    expect(webPageNode?.about).toEqual({ '@id': 'https://yearly.click/#app' });
+
+    const breadcrumbNode = graphNodes.find((node) => node['@type'] === 'BreadcrumbList');
+    expect(breadcrumbNode?.itemListElement?.length).toBeGreaterThanOrEqual(2);
+
+    const faqNode = graphNodes.find(
+      (node) => node['@type'] === 'FAQPage' && node['@id'] === 'https://yearly.click/quiz/#faq'
+    );
+    expect(faqNode?.mainEntity).toHaveLength(3);
+    for (const faqItem of faqNode?.mainEntity || []) {
+      expect(faqItem['@type']).toBe('Question');
+      expect(faqItem.acceptedAnswer?.['@type']).toBe('Answer');
+      expect(overviewText).toContain(normalizeText(faqItem.name || ''));
+      expect(overviewText).toContain(normalizeText(faqItem.acceptedAnswer?.text || ''));
+    }
 
     expect(quizJs).toContain("const quizOverview = document.getElementById('quiz-overview');");
     expect(quizJs).toMatch(
