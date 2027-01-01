@@ -8388,4 +8388,288 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       }
     });
   });
+
+  describe('mergeDomCelebrationsWithCache (indexed lookup & shallow diff parity)', () => {
+    it('matches exact IDs, bidirectional underscore prefixes, recurringEventId, dom_ synthetic IDs, and normalized name-type-date', () => {
+      const existing = [
+        {
+          id: 'base1',
+          recipientName: 'Alice',
+          celebrationType: 'birthday',
+          date: '2026-05-01',
+          daysUntil: 10,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+        {
+          id: 'series_a_20260615T000000Z',
+          recurringEventId: 'rec_master_99',
+          recipientName: 'Bob',
+          celebrationType: 'anniversary',
+          date: '2026-06-15',
+          daysUntil: 55,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+        {
+          id: 'abc12',
+          recipientName: 'Charlie',
+          celebrationType: 'birthday',
+          date: '2026-07-04',
+          daysUntil: 74,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+        {
+          id: 'dom_synth_1',
+          recipientName: 'Dana',
+          celebrationType: 'birthday',
+          date: '2026-08-10',
+          daysUntil: 111,
+          source: 'dom',
+          dateSource: 'dom_parsed',
+        },
+        {
+          id: 'oauth_ntd_1',
+          recipientName: '  Eve   Marie  ',
+          celebrationType: 'Birthday',
+          date: '2026-09-20',
+          daysUntil: 152,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+      ];
+
+      const incoming = [
+        // candId starts with exId + '_'
+        {
+          id: 'base1_20260501T000000Z',
+          recipientName: 'Alice Updated',
+          celebrationType: 'birthday',
+          rawTitle: "Alice Updated's Birthday",
+          date: '',
+          dateSource: 'dom_unknown',
+          source: 'dom',
+        },
+        // exId starts with candId + '_' (multi-underscore prefix)
+        {
+          id: 'series_a',
+          recipientName: 'Bob Updated',
+          celebrationType: 'anniversary',
+          rawTitle: "Bob Updated's Anniversary",
+          date: '2026-12-31',
+          dateSource: 'dom_parsed',
+          source: 'dom',
+        },
+        // Should NOT match 'abc12' (no underscore boundary)
+        {
+          id: 'abc1',
+          recipientName: 'Non Prefix',
+          celebrationType: 'birthday',
+          date: '2026-10-01',
+          daysUntil: 163,
+          source: 'dom',
+          dateSource: 'dom_parsed',
+        },
+        // Synthetic dom_ ID must NOT prefix-match 'dom_synth_1'
+        {
+          id: 'dom_synth',
+          recipientName: 'Different Synthetic',
+          celebrationType: 'birthday',
+          date: '2026-10-02',
+          daysUntil: 164,
+          source: 'dom',
+          dateSource: 'dom_parsed',
+        },
+        // Synthetic dom_ ID exact match
+        {
+          id: 'dom_synth_1',
+          recipientName: 'Dana Updated',
+          celebrationType: 'birthday',
+          date: '',
+          dateSource: 'dom_unknown',
+          source: 'dom',
+        },
+        // Normalized recipientName + celebrationType + date match
+        {
+          id: 'dom_unknown_eve',
+          recipientName: 'eve marie',
+          celebrationType: 'birthday',
+          rawTitle: "Eve Marie's Birthday",
+          date: '2026-09-20',
+          daysUntil: 999,
+          dateSource: 'dom_parsed',
+          source: 'dom',
+        },
+      ];
+
+      const result = storage.mergeDomCelebrationsWithCache(existing, incoming);
+      expect(result.addedCount).toBe(2);
+      expect(result.updatedCount).toBe(4);
+      expect(result.preservedOAuthCount).toBe(3);
+      expect(result.changed).toBe(true);
+      expect(result.events).toHaveLength(7);
+
+      // OAuth dates preserved despite dom_unknown or dom_parsed incoming dates
+      expect(result.events[0]).toMatchObject({
+        id: 'base1',
+        recipientName: 'Alice Updated',
+        date: '2026-05-01',
+        daysUntil: 10,
+        source: 'oauth',
+        dateSource: 'oauth',
+      });
+      expect(result.events[1]).toMatchObject({
+        id: 'series_a_20260615T000000Z',
+        recipientName: 'Bob Updated',
+        date: '2026-06-15',
+        daysUntil: 55,
+        source: 'oauth',
+        dateSource: 'oauth',
+      });
+      // Non-OAuth entry preserves existing parsed date when incoming is dom_unknown
+      expect(result.events[3]).toMatchObject({
+        id: 'dom_synth_1',
+        recipientName: 'Dana Updated',
+        date: '2026-08-10',
+        daysUntil: 111,
+        dateSource: 'dom_parsed',
+      });
+      expect(result.events[4]).toMatchObject({
+        id: 'oauth_ntd_1',
+        rawTitle: "Eve Marie's Birthday",
+        date: '2026-09-20',
+        daysUntil: 152,
+        source: 'oauth',
+      });
+      expect(result.events[5].id).toBe('abc1');
+      expect(result.events[6].id).toBe('dom_synth');
+    });
+
+    it('matches recurringEventId in both directions and preserves lowest-index first-match precedence', () => {
+      const existing = [
+        {
+          id: 'master_20260501T000000Z',
+          recipientName: 'First Prefix Hit',
+          celebrationType: 'birthday',
+          date: '2026-05-01',
+          daysUntil: 10,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+        {
+          id: 'master',
+          recipientName: 'Later Exact Hit',
+          celebrationType: 'birthday',
+          date: '2026-05-02',
+          daysUntil: 11,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+        {
+          id: 'inst_x',
+          recurringEventId: 'rec_parent',
+          recipientName: 'Recurring Target',
+          celebrationType: 'birthday',
+          date: '2026-05-03',
+          daysUntil: 12,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+      ];
+
+      const incoming = [
+        // Linear scan hits index 0 (exId starts with candId + '_') before index 1 (exId === candId)
+        {
+          id: 'master',
+          rawTitle: 'Updated First Hit',
+          source: 'dom',
+          dateSource: 'dom_unknown',
+        },
+        // exRecurring === candId
+        {
+          id: 'rec_parent',
+          rawTitle: 'Matched By ExRecurring',
+          source: 'dom',
+          dateSource: 'dom_unknown',
+        },
+        // candRecurring === exId
+        {
+          id: 'other_instance',
+          recurringEventId: 'master',
+          rawTitle: 'Matched By CandRecurring',
+          source: 'dom',
+          dateSource: 'dom_unknown',
+        },
+      ];
+
+      const result = storage.mergeDomCelebrationsWithCache(existing, incoming);
+      expect(result.addedCount).toBe(0);
+      expect(result.events[0].rawTitle).toBe('Updated First Hit');
+      expect(result.events[1].rawTitle).toBe('Matched By CandRecurring');
+      expect(result.events[2].rawTitle).toBe('Matched By ExRecurring');
+    });
+
+    it('deduplicates duplicate incoming DOM events in the same batch and reports changed=false when unchanged', () => {
+      const existing = [
+        {
+          id: 'oauth_1',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Maya's Birthday",
+          date: '2026-05-10',
+          daysUntil: 5,
+          source: 'oauth',
+          dateSource: undefined,
+        },
+      ];
+
+      const unchanged = storage.mergeDomCelebrationsWithCache(existing, [
+        {
+          id: 'oauth_1',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Maya's Birthday",
+          date: '',
+          dateSource: 'dom_unknown',
+          source: 'dom',
+        },
+      ]);
+      expect(unchanged.addedCount).toBe(0);
+      expect(unchanged.updatedCount).toBe(0);
+      expect(unchanged.changed).toBe(false);
+
+      const batchDedup = storage.mergeDomCelebrationsWithCache(
+        [],
+        [
+          {
+            id: 'new_evt_1',
+            recipientName: 'Liam',
+            celebrationType: 'birthday',
+            date: '2026-06-01',
+            source: 'dom',
+            dateSource: 'dom_parsed',
+          },
+          {
+            id: 'new_evt_1_20260601T000000Z',
+            recipientName: 'Liam Updated',
+            celebrationType: 'birthday',
+            date: '',
+            source: 'dom',
+            dateSource: 'dom_unknown',
+          },
+        ]
+      );
+      expect(batchDedup.events).toHaveLength(1);
+      expect(batchDedup.addedCount).toBe(1);
+      expect(batchDedup.updatedCount).toBe(1);
+      expect(batchDedup.events[0]).toMatchObject({
+        recipientName: 'Liam Updated',
+        date: '2026-06-01',
+        dateSource: 'dom_parsed',
+      });
+    });
+  });
 });

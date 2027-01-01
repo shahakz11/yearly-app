@@ -410,55 +410,203 @@
         .replace(/\s+/g, ' ');
     }
 
-    function findMatchingCelebrationIndex(list, candidate) {
-      if (!Array.isArray(list) || list.length === 0 || !candidate) return -1;
+    function shallowEqualCelebration(a, b) {
+      if (a === b) return true;
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+      var aKeys = Object.keys(a);
+      var bKeys = Object.keys(b);
+      var aDefinedCount = 0;
+      for (var i = 0; i < aKeys.length; i++) {
+        var key = aKeys[i];
+        var aVal = a[key];
+        if (aVal === undefined) continue;
+        aDefinedCount += 1;
+        var bVal = b[key];
+        if (aVal === bVal) continue;
+        if (
+          aVal !== null &&
+          bVal !== null &&
+          typeof aVal === 'object' &&
+          typeof bVal === 'object'
+        ) {
+          if (JSON.stringify(aVal) === JSON.stringify(bVal)) continue;
+        }
+        return false;
+      }
+      var bDefinedCount = 0;
+      for (var j = 0; j < bKeys.length; j++) {
+        if (b[bKeys[j]] !== undefined) {
+          bDefinedCount += 1;
+        }
+      }
+      return aDefinedCount === bDefinedCount;
+    }
+
+    function getMergeNameTypeDateKey(item) {
+      if (!item) return '';
+      var name = normalizeMergeName(item.recipientName);
+      var date = String(item.date || '').trim();
+      if (!name || !date) return '';
+      var type = String(item.celebrationType || '')
+        .trim()
+        .toLowerCase();
+      return name + '\x00' + type + '\x00' + date;
+    }
+
+    function setLowestIndex(map, key, idx) {
+      if (!key) return;
+      var existingIdx = map.get(key);
+      if (existingIdx === undefined || idx < existingIdx) {
+        map.set(key, idx);
+      }
+    }
+
+    function indexCelebrationEntry(index, item, idx) {
+      if (!item) return;
+      var exId = String(item.id || '').trim();
+      if (exId) {
+        setLowestIndex(index.byId, exId, idx);
+        var pos = exId.indexOf('_', 1);
+        while (pos !== -1) {
+          setLowestIndex(index.byIdPrefix, exId.slice(0, pos), idx);
+          pos = exId.indexOf('_', pos + 1);
+        }
+      }
+      var exRecurring = String(item.recurringEventId || '').trim();
+      if (exRecurring) {
+        setLowestIndex(index.byRecurringId, exRecurring, idx);
+      }
+      var ntdKey = getMergeNameTypeDateKey(item);
+      if (ntdKey) {
+        setLowestIndex(index.byNameTypeDate, ntdKey, idx);
+      }
+    }
+
+    function createCelebrationMergeIndex(list) {
+      var index = {
+        byId: new Map(),
+        byIdPrefix: new Map(),
+        byRecurringId: new Map(),
+        byNameTypeDate: new Map(),
+      };
+      if (!Array.isArray(list)) return index;
+      for (var i = 0; i < list.length; i++) {
+        indexCelebrationEntry(index, list[i], i);
+      }
+      return index;
+    }
+
+    function updateCelebrationMergeIndexOnReplace(index, list, idx, prev, next) {
+      if (
+        prev &&
+        next &&
+        prev.id === next.id &&
+        prev.recurringEventId === next.recurringEventId &&
+        prev.recipientName === next.recipientName &&
+        prev.celebrationType === next.celebrationType &&
+        prev.date === next.date
+      ) {
+        return index;
+      }
+      var prevId = prev ? String(prev.id || '').trim() : '';
+      var nextId = next ? String(next.id || '').trim() : '';
+      var prevRecurring = prev ? String(prev.recurringEventId || '').trim() : '';
+      var nextRecurring = next ? String(next.recurringEventId || '').trim() : '';
+      var prevNtdKey = getMergeNameTypeDateKey(prev);
+      var nextNtdKey = getMergeNameTypeDateKey(next);
+
+      if (prevId === nextId && prevRecurring === nextRecurring && prevNtdKey === nextNtdKey) {
+        return index;
+      }
+
+      var stale = false;
+      if (prevId && prevId !== nextId) {
+        if (index.byId.get(prevId) === idx) {
+          stale = true;
+        } else {
+          var pos = prevId.indexOf('_', 1);
+          while (pos !== -1) {
+            if (index.byIdPrefix.get(prevId.slice(0, pos)) === idx) {
+              stale = true;
+              break;
+            }
+            pos = prevId.indexOf('_', pos + 1);
+          }
+        }
+      }
+      if (!stale && prevRecurring && prevRecurring !== nextRecurring) {
+        if (index.byRecurringId.get(prevRecurring) === idx) {
+          stale = true;
+        }
+      }
+      if (!stale && prevNtdKey && prevNtdKey !== nextNtdKey) {
+        if (index.byNameTypeDate.get(prevNtdKey) === idx) {
+          stale = true;
+        }
+      }
+
+      if (stale) {
+        return createCelebrationMergeIndex(list);
+      }
+
+      indexCelebrationEntry(index, next, idx);
+      return index;
+    }
+
+    function findMatchingCelebrationIndexInIndex(index, candidate) {
+      if (!index || !candidate) return -1;
       var candId = String(candidate.id || '').trim();
       var candRecurring = String(candidate.recurringEventId || '').trim();
       var candIsSynthetic = candId.indexOf('dom_') === 0;
 
       if (candId && !candIsSynthetic) {
-        for (var i = 0; i < list.length; i++) {
-          var existing = list[i];
-          if (!existing) continue;
-          var exId = String(existing.id || '').trim();
-          var exRecurring = String(existing.recurringEventId || '').trim();
-          if (
-            (exId &&
-              (exId === candId ||
-                candId.indexOf(exId + '_') === 0 ||
-                exId.indexOf(candId + '_') === 0)) ||
-            (exRecurring && exRecurring === candId) ||
-            (candRecurring && exId && candRecurring === exId)
-          ) {
-            return i;
+        var bestIdx = -1;
+        var idx = index.byId.get(candId);
+        if (idx !== undefined) {
+          bestIdx = idx;
+        }
+
+        var pos = candId.indexOf('_', 1);
+        while (pos !== -1) {
+          var prefixIdx = index.byId.get(candId.slice(0, pos));
+          if (prefixIdx !== undefined && (bestIdx === -1 || prefixIdx < bestIdx)) {
+            bestIdx = prefixIdx;
+          }
+          pos = candId.indexOf('_', pos + 1);
+        }
+
+        var revPrefixIdx = index.byIdPrefix.get(candId);
+        if (revPrefixIdx !== undefined && (bestIdx === -1 || revPrefixIdx < bestIdx)) {
+          bestIdx = revPrefixIdx;
+        }
+
+        var recMatchIdx = index.byRecurringId.get(candId);
+        if (recMatchIdx !== undefined && (bestIdx === -1 || recMatchIdx < bestIdx)) {
+          bestIdx = recMatchIdx;
+        }
+
+        if (candRecurring) {
+          var candRecIdx = index.byId.get(candRecurring);
+          if (candRecIdx !== undefined && (bestIdx === -1 || candRecIdx < bestIdx)) {
+            bestIdx = candRecIdx;
           }
         }
+
+        if (bestIdx !== -1) {
+          return bestIdx;
+        }
       } else if (candId) {
-        for (var j = 0; j < list.length; j++) {
-          if (list[j] && String(list[j].id || '').trim() === candId) {
-            return j;
-          }
+        var syntheticIdx = index.byId.get(candId);
+        if (syntheticIdx !== undefined) {
+          return syntheticIdx;
         }
       }
 
-      var candName = normalizeMergeName(candidate.recipientName);
-      var candType = String(candidate.celebrationType || '')
-        .trim()
-        .toLowerCase();
-      var candDate = String(candidate.date || '').trim();
-      if (candName && candDate) {
-        for (var k = 0; k < list.length; k++) {
-          var item = list[k];
-          if (!item) continue;
-          if (
-            normalizeMergeName(item.recipientName) === candName &&
-            String(item.celebrationType || '')
-              .trim()
-              .toLowerCase() === candType &&
-            String(item.date || '').trim() === candDate
-          ) {
-            return k;
-          }
+      var candNtdKey = getMergeNameTypeDateKey(candidate);
+      if (candNtdKey) {
+        var ntdIdx = index.byNameTypeDate.get(candNtdKey);
+        if (ntdIdx !== undefined) {
+          return ntdIdx;
         }
       }
 
@@ -508,21 +656,28 @@
     }
 
     function mergeDomCelebrationsWithCache(existingList, domList) {
-      var base = Array.isArray(existingList)
-        ? existingList.filter(Boolean).map(function (item) {
-            return Object.assign({}, item);
-          })
-        : [];
+      var base = [];
+      if (Array.isArray(existingList)) {
+        for (var e = 0; e < existingList.length; e++) {
+          if (existingList[e]) {
+            base.push(Object.assign({}, existingList[e]));
+          }
+        }
+      }
       var incoming = Array.isArray(domList) ? domList.filter(Boolean) : [];
+      var mergeIndex = createCelebrationMergeIndex(base);
       var addedCount = 0;
       var updatedCount = 0;
       var preservedOAuthCount = 0;
 
       for (var i = 0; i < incoming.length; i++) {
         var domEv = incoming[i];
-        var matchIdx = findMatchingCelebrationIndex(base, domEv);
+        var matchIdx = findMatchingCelebrationIndexInIndex(mergeIndex, domEv);
         if (matchIdx === -1) {
-          base.push(Object.assign({}, domEv));
+          var newItem = Object.assign({}, domEv);
+          var newIdx = base.length;
+          base.push(newItem);
+          indexCelebrationEntry(mergeIndex, newItem, newIdx);
           addedCount += 1;
         } else {
           var prev = base[matchIdx];
@@ -530,10 +685,17 @@
             preservedOAuthCount += 1;
           }
           var mergedItem = mergeSingleDomCelebration(prev, domEv);
-          if (JSON.stringify(mergedItem) !== JSON.stringify(prev)) {
+          if (!shallowEqualCelebration(mergedItem, prev)) {
             updatedCount += 1;
+            base[matchIdx] = mergedItem;
+            mergeIndex = updateCelebrationMergeIndexOnReplace(
+              mergeIndex,
+              base,
+              matchIdx,
+              prev,
+              mergedItem
+            );
           }
-          base[matchIdx] = mergedItem;
         }
       }
 
