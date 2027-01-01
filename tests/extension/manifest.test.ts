@@ -78,12 +78,16 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     const script = manifest.content_scripts[0];
     expect(script.matches).toContain('https://calendar.google.com/*');
     expect(script.js).toContain('core/CoreEngine.js');
+    expect(script.js).toContain('shared/chromeStorage.js');
     expect(script.js).toContain('shared/a11yHelpers.js');
     expect(script.js).toContain('shared/ariaCompositeController.js');
     expect(script.js).toContain('shared/greetingShareProfileUI.js');
     expect(script.js).toContain('content/dialogController.js');
     expect(script.js).toContain('content/calendarDomAdapter.js');
     expect(script.js).toContain('content/content.js');
+    expect(script.js.indexOf('shared/chromeStorage.js')).toBeLessThan(
+      script.js.indexOf('content/content.js')
+    );
     expect(script.js.indexOf('shared/a11yHelpers.js')).toBeLessThan(
       script.js.indexOf('content/content.js')
     );
@@ -102,9 +106,13 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.css).toContain('content/content.css');
   });
 
-  it('loads shared/a11yHelpers.js, shared/ariaCompositeController.js, and shared/greetingShareProfileUI.js before popup.js in extension/popup/popup.html', () => {
+  it('loads shared/chromeStorage.js before storage.js and shared UI helpers before popup.js in extension/popup/popup.html', () => {
     const popupHtmlPath = path.resolve(__dirname, '../../extension/popup/popup.html');
     const popupHtml = fs.readFileSync(popupHtmlPath, 'utf-8');
+    const chromeStorageScriptIdx = popupHtml.indexOf(
+      '<script src="../shared/chromeStorage.js"></script>'
+    );
+    const storageScriptIdx = popupHtml.indexOf('<script src="../storage.js"></script>');
     const a11yScriptIdx = popupHtml.indexOf('<script src="../shared/a11yHelpers.js"></script>');
     const compositeScriptIdx = popupHtml.indexOf(
       '<script src="../shared/ariaCompositeController.js"></script>'
@@ -113,13 +121,30 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
       '<script src="../shared/greetingShareProfileUI.js"></script>'
     );
     const popupScriptIdx = popupHtml.indexOf('<script src="popup.js"></script>');
+    expect(chromeStorageScriptIdx).toBeGreaterThan(-1);
+    expect(storageScriptIdx).toBeGreaterThan(-1);
     expect(a11yScriptIdx).toBeGreaterThan(-1);
     expect(compositeScriptIdx).toBeGreaterThan(-1);
     expect(sharedUiScriptIdx).toBeGreaterThan(-1);
     expect(popupScriptIdx).toBeGreaterThan(-1);
+    expect(chromeStorageScriptIdx).toBeLessThan(storageScriptIdx);
+    expect(storageScriptIdx).toBeLessThan(popupScriptIdx);
     expect(a11yScriptIdx).toBeLessThan(popupScriptIdx);
     expect(compositeScriptIdx).toBeLessThan(popupScriptIdx);
     expect(sharedUiScriptIdx).toBeLessThan(popupScriptIdx);
+  });
+
+  it('loads shared/chromeStorage.js before storage.js via importScripts in extension/background.js', () => {
+    const backgroundPath = path.resolve(__dirname, '../../extension/background.js');
+    const backgroundSrc = fs.readFileSync(backgroundPath, 'utf-8');
+    const importMatch = backgroundSrc.match(/importScripts\(([\s\S]*?)\);/);
+    expect(importMatch).not.toBeNull();
+    const importArgs = importMatch ? importMatch[1] : '';
+    const chromeStorageIdx = importArgs.indexOf("'shared/chromeStorage.js'");
+    const storageIdx = importArgs.indexOf("'storage.js'");
+    expect(chromeStorageIdx).toBeGreaterThan(-1);
+    expect(storageIdx).toBeGreaterThan(-1);
+    expect(chromeStorageIdx).toBeLessThan(storageIdx);
   });
 
   it('configures the action default_popup to popup/popup.html', () => {

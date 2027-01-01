@@ -66,6 +66,20 @@
       return null;
     }
 
+    function getChromeStorage() {
+      if (typeof AutoGifterChromeStorage !== 'undefined') return AutoGifterChromeStorage;
+      if (root && root.AutoGifterChromeStorage) return root.AutoGifterChromeStorage;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterChromeStorage) {
+        return globalThis.AutoGifterChromeStorage;
+      }
+      if (typeof require === 'function') {
+        try {
+          return require('./shared/chromeStorage.js');
+        } catch (_) {}
+      }
+      return null;
+    }
+
     function reportStorageError(component, errorOrMessage, meta) {
       var telemetry = getTelemetry();
       if (!telemetry) return;
@@ -277,34 +291,27 @@
     }
 
     function getLastSyncAtAsync() {
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
-          try {
-            chrome.storage.local.get([LAST_SYNC_AT_KEY, CACHE_UPDATED_AT_KEY], function (res) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                resolve(cachedCelebrationsUpdatedAt || null);
-                return;
-              }
-              var ts =
-                res && typeof res[LAST_SYNC_AT_KEY] === 'number' && isFinite(res[LAST_SYNC_AT_KEY])
-                  ? res[LAST_SYNC_AT_KEY]
-                  : res &&
-                      typeof res[CACHE_UPDATED_AT_KEY] === 'number' &&
-                      isFinite(res[CACHE_UPDATED_AT_KEY])
-                    ? res[CACHE_UPDATED_AT_KEY]
-                    : cachedCelebrationsUpdatedAt || null;
-              resolve(ts);
-            });
-            return;
-          } catch (_) {}
-        }
-        resolve(cachedCelebrationsUpdatedAt || null);
-      });
+      var chromeStorage = getChromeStorage();
+      if (!chromeStorage || !chromeStorage.isAvailable('local', 'get')) {
+        return Promise.resolve(cachedCelebrationsUpdatedAt || null);
+      }
+      return chromeStorage
+        .get('local', [LAST_SYNC_AT_KEY, CACHE_UPDATED_AT_KEY])
+        .then(function (getRes) {
+          if (!getRes.ok) {
+            return cachedCelebrationsUpdatedAt || null;
+          }
+          var res = getRes.data;
+          var ts =
+            res && typeof res[LAST_SYNC_AT_KEY] === 'number' && isFinite(res[LAST_SYNC_AT_KEY])
+              ? res[LAST_SYNC_AT_KEY]
+              : res &&
+                  typeof res[CACHE_UPDATED_AT_KEY] === 'number' &&
+                  isFinite(res[CACHE_UPDATED_AT_KEY])
+                ? res[CACHE_UPDATED_AT_KEY]
+                : cachedCelebrationsUpdatedAt || null;
+          return ts;
+        });
     }
 
     // In-memory cache for fast synchronous retrieval
@@ -443,44 +450,29 @@
       var writes = [];
       var payload = {};
       payload[key] = value;
+      var chromeStorage = getChromeStorage();
 
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        typeof chrome.storage.local.set === 'function'
-      ) {
+      if (chromeStorage && chromeStorage.isAvailable('local', 'set')) {
         writes.push(
-          new Promise(function (resolve) {
-            try {
-              chrome.storage.local.set(payload, function () {
-                if (chrome.runtime && chrome.runtime.lastError) {
-                  reportStorageError(
-                    'StorageWrite',
-                    chrome.runtime.lastError.message || 'chrome.storage.local.set failed',
-                    { area: 'local', key: key }
-                  );
-                }
-                resolve();
-              });
-            } catch (err) {
-              reportStorageError('StorageWrite', err, { area: 'local', key: key });
-              resolve();
+          chromeStorage.set('local', payload).then(function (setRes) {
+            if (!setRes.ok && !setRes.unavailable) {
+              reportStorageError(
+                'StorageWrite',
+                (setRes.error && setRes.error.message) ||
+                  setRes.error ||
+                  'chrome.storage.local.set failed',
+                { area: 'local', key: key }
+              );
             }
           })
         );
       }
 
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.sync &&
-        typeof chrome.storage.sync.set === 'function'
-      ) {
+      if (chromeStorage && chromeStorage.isAvailable('sync', 'set')) {
         writes.push(
-          new Promise(function (resolve) {
+          (function () {
+            var syncPayload = payload;
             try {
-              var syncPayload = payload;
               if (syncValueOrBuilder !== undefined) {
                 syncPayload = {};
                 syncPayload[key] =
@@ -488,21 +480,22 @@
                     ? syncValueOrBuilder(value)
                     : syncValueOrBuilder;
               }
-              chrome.storage.sync.set(syncPayload, function () {
-                if (chrome.runtime && chrome.runtime.lastError) {
-                  reportStorageError(
-                    'StorageWrite',
-                    chrome.runtime.lastError.message || 'chrome.storage.sync.set failed',
-                    { area: 'sync', key: key }
-                  );
-                }
-                resolve();
-              });
             } catch (err) {
               reportStorageError('StorageWrite', err, { area: 'sync', key: key });
-              resolve();
+              return Promise.resolve();
             }
-          })
+            return chromeStorage.set('sync', syncPayload).then(function (setRes) {
+              if (!setRes.ok && !setRes.unavailable) {
+                reportStorageError(
+                  'StorageWrite',
+                  (setRes.error && setRes.error.message) ||
+                    setRes.error ||
+                    'chrome.storage.sync.set failed',
+                  { area: 'sync', key: key }
+                );
+              }
+            });
+          })()
         );
       }
 
@@ -516,6 +509,8 @@
 
     function readDualStorageArray(key, getFallback) {
       return new Promise(function (resolve) {
+        var chromeStorage = getChromeStorage();
+
         function resolveFallback() {
           resolve({
             value: typeof getFallback === 'function' ? getFallback() : [],
@@ -524,52 +519,38 @@
         }
 
         function readFromSyncFallback() {
-          if (
-            typeof chrome !== 'undefined' &&
-            chrome.storage &&
-            chrome.storage.sync &&
-            typeof chrome.storage.sync.get === 'function'
-          ) {
-            try {
-              chrome.storage.sync.get([key], function (res) {
-                if (chrome.runtime && chrome.runtime.lastError) {
-                  resolveFallback();
-                  return;
-                }
-                var syncVal = res && res[key];
-                if (Array.isArray(syncVal)) {
-                  resolve({ value: syncVal, fromStorage: true });
-                  return;
-                }
+          if (chromeStorage && chromeStorage.isAvailable('sync', 'get')) {
+            chromeStorage.get('sync', [key], function (syncRes) {
+              if (!syncRes.ok) {
                 resolveFallback();
-              });
-              return;
-            } catch (_) {}
+                return;
+              }
+              var syncVal = syncRes.data && syncRes.data[key];
+              if (Array.isArray(syncVal)) {
+                resolve({ value: syncVal, fromStorage: true });
+                return;
+              }
+              resolveFallback();
+            });
+            return;
           }
           resolveFallback();
         }
 
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
-          try {
-            chrome.storage.local.get([key], function (res) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                readFromSyncFallback();
-                return;
-              }
-              var localVal = res && res[key];
-              if (Array.isArray(localVal)) {
-                resolve({ value: localVal, fromStorage: true });
-                return;
-              }
+        if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+          chromeStorage.get('local', [key], function (localRes) {
+            if (!localRes.ok) {
               readFromSyncFallback();
-            });
-            return;
-          } catch (_) {}
+              return;
+            }
+            var localVal = localRes.data && localRes.data[key];
+            if (Array.isArray(localVal)) {
+              resolve({ value: localVal, fromStorage: true });
+              return;
+            }
+            readFromSyncFallback();
+          });
+          return;
         }
 
         readFromSyncFallback();
@@ -585,24 +566,14 @@
         }
       } catch (_) {}
 
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        return new Promise(function (resolve) {
-          try {
-            if (typeof chrome.storage.local.remove === 'function') {
-              chrome.storage.local.remove(chromeLocalKeys, function () {
-                resolve();
-              });
-              return;
-            }
-            if (fallbackPayload && typeof chrome.storage.local.set === 'function') {
-              chrome.storage.local.set(fallbackPayload, function () {
-                resolve();
-              });
-              return;
-            }
-          } catch (_) {}
-          resolve();
-        });
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage) {
+        if (chromeStorage.isAvailable('local', 'remove')) {
+          return chromeStorage.remove('local', chromeLocalKeys).then(function () {});
+        }
+        if (fallbackPayload && chromeStorage.isAvailable('local', 'set')) {
+          return chromeStorage.set('local', fallbackPayload).then(function () {});
+        }
       }
       return Promise.resolve();
     }
@@ -929,26 +900,22 @@
     }
 
     function getCachedCalendarsAsync() {
-      return new Promise(function (resolve) {
-        var mem = getCachedCalendars();
-        if (mem && mem.length > 0) {
-          resolve(mem);
-          return;
-        }
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.get([CACHED_CALENDARS_KEY], function (res) {
-            var data = res && res[CACHED_CALENDARS_KEY];
-            if (Array.isArray(data) && data.length > 0) {
-              cachedCalendarsData = data;
-              resolve(data);
-            } else {
-              resolve([]);
-            }
-          });
-        } else {
-          resolve([]);
-        }
-      });
+      var mem = getCachedCalendars();
+      if (mem && mem.length > 0) {
+        return Promise.resolve(mem);
+      }
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        return chromeStorage.get('local', [CACHED_CALENDARS_KEY]).then(function (getRes) {
+          var data = getRes.ok && getRes.data && getRes.data[CACHED_CALENDARS_KEY];
+          if (Array.isArray(data) && data.length > 0) {
+            cachedCalendarsData = data;
+            return data;
+          }
+          return [];
+        });
+      }
+      return Promise.resolve([]);
     }
 
     function saveCachedCalendars(calendars) {
@@ -959,17 +926,12 @@
           localStorage.setItem(CACHED_CALENDARS_KEY, JSON.stringify(list));
         }
       } catch (_) {}
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        return new Promise(function (resolve) {
-          var payload = {};
-          payload[CACHED_CALENDARS_KEY] = list;
-          try {
-            chrome.storage.local.set(payload, function () {
-              resolve(list);
-            });
-          } catch (_) {
-            resolve(list);
-          }
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'set')) {
+        var payload = {};
+        payload[CACHED_CALENDARS_KEY] = list;
+        return chromeStorage.set('local', payload).then(function () {
+          return list;
         });
       }
       return Promise.resolve(list);
@@ -1014,46 +976,33 @@
     }
 
     function getConnectedAccountEmailAsync() {
-      return new Promise(function (resolve) {
-        var mem = getConnectedAccountEmail();
-        if (mem) {
-          resolve(mem);
-          return;
-        }
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
-          try {
-            chrome.storage.local.get(
-              [CONNECTED_ACCOUNT_EMAIL_KEY, CACHED_CALENDARS_KEY],
-              function (res) {
-                if (chrome.runtime && chrome.runtime.lastError) {
-                  resolve(null);
-                  return;
-                }
-                var storedEmail = res && res[CONNECTED_ACCOUNT_EMAIL_KEY];
-                if (looksLikeEmail(storedEmail)) {
-                  cachedAccountEmail = storedEmail.trim();
-                  resolve(cachedAccountEmail);
-                  return;
-                }
-                var calEmail = extractPrimaryAccountEmail(res && res[CACHED_CALENDARS_KEY]);
-                if (calEmail) {
-                  cachedAccountEmail = calEmail;
-                  resolve(calEmail);
-                  return;
-                }
-                resolve(null);
-              }
-            );
-            return;
-          } catch (_) {}
-        }
-        resolve(null);
-      });
+      var mem = getConnectedAccountEmail();
+      if (mem) {
+        return Promise.resolve(mem);
+      }
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        return chromeStorage
+          .get('local', [CONNECTED_ACCOUNT_EMAIL_KEY, CACHED_CALENDARS_KEY])
+          .then(function (getRes) {
+            if (!getRes.ok) {
+              return null;
+            }
+            var res = getRes.data;
+            var storedEmail = res && res[CONNECTED_ACCOUNT_EMAIL_KEY];
+            if (looksLikeEmail(storedEmail)) {
+              cachedAccountEmail = storedEmail.trim();
+              return cachedAccountEmail;
+            }
+            var calEmail = extractPrimaryAccountEmail(res && res[CACHED_CALENDARS_KEY]);
+            if (calEmail) {
+              cachedAccountEmail = calEmail;
+              return calEmail;
+            }
+            return null;
+          });
+      }
+      return Promise.resolve(null);
     }
 
     function saveConnectedAccountEmail(email) {
@@ -1068,34 +1017,27 @@
           }
         }
       } catch (_) {}
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        return new Promise(function (resolve) {
-          try {
-            if (normalized && typeof chrome.storage.local.set === 'function') {
-              var payload = {};
-              payload[CONNECTED_ACCOUNT_EMAIL_KEY] = normalized;
-              chrome.storage.local.set(payload, function () {
-                resolve(normalized);
-              });
-              return;
-            }
-            if (!normalized && typeof chrome.storage.local.remove === 'function') {
-              chrome.storage.local.remove([CONNECTED_ACCOUNT_EMAIL_KEY], function () {
-                resolve(null);
-              });
-              return;
-            }
-            if (!normalized && typeof chrome.storage.local.set === 'function') {
-              var clearPayload = {};
-              clearPayload[CONNECTED_ACCOUNT_EMAIL_KEY] = null;
-              chrome.storage.local.set(clearPayload, function () {
-                resolve(null);
-              });
-              return;
-            }
-          } catch (_) {}
-          resolve(normalized);
-        });
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage) {
+        if (normalized && chromeStorage.isAvailable('local', 'set')) {
+          var payload = {};
+          payload[CONNECTED_ACCOUNT_EMAIL_KEY] = normalized;
+          return chromeStorage.set('local', payload).then(function () {
+            return normalized;
+          });
+        }
+        if (!normalized && chromeStorage.isAvailable('local', 'remove')) {
+          return chromeStorage.remove('local', [CONNECTED_ACCOUNT_EMAIL_KEY]).then(function () {
+            return null;
+          });
+        }
+        if (!normalized && chromeStorage.isAvailable('local', 'set')) {
+          var clearPayload = {};
+          clearPayload[CONNECTED_ACCOUNT_EMAIL_KEY] = null;
+          return chromeStorage.set('local', clearPayload).then(function () {
+            return null;
+          });
+        }
       }
       return Promise.resolve(normalized);
     }
@@ -1185,26 +1127,24 @@
     }
 
     function getCachedCelebrationsAsync() {
-      return new Promise(function (resolve) {
-        var mem = getCachedCelebrations();
-        if (mem && mem.length > 0) {
-          resolve(mem);
-          return;
-        }
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.get(['autogifter_cached_celebrations'], function (res) {
-            var data = res && res.autogifter_cached_celebrations;
+      var mem = getCachedCelebrations();
+      if (mem && mem.length > 0) {
+        return Promise.resolve(mem);
+      }
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        return chromeStorage
+          .get('local', ['autogifter_cached_celebrations'])
+          .then(function (getRes) {
+            var data = getRes.ok && getRes.data && getRes.data.autogifter_cached_celebrations;
             if (Array.isArray(data) && data.length > 0) {
               cachedCelebrationsData = data;
-              resolve(data);
-            } else {
-              resolve([]);
+              return data;
             }
+            return [];
           });
-        } else {
-          resolve([]);
-        }
-      });
+      }
+      return Promise.resolve([]);
     }
 
     function saveCachedCelebrations(events, updatedAtOrOptions) {
@@ -1244,66 +1184,56 @@
         } catch (_) {}
       }
 
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        if (typeof chrome.storage.local.get === 'function') {
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local')) {
+        if (chromeStorage.isAvailable('local', 'get')) {
           return new Promise(function (resolve) {
-            try {
-              chrome.storage.local.get([CACHE_UPDATED_AT_KEY], function (res) {
-                var storedTs =
-                  res &&
-                  typeof res[CACHE_UPDATED_AT_KEY] === 'number' &&
-                  isFinite(res[CACHE_UPDATED_AT_KEY])
-                    ? res[CACHE_UPDATED_AT_KEY]
-                    : 0;
-                if (storedTs > candidateTs) {
-                  if (storedTs >= cachedCelebrationsUpdatedAt) {
-                    cancelDeferredLocalCacheWrite();
-                    cachedCelebrationsUpdatedAt = storedTs;
-                  }
-                  try {
-                    chrome.storage.local.get(
-                      ['autogifter_cached_celebrations'],
-                      function (cacheRes) {
-                        if (
-                          storedTs >= cachedCelebrationsUpdatedAt &&
-                          cacheRes &&
-                          Array.isArray(cacheRes.autogifter_cached_celebrations)
-                        ) {
-                          cachedCelebrationsData = cacheRes.autogifter_cached_celebrations;
-                        }
-                        resolve(false);
-                      }
-                    );
-                  } catch (_) {
-                    resolve(false);
-                  }
-                  return;
+            chromeStorage.get('local', [CACHE_UPDATED_AT_KEY], function (getRes) {
+              if (!getRes.ok && getRes.error instanceof Error) {
+                commitLocal(candidateTs, false);
+                resolve(true);
+                return;
+              }
+              var res = getRes.ok ? getRes.data : null;
+              var storedTs =
+                res &&
+                typeof res[CACHE_UPDATED_AT_KEY] === 'number' &&
+                isFinite(res[CACHE_UPDATED_AT_KEY])
+                  ? res[CACHE_UPDATED_AT_KEY]
+                  : 0;
+              if (storedTs > candidateTs) {
+                if (storedTs >= cachedCelebrationsUpdatedAt) {
+                  cancelDeferredLocalCacheWrite();
+                  cachedCelebrationsUpdatedAt = storedTs;
                 }
+                chromeStorage.get('local', ['autogifter_cached_celebrations'], function (cacheRes) {
+                  if (
+                    cacheRes.ok &&
+                    storedTs >= cachedCelebrationsUpdatedAt &&
+                    cacheRes.data &&
+                    Array.isArray(cacheRes.data.autogifter_cached_celebrations)
+                  ) {
+                    cachedCelebrationsData = cacheRes.data.autogifter_cached_celebrations;
+                  }
+                  resolve(false);
+                });
+                return;
+              }
 
-                commitLocal(candidateTs, true);
-                var payload = { autogifter_cached_celebrations: toSave };
-                payload[CACHE_UPDATED_AT_KEY] = candidateTs;
-                try {
-                  chrome.storage.local.set(payload, function () {
-                    resolve(true);
-                  });
-                } catch (_) {
-                  resolve(true);
-                }
+              commitLocal(candidateTs, true);
+              var payload = { autogifter_cached_celebrations: toSave };
+              payload[CACHE_UPDATED_AT_KEY] = candidateTs;
+              chromeStorage.set('local', payload, function () {
+                resolve(true);
               });
-            } catch (_) {
-              commitLocal(candidateTs, false);
-              resolve(true);
-            }
+            });
           });
         }
 
         commitLocal(candidateTs, true);
-        try {
-          var fallbackPayload = { autogifter_cached_celebrations: toSave };
-          fallbackPayload[CACHE_UPDATED_AT_KEY] = candidateTs;
-          chrome.storage.local.set(fallbackPayload, function () {});
-        } catch (_) {}
+        var fallbackPayload = { autogifter_cached_celebrations: toSave };
+        fallbackPayload[CACHE_UPDATED_AT_KEY] = candidateTs;
+        chromeStorage.set('local', fallbackPayload, function () {});
         return Promise.resolve(true);
       }
 
@@ -1324,15 +1254,19 @@
           }
         } catch (_) {}
 
-        if (typeof chrome === 'undefined' || !chrome.storage) {
+        var chromeStorage = getChromeStorage();
+        var hasLocal = Boolean(chromeStorage && chromeStorage.isAvailable('local', 'get'));
+        var hasSync = Boolean(chromeStorage && chromeStorage.isAvailable('sync', 'get'));
+
+        if (!hasLocal && !hasSync) {
           var merged = Object.assign({}, DEFAULT_SETTINGS, memoryStorage, webLocalData || {});
           normalizeSettingsObject(merged);
           resolve(merged);
           return;
         }
 
-        var localPending = true;
-        var syncPending = true;
+        var localPending = hasLocal;
+        var syncPending = hasSync;
         var fallbackTimer = null;
 
         function checkComplete() {
@@ -1380,28 +1314,24 @@
           'recipientRegion',
         ];
 
-        if (chrome.storage.local) {
-          chrome.storage.local.get(settingsKeys, function (res) {
-            if (!chrome.runtime || !chrome.runtime.lastError) {
-              localData = res || null;
+        if (hasLocal) {
+          chromeStorage.get('local', settingsKeys, function (res) {
+            if (res.ok) {
+              localData = res.data || null;
             }
             localPending = false;
             checkComplete();
           });
-        } else {
-          localPending = false;
         }
 
-        if (chrome.storage.sync) {
-          chrome.storage.sync.get(settingsKeys, function (res) {
-            if (!chrome.runtime || !chrome.runtime.lastError) {
-              syncData = res || null;
+        if (hasSync) {
+          chromeStorage.get('sync', settingsKeys, function (res) {
+            if (res.ok) {
+              syncData = res.data || null;
             }
             syncPending = false;
             checkComplete();
           });
-        } else {
-          syncPending = false;
         }
       });
     }
@@ -1445,24 +1375,29 @@
             });
           }
 
-          if (typeof chrome !== 'undefined' && chrome.storage) {
-            if (chrome.storage.local) {
-              chrome.storage.local.set(toSave, function () {
-                if (chrome.runtime && chrome.runtime.lastError) {
+          var chromeStorage = getChromeStorage();
+          if (chromeStorage) {
+            if (chromeStorage.isAvailable('local', 'set')) {
+              chromeStorage.set('local', toSave, function (setRes) {
+                if (!setRes.ok && !setRes.unavailable) {
                   reportStorageError(
                     'StorageWrite',
-                    chrome.runtime.lastError.message || 'chrome.storage.local.set failed',
+                    (setRes.error && setRes.error.message) ||
+                      setRes.error ||
+                      'chrome.storage.local.set failed',
                     { area: 'local', key: 'autogifter_settings' }
                   );
                 }
               });
             }
-            if (chrome.storage.sync) {
-              chrome.storage.sync.set(toSave, function () {
-                if (chrome.runtime && chrome.runtime.lastError) {
+            if (chromeStorage.isAvailable('sync', 'set')) {
+              chromeStorage.set('sync', toSave, function (setRes) {
+                if (!setRes.ok && !setRes.unavailable) {
                   reportStorageError(
                     'StorageWrite',
-                    chrome.runtime.lastError.message || 'chrome.storage.sync.set failed',
+                    (setRes.error && setRes.error.message) ||
+                      setRes.error ||
+                      'chrome.storage.sync.set failed',
                     { area: 'sync', key: 'autogifter_settings' }
                   );
                 }
@@ -1512,10 +1447,13 @@
             localStorage.removeItem(RECIPIENT_PROFILES_KEY);
           }
         } catch (_) {}
-        if (typeof chrome !== 'undefined' && chrome.storage) {
-          if (chrome.storage.local) chrome.storage.local.clear(function () {});
-          if (chrome.storage.sync) {
-            chrome.storage.sync.clear(function () {
+        var chromeStorage = getChromeStorage();
+        if (chromeStorage) {
+          if (chromeStorage.isAvailable('local', 'clear')) {
+            chromeStorage.clear('local', function () {});
+          }
+          if (chromeStorage.isAvailable('sync', 'clear')) {
+            chromeStorage.clear('sync', function () {
               resolve();
             });
             return;
@@ -1889,12 +1827,11 @@
     }
 
     function getRecipientProfilesSyncStatus() {
+      var chromeStorage = getChromeStorage();
       var syncAvailable = Boolean(
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.sync &&
-        typeof chrome.storage.sync.get === 'function' &&
-        typeof chrome.storage.sync.set === 'function'
+        chromeStorage &&
+        chromeStorage.isAvailable('sync', 'get') &&
+        chromeStorage.isAvailable('sync', 'set')
       );
       return Object.assign({}, lastRecipientProfilesSyncStatus, {
         syncAvailable: syncAvailable,
@@ -1910,18 +1847,9 @@
         }
       } catch (_) {}
 
-      var hasLocal = Boolean(
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        typeof chrome.storage.local.set === 'function'
-      );
-      var hasSync = Boolean(
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.sync &&
-        typeof chrome.storage.sync.set === 'function'
-      );
+      var chromeStorage = getChromeStorage();
+      var hasLocal = Boolean(chromeStorage && chromeStorage.isAvailable('local', 'set'));
+      var hasSync = Boolean(chromeStorage && chromeStorage.isAvailable('sync', 'set'));
 
       var bucketPlan = buildSyncRecipientProfileBuckets(normalized);
       lastRecipientProfilesSyncStatus = {
@@ -1956,102 +1884,74 @@
         if (hasLocal) {
           var payload = {};
           payload[RECIPIENT_PROFILES_KEY] = normalized;
-          try {
-            chrome.storage.local.set(payload, function () {
-              localPending = false;
-              checkComplete();
-            });
-          } catch (_) {
+          chromeStorage.set('local', payload, function () {
             localPending = false;
             checkComplete();
-          }
+          });
         }
 
         if (hasSync) {
-          try {
-            var syncPayload = {};
-            for (var i = 0; i < bucketPlan.buckets.length; i++) {
-              syncPayload[RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + i] = bucketPlan.buckets[i];
+          var syncPayload = {};
+          for (var i = 0; i < bucketPlan.buckets.length; i++) {
+            syncPayload[RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + i] = bucketPlan.buckets[i];
+          }
+          var keysToRemove = [RECIPIENT_PROFILES_KEY];
+          for (var j = bucketPlan.buckets.length; j < MAX_SYNC_RECIPIENT_PROFILE_BUCKETS; j++) {
+            keysToRemove.push(RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + j);
+          }
+          var hasRemove = chromeStorage.isAvailable('sync', 'remove');
+          if (!hasRemove) {
+            for (var r = 0; r < keysToRemove.length; r++) {
+              syncPayload[keysToRemove[r]] = null;
             }
-            var keysToRemove = [RECIPIENT_PROFILES_KEY];
-            for (var j = bucketPlan.buckets.length; j < MAX_SYNC_RECIPIENT_PROFILE_BUCKETS; j++) {
-              keysToRemove.push(RECIPIENT_PROFILES_SYNC_BUCKET_PREFIX + j);
-            }
-            var hasRemove = typeof chrome.storage.sync.remove === 'function';
-            if (!hasRemove) {
-              for (var r = 0; r < keysToRemove.length; r++) {
-                syncPayload[keysToRemove[r]] = null;
-              }
-            }
+          }
 
-            var finishSync = function () {
-              syncPending = false;
-              checkComplete();
-            };
-
-            var cleanupUnused = function () {
-              if (hasRemove && keysToRemove.length > 0) {
-                try {
-                  chrome.storage.sync.remove(keysToRemove, function () {
-                    finishSync();
-                  });
-                  return;
-                } catch (_) {}
-              }
-              finishSync();
-            };
-
-            if (Object.keys(syncPayload).length === 0) {
-              cleanupUnused();
-            } else {
-              chrome.storage.sync.set(syncPayload, function () {
-                if (chrome.runtime && chrome.runtime.lastError) {
-                  var errMsg = chrome.runtime.lastError.message || 'Chrome sync quota exceeded';
-                  lastRecipientProfilesSyncStatus = {
-                    syncAvailable: true,
-                    syncedCount: 0,
-                    totalCount: bucketPlan.totalCount,
-                    bucketCount: 0,
-                    quotaExceeded: true,
-                    lastSyncError: errMsg,
-                    updatedAt: Date.now(),
-                  };
-                  finishSync();
-                  return;
-                }
-                cleanupUnused();
-              });
-            }
-          } catch (err) {
-            lastRecipientProfilesSyncStatus = {
-              syncAvailable: true,
-              syncedCount: 0,
-              totalCount: bucketPlan.totalCount,
-              bucketCount: 0,
-              quotaExceeded: true,
-              lastSyncError: (err && err.message) || String(err),
-              updatedAt: Date.now(),
-            };
+          var finishSync = function () {
             syncPending = false;
             checkComplete();
+          };
+
+          var cleanupUnused = function () {
+            if (hasRemove && keysToRemove.length > 0) {
+              chromeStorage.remove('sync', keysToRemove, function () {
+                finishSync();
+              });
+              return;
+            }
+            finishSync();
+          };
+
+          if (Object.keys(syncPayload).length === 0) {
+            cleanupUnused();
+          } else {
+            chromeStorage.set('sync', syncPayload, function (setRes) {
+              if (!setRes.ok) {
+                var errMsg =
+                  (setRes.error && setRes.error.message) ||
+                  (setRes.error ? String(setRes.error) : 'Chrome sync quota exceeded');
+                lastRecipientProfilesSyncStatus = {
+                  syncAvailable: true,
+                  syncedCount: 0,
+                  totalCount: bucketPlan.totalCount,
+                  bucketCount: 0,
+                  quotaExceeded: true,
+                  lastSyncError: errMsg,
+                  updatedAt: Date.now(),
+                };
+                finishSync();
+                return;
+              }
+              cleanupUnused();
+            });
           }
         }
       });
     }
 
     function listRecipientProfiles() {
-      var hasLocal = Boolean(
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        typeof chrome.storage.local.get === 'function'
-      );
-      var hasSync = Boolean(
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.sync &&
-        typeof chrome.storage.sync.get === 'function'
-      );
+      var chromeStorage = getChromeStorage();
+      var hasLocal = Boolean(chromeStorage && chromeStorage.isAvailable('local', 'get'));
+      var hasSync = Boolean(chromeStorage && chromeStorage.isAvailable('sync', 'get'));
 
       if (!hasLocal && !hasSync) {
         var fallbackMap = cachedRecipientProfiles || readLocalRecipientProfilesSync() || {};
@@ -2119,12 +2019,10 @@
                   localStorage.setItem(RECIPIENT_PROFILES_KEY, JSON.stringify(merged));
                 }
               } catch (_) {}
-              if (hasLocal && typeof chrome.storage.local.set === 'function') {
-                try {
-                  var hydratePayload = {};
-                  hydratePayload[RECIPIENT_PROFILES_KEY] = merged;
-                  chrome.storage.local.set(hydratePayload, function () {});
-                } catch (_) {}
+              if (hasLocal && chromeStorage.isAvailable('local', 'set')) {
+                var hydratePayload = {};
+                hydratePayload[RECIPIENT_PROFILES_KEY] = merged;
+                chromeStorage.set('local', hydratePayload, function () {});
               }
             }
           }
@@ -2133,55 +2031,46 @@
         }
 
         if (hasLocal) {
-          try {
-            chrome.storage.local.get([RECIPIENT_PROFILES_KEY], function (res) {
-              if (!chrome.runtime || !chrome.runtime.lastError) {
-                localOk = true;
-                var stored = res && res[RECIPIENT_PROFILES_KEY];
-                if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-                  localStoredMap = normalizeRecipientProfilesMap(stored);
-                }
+          chromeStorage.get('local', [RECIPIENT_PROFILES_KEY], function (getRes) {
+            if (getRes.ok) {
+              localOk = true;
+              var stored = getRes.data && getRes.data[RECIPIENT_PROFILES_KEY];
+              if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+                localStoredMap = normalizeRecipientProfilesMap(stored);
               }
-              localPending = false;
-              checkComplete();
-            });
-          } catch (_) {
+            }
             localPending = false;
             checkComplete();
-          }
+          });
         }
 
         if (hasSync) {
           var syncKeys = [RECIPIENT_PROFILES_KEY].concat(getSyncRecipientProfileBucketKeys());
-          try {
-            chrome.storage.sync.get(syncKeys, function (res) {
-              if (!chrome.runtime || !chrome.runtime.lastError) {
-                syncOk = true;
-                var combinedSync = {};
-                var foundAny = false;
-                if (res && typeof res === 'object') {
-                  for (var i = 0; i < syncKeys.length; i++) {
-                    var chunk = res[syncKeys[i]];
-                    if (chunk && typeof chunk === 'object' && !Array.isArray(chunk)) {
-                      var chunkKeys = Object.keys(chunk);
-                      if (chunkKeys.length > 0) {
-                        foundAny = true;
-                        combinedSync = mergeRecipientProfilesMaps(combinedSync, chunk);
-                      }
+          chromeStorage.get('sync', syncKeys, function (getRes) {
+            if (getRes.ok) {
+              syncOk = true;
+              var combinedSync = {};
+              var foundAny = false;
+              var res = getRes.data;
+              if (res && typeof res === 'object') {
+                for (var i = 0; i < syncKeys.length; i++) {
+                  var chunk = res[syncKeys[i]];
+                  if (chunk && typeof chunk === 'object' && !Array.isArray(chunk)) {
+                    var chunkKeys = Object.keys(chunk);
+                    if (chunkKeys.length > 0) {
+                      foundAny = true;
+                      combinedSync = mergeRecipientProfilesMaps(combinedSync, chunk);
                     }
                   }
                 }
-                if (foundAny) {
-                  syncStoredMap = combinedSync;
-                }
               }
-              syncPending = false;
-              checkComplete();
-            });
-          } catch (_) {
+              if (foundAny) {
+                syncStoredMap = combinedSync;
+              }
+            }
             syncPending = false;
             checkComplete();
-          }
+          });
         }
       });
     }
@@ -2814,22 +2703,12 @@
         }
       } catch (_) {}
 
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        typeof chrome.storage.local.set === 'function'
-      ) {
-        return new Promise(function (resolve) {
-          var payload = {};
-          payload[SNOOZED_EVENTS_KEY] = normalized;
-          try {
-            chrome.storage.local.set(payload, function () {
-              resolve(cloneSnoozedEventsMap(normalized));
-            });
-          } catch (_) {
-            resolve(cloneSnoozedEventsMap(normalized));
-          }
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'set')) {
+        var payload = {};
+        payload[SNOOZED_EVENTS_KEY] = normalized;
+        return chromeStorage.set('local', payload).then(function () {
+          return cloneSnoozedEventsMap(normalized);
         });
       }
       return Promise.resolve(cloneSnoozedEventsMap(normalized));
@@ -2856,31 +2735,20 @@
         return active;
       };
 
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
-          try {
-            chrome.storage.local.get([SNOOZED_EVENTS_KEY], function (res) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                resolve(finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {}));
-                return;
-              }
-              var stored = res && res[SNOOZED_EVENTS_KEY];
-              if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-                resolve(finalize(stored));
-                return;
-              }
-              resolve(finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {}));
-            });
-            return;
-          } catch (_) {}
-        }
-        resolve(finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {}));
-      });
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        return chromeStorage.get('local', [SNOOZED_EVENTS_KEY]).then(function (getRes) {
+          if (!getRes.ok) {
+            return finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {});
+          }
+          var stored = getRes.data && getRes.data[SNOOZED_EVENTS_KEY];
+          if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+            return finalize(stored);
+          }
+          return finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {});
+        });
+      }
+      return Promise.resolve(finalize(cachedSnoozedEvents || readLocalSnoozedEventsSync() || {}));
     }
 
     function isEventSnoozed(eventOrId, snoozedMap, nowMs) {
@@ -3560,146 +3428,84 @@
     }
 
     function getSessionAuthToken() {
-      return new Promise(function (resolve) {
+      var chromeStorage = getChromeStorage();
+      if (!chromeStorage || !chromeStorage.isAvailable('session', 'get')) {
+        return Promise.resolve(null);
+      }
+      return chromeStorage.get('session', [SESSION_TOKEN_KEY]).then(function (getRes) {
+        if (!getRes.ok) {
+          return null;
+        }
+        var entry = getRes.data && getRes.data[SESSION_TOKEN_KEY];
         if (
-          typeof chrome === 'undefined' ||
-          !chrome.storage ||
-          !chrome.storage.session ||
-          !chrome.storage.session.get
+          entry &&
+          entry.token &&
+          typeof entry.expiresAt === 'number' &&
+          Date.now() < entry.expiresAt - TOKEN_EXPIRY_MARGIN_MS
         ) {
-          resolve(null);
-          return;
+          return entry.token;
         }
-        try {
-          chrome.storage.session.get([SESSION_TOKEN_KEY], function (res) {
-            if (chrome.runtime && chrome.runtime.lastError) {
-              resolve(null);
-              return;
-            }
-            var entry = res && res[SESSION_TOKEN_KEY];
-            if (
-              entry &&
-              entry.token &&
-              typeof entry.expiresAt === 'number' &&
-              Date.now() < entry.expiresAt - TOKEN_EXPIRY_MARGIN_MS
-            ) {
-              resolve(entry.token);
-              return;
-            }
-            resolve(null);
-          });
-        } catch (_) {
-          resolve(null);
-        }
+        return null;
       });
     }
 
     function saveSessionAuthToken(token, expiresInSeconds) {
-      return new Promise(function (resolve) {
-        if (
-          !token ||
-          typeof chrome === 'undefined' ||
-          !chrome.storage ||
-          !chrome.storage.session ||
-          !chrome.storage.session.set
-        ) {
-          resolve();
-          return;
-        }
-        var ttlSec =
-          typeof expiresInSeconds === 'number' && isFinite(expiresInSeconds) && expiresInSeconds > 0
-            ? expiresInSeconds
-            : 3600;
-        var payload = {};
-        payload[SESSION_TOKEN_KEY] = {
-          token: token,
-          expiresAt: Date.now() + ttlSec * 1000,
-        };
-        try {
-          chrome.storage.session.set(payload, function () {
-            resolve();
-          });
-        } catch (_) {
-          resolve();
-        }
-      });
+      var chromeStorage = getChromeStorage();
+      if (!token || !chromeStorage || !chromeStorage.isAvailable('session', 'set')) {
+        return Promise.resolve();
+      }
+      var ttlSec =
+        typeof expiresInSeconds === 'number' && isFinite(expiresInSeconds) && expiresInSeconds > 0
+          ? expiresInSeconds
+          : 3600;
+      var payload = {};
+      payload[SESSION_TOKEN_KEY] = {
+        token: token,
+        expiresAt: Date.now() + ttlSec * 1000,
+      };
+      return chromeStorage.set('session', payload).then(function () {});
     }
 
     function clearSessionAuthToken() {
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome === 'undefined' ||
-          !chrome.storage ||
-          !chrome.storage.session ||
-          !chrome.storage.session.remove
-        ) {
-          resolve();
-          return;
-        }
-        try {
-          chrome.storage.session.remove([SESSION_TOKEN_KEY], function () {
-            resolve();
-          });
-        } catch (_) {
-          resolve();
-        }
-      });
+      var chromeStorage = getChromeStorage();
+      if (!chromeStorage || !chromeStorage.isAvailable('session', 'remove')) {
+        return Promise.resolve();
+      }
+      return chromeStorage.remove('session', [SESSION_TOKEN_KEY]).then(function () {});
     }
 
     function hasPriorOAuthConsent() {
       if (hasGrantedConsentInMemory) {
         return Promise.resolve(true);
       }
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome === 'undefined' ||
-          !chrome.storage ||
-          !chrome.storage.local ||
-          !chrome.storage.local.get
-        ) {
-          resolve(false);
-          return;
-        }
-        try {
-          chrome.storage.local.get([OAUTH_CONSENTED_KEY, 'hasConnectedCalendar'], function (res) {
-            if (chrome.runtime && chrome.runtime.lastError) {
-              resolve(false);
-              return;
-            }
-            var consented = Boolean(
-              res && (res[OAUTH_CONSENTED_KEY] === true || res.hasConnectedCalendar === true)
-            );
-            if (consented) hasGrantedConsentInMemory = true;
-            resolve(consented);
-          });
-        } catch (_) {
-          resolve(false);
-        }
-      });
+      var chromeStorage = getChromeStorage();
+      if (!chromeStorage || !chromeStorage.isAvailable('local', 'get')) {
+        return Promise.resolve(false);
+      }
+      return chromeStorage
+        .get('local', [OAUTH_CONSENTED_KEY, 'hasConnectedCalendar'])
+        .then(function (getRes) {
+          if (!getRes.ok) {
+            return false;
+          }
+          var res = getRes.data;
+          var consented = Boolean(
+            res && (res[OAUTH_CONSENTED_KEY] === true || res.hasConnectedCalendar === true)
+          );
+          if (consented) hasGrantedConsentInMemory = true;
+          return consented;
+        });
     }
 
     function markOAuthConsentGranted() {
       hasGrantedConsentInMemory = true;
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome === 'undefined' ||
-          !chrome.storage ||
-          !chrome.storage.local ||
-          !chrome.storage.local.set
-        ) {
-          resolve();
-          return;
-        }
-        var payload = {};
-        payload[OAUTH_CONSENTED_KEY] = true;
-        try {
-          chrome.storage.local.set(payload, function () {
-            resolve();
-          });
-        } catch (_) {
-          resolve();
-        }
-      });
+      var chromeStorage = getChromeStorage();
+      if (!chromeStorage || !chromeStorage.isAvailable('local', 'set')) {
+        return Promise.resolve();
+      }
+      var payload = {};
+      payload[OAUTH_CONSENTED_KEY] = true;
+      return chromeStorage.set('local', payload).then(function () {});
     }
 
     async function removeCachedAuthTokenAsync(token) {
@@ -4602,21 +4408,9 @@
       }
 
       hasGrantedConsentInMemory = false;
-      if (
-        typeof chrome !== 'undefined' &&
-        chrome.storage &&
-        chrome.storage.local &&
-        typeof chrome.storage.local.remove === 'function'
-      ) {
-        await new Promise(function (resolve) {
-          try {
-            chrome.storage.local.remove([OAUTH_CONSENTED_KEY], function () {
-              resolve();
-            });
-          } catch (_) {
-            resolve();
-          }
-        });
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'remove')) {
+        await chromeStorage.remove('local', [OAUTH_CONSENTED_KEY]);
       }
 
       await clearConnectedAccountEmail();
@@ -5428,17 +5222,11 @@
         await saveCachedCelebrations(celebrations, syncStartedAt);
 
         var syncedAt = Date.now();
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          chrome.storage.local.set
-        ) {
-          try {
-            var lastSyncPayload = {};
-            lastSyncPayload[LAST_SYNC_AT_KEY] = syncedAt;
-            chrome.storage.local.set(lastSyncPayload, function () {});
-          } catch (_) {}
+        var syncChromeStorage = getChromeStorage();
+        if (syncChromeStorage && syncChromeStorage.isAvailable('local', 'set')) {
+          var lastSyncPayload = {};
+          lastSyncPayload[LAST_SYNC_AT_KEY] = syncedAt;
+          syncChromeStorage.set('local', lastSyncPayload);
         }
 
         var resolvedAccountEmail =
@@ -5789,55 +5577,38 @@
     }
 
     function readEnrichmentSnapshotsMap() {
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
-          try {
-            chrome.storage.local.get([ENRICHMENT_SNAPSHOTS_KEY], function (res) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                resolve(
-                  enrichmentSnapshotsMemory ? Object.assign({}, enrichmentSnapshotsMemory) : {}
-                );
-                return;
-              }
-              var stored = res && res[ENRICHMENT_SNAPSHOTS_KEY];
-              if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-                enrichmentSnapshotsMemory = Object.assign({}, stored);
-                resolve(Object.assign({}, stored));
-                return;
-              }
-              resolve(
-                enrichmentSnapshotsMemory ? Object.assign({}, enrichmentSnapshotsMemory) : {}
-              );
-            });
-            return;
-          } catch (_) {}
-        }
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        return chromeStorage.get('local', [ENRICHMENT_SNAPSHOTS_KEY]).then(function (getRes) {
+          if (!getRes.ok) {
+            return enrichmentSnapshotsMemory ? Object.assign({}, enrichmentSnapshotsMemory) : {};
+          }
+          var stored = getRes.data && getRes.data[ENRICHMENT_SNAPSHOTS_KEY];
+          if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+            enrichmentSnapshotsMemory = Object.assign({}, stored);
+            return Object.assign({}, stored);
+          }
+          return enrichmentSnapshotsMemory ? Object.assign({}, enrichmentSnapshotsMemory) : {};
+        });
+      }
 
-        if (enrichmentSnapshotsMemory && typeof enrichmentSnapshotsMemory === 'object') {
-          resolve(Object.assign({}, enrichmentSnapshotsMemory));
-          return;
-        }
+      if (enrichmentSnapshotsMemory && typeof enrichmentSnapshotsMemory === 'object') {
+        return Promise.resolve(Object.assign({}, enrichmentSnapshotsMemory));
+      }
 
-        try {
-          if (typeof localStorage !== 'undefined') {
-            var raw = localStorage.getItem(ENRICHMENT_SNAPSHOTS_KEY);
-            if (raw) {
-              var parsed = JSON.parse(raw);
-              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                enrichmentSnapshotsMemory = parsed;
-                resolve(Object.assign({}, parsed));
-                return;
-              }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(ENRICHMENT_SNAPSHOTS_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              enrichmentSnapshotsMemory = parsed;
+              return Promise.resolve(Object.assign({}, parsed));
             }
           }
-        } catch (_) {}
-        resolve({});
-      });
+        }
+      } catch (_) {}
+      return Promise.resolve({});
     }
 
     function writeEnrichmentSnapshotsMap(map) {
@@ -5850,24 +5621,15 @@
         }
       } catch (_) {}
 
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.set === 'function'
-        ) {
-          var payload = {};
-          payload[ENRICHMENT_SNAPSHOTS_KEY] = safeMap;
-          try {
-            chrome.storage.local.set(payload, function () {
-              resolve(safeMap);
-            });
-            return;
-          } catch (_) {}
-        }
-        resolve(safeMap);
-      });
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'set')) {
+        var payload = {};
+        payload[ENRICHMENT_SNAPSHOTS_KEY] = safeMap;
+        return chromeStorage.set('local', payload).then(function () {
+          return safeMap;
+        });
+      }
+      return Promise.resolve(safeMap);
     }
 
     async function getEnrichmentSnapshots() {
@@ -6868,24 +6630,15 @@
           localStorage.setItem(CELEBRATION_UNDO_SNAPSHOT_KEY, JSON.stringify(record));
         }
       } catch (_) {}
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.set === 'function'
-        ) {
-          var payload = {};
-          payload[CELEBRATION_UNDO_SNAPSHOT_KEY] = record;
-          try {
-            chrome.storage.local.set(payload, function () {
-              resolve(record);
-            });
-            return;
-          } catch (_) {}
-        }
-        resolve(record);
-      });
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'set')) {
+        var payload = {};
+        payload[CELEBRATION_UNDO_SNAPSHOT_KEY] = record;
+        return chromeStorage.set('local', payload).then(function () {
+          return record;
+        });
+      }
+      return Promise.resolve(record);
     }
 
     function clearCelebrationUndoSnapshot() {
@@ -6895,22 +6648,11 @@
           localStorage.removeItem(CELEBRATION_UNDO_SNAPSHOT_KEY);
         }
       } catch (_) {}
-      return new Promise(function (resolve) {
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.remove === 'function'
-        ) {
-          try {
-            chrome.storage.local.remove([CELEBRATION_UNDO_SNAPSHOT_KEY], function () {
-              resolve();
-            });
-            return;
-          } catch (_) {}
-        }
-        resolve();
-      });
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'remove')) {
+        return chromeStorage.remove('local', [CELEBRATION_UNDO_SNAPSHOT_KEY]).then(function () {});
+      }
+      return Promise.resolve();
     }
 
     function getCelebrationUndoSnapshot() {
@@ -6930,28 +6672,22 @@
           resolve(snap);
         };
 
-        if (
-          typeof chrome !== 'undefined' &&
-          chrome.storage &&
-          chrome.storage.local &&
-          typeof chrome.storage.local.get === 'function'
-        ) {
-          try {
-            chrome.storage.local.get([CELEBRATION_UNDO_SNAPSHOT_KEY], function (res) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                finish(celebrationUndoSnapshotMemory);
-                return;
-              }
-              var stored = res && res[CELEBRATION_UNDO_SNAPSHOT_KEY];
-              if (stored && typeof stored === 'object') {
-                celebrationUndoSnapshotMemory = stored;
-                finish(stored);
-                return;
-              }
+        var chromeStorage = getChromeStorage();
+        if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+          chromeStorage.get('local', [CELEBRATION_UNDO_SNAPSHOT_KEY], function (getRes) {
+            if (!getRes.ok) {
               finish(celebrationUndoSnapshotMemory);
-            });
-            return;
-          } catch (_) {}
+              return;
+            }
+            var stored = getRes.data && getRes.data[CELEBRATION_UNDO_SNAPSHOT_KEY];
+            if (stored && typeof stored === 'object') {
+              celebrationUndoSnapshotMemory = stored;
+              finish(stored);
+              return;
+            }
+            finish(celebrationUndoSnapshotMemory);
+          });
+          return;
         }
 
         if (celebrationUndoSnapshotMemory) {

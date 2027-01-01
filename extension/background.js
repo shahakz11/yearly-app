@@ -13,10 +13,31 @@ try {
     'core/telemetry.js',
     'core/CoreEngine.js',
     'core/partnerConfig.js',
+    'shared/chromeStorage.js',
     'storage.js'
   );
 } catch (_e) {
   // Module environment fallback
+}
+
+function getChromeStorage() {
+  if (typeof AutoGifterChromeStorage !== 'undefined') return AutoGifterChromeStorage;
+  if (typeof globalThis !== 'undefined' && globalThis.AutoGifterChromeStorage) {
+    return globalThis.AutoGifterChromeStorage;
+  }
+  if (typeof require !== 'undefined') {
+    try {
+      return require('./shared/chromeStorage.js');
+    } catch (_) {}
+  }
+  return null;
+}
+
+function formatStorageError(err, fallbackMessage) {
+  if (err && typeof err.message === 'string' && err.message) {
+    return err.message;
+  }
+  return err ? String(err) : fallbackMessage;
 }
 
 function reportBackgroundIssue(severity, message, meta, error) {
@@ -78,82 +99,50 @@ function appendTelemetryLogs(entries) {
     return Promise.resolve({ ok: true, count: 0 });
   }
   return enqueueTelemetryWrite(function () {
+    var chromeStorage = getChromeStorage();
     if (
-      typeof chrome === 'undefined' ||
-      !chrome.storage ||
-      !chrome.storage.local ||
-      typeof chrome.storage.local.get !== 'function' ||
-      typeof chrome.storage.local.set !== 'function'
+      !chromeStorage ||
+      !chromeStorage.isAvailable('local', 'get') ||
+      !chromeStorage.isAvailable('local', 'set')
     ) {
       return Promise.resolve({ ok: false, error: 'Storage unavailable' });
     }
-    return new Promise(function (resolve) {
-      try {
-        chrome.storage.local.get([TELEMETRY_LOGS_STORAGE_KEY], function (res) {
-          if (chrome.runtime && chrome.runtime.lastError) {
-            resolve({ ok: false, error: chrome.runtime.lastError.message || 'Storage read error' });
-            return;
-          }
-          var existing =
-            res && Array.isArray(res[TELEMETRY_LOGS_STORAGE_KEY])
-              ? res[TELEMETRY_LOGS_STORAGE_KEY]
-              : [];
-          var redactedBatch = batch.map(redactTelemetryEntry);
-          var combined = existing.concat(redactedBatch).slice(-TELEMETRY_MAX_STORED_LOGS);
-          var update = {};
-          update[TELEMETRY_LOGS_STORAGE_KEY] = combined;
-          try {
-            chrome.storage.local.set(update, function () {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                resolve({
-                  ok: false,
-                  error: chrome.runtime.lastError.message || 'Storage write error',
-                });
-                return;
-              }
-              resolve({ ok: true, count: combined.length });
-            });
-          } catch (setErr) {
-            resolve({
-              ok: false,
-              error: setErr && setErr.message ? setErr.message : String(setErr),
-            });
-          }
-        });
-      } catch (getErr) {
-        resolve({ ok: false, error: getErr && getErr.message ? getErr.message : String(getErr) });
+    return chromeStorage.get('local', [TELEMETRY_LOGS_STORAGE_KEY]).then(function (getRes) {
+      if (!getRes.ok) {
+        return { ok: false, error: formatStorageError(getRes.error, 'Storage read error') };
       }
+      var res = getRes.data;
+      var existing =
+        res && Array.isArray(res[TELEMETRY_LOGS_STORAGE_KEY])
+          ? res[TELEMETRY_LOGS_STORAGE_KEY]
+          : [];
+      var redactedBatch = batch.map(redactTelemetryEntry);
+      var combined = existing.concat(redactedBatch).slice(-TELEMETRY_MAX_STORED_LOGS);
+      var update = {};
+      update[TELEMETRY_LOGS_STORAGE_KEY] = combined;
+      return chromeStorage.set('local', update).then(function (setRes) {
+        if (!setRes.ok) {
+          return { ok: false, error: formatStorageError(setRes.error, 'Storage write error') };
+        }
+        return { ok: true, count: combined.length };
+      });
     });
   });
 }
 
 function clearTelemetryLogs() {
   return enqueueTelemetryWrite(function () {
-    if (
-      typeof chrome === 'undefined' ||
-      !chrome.storage ||
-      !chrome.storage.local ||
-      typeof chrome.storage.local.set !== 'function'
-    ) {
+    var chromeStorage = getChromeStorage();
+    if (!chromeStorage || !chromeStorage.isAvailable('local', 'set')) {
       return Promise.resolve({ ok: false, error: 'Storage unavailable' });
     }
-    return new Promise(function (resolve) {
-      var update = {};
-      update[TELEMETRY_LOGS_STORAGE_KEY] = [];
-      try {
-        chrome.storage.local.set(update, function () {
-          if (chrome.runtime && chrome.runtime.lastError) {
-            resolve({
-              ok: false,
-              error: chrome.runtime.lastError.message || 'Storage clear error',
-            });
-            return;
-          }
-          resolve({ ok: true });
-        });
-      } catch (setErr) {
-        resolve({ ok: false, error: setErr && setErr.message ? setErr.message : String(setErr) });
+    var update = {};
+    update[TELEMETRY_LOGS_STORAGE_KEY] = [];
+    return chromeStorage.set('local', update).then(function (setRes) {
+      if (!setRes.ok) {
+        return { ok: false, error: formatStorageError(setRes.error, 'Storage clear error') };
       }
+      return { ok: true };
     });
   });
 }
@@ -199,69 +188,44 @@ var pendingProgressTimer = null;
 var startupRecoveryPromise = null;
 
 function getLastSyncAt() {
-  if (
-    typeof chrome === 'undefined' ||
-    !chrome.storage ||
-    !chrome.storage.local ||
-    typeof chrome.storage.local.get !== 'function'
-  ) {
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('local', 'get')) {
     return Promise.resolve(null);
   }
 
-  return new Promise(function (resolve) {
-    try {
-      chrome.storage.local.get([LAST_SYNC_AT_KEY], function (res) {
-        if (chrome.runtime && chrome.runtime.lastError) {
-          resolve(null);
-          return;
-        }
-        var ts = res && res[LAST_SYNC_AT_KEY];
-        resolve(typeof ts === 'number' && isFinite(ts) ? ts : null);
-      });
-    } catch (_) {
-      resolve(null);
+  return chromeStorage.get('local', [LAST_SYNC_AT_KEY]).then(function (getRes) {
+    if (!getRes.ok) {
+      return null;
     }
+    var ts = getRes.data && getRes.data[LAST_SYNC_AT_KEY];
+    return typeof ts === 'number' && isFinite(ts) ? ts : null;
   });
 }
 
 function getCachedCelebrationsFromLocal(storage) {
-  if (
-    typeof chrome !== 'undefined' &&
-    chrome.storage &&
-    chrome.storage.local &&
-    typeof chrome.storage.local.get === 'function'
-  ) {
-    return new Promise(function (resolve) {
-      try {
-        chrome.storage.local.get([CACHED_CELEBRATIONS_KEY], function (res) {
-          if (chrome.runtime && chrome.runtime.lastError) {
-            resolve([]);
-            return;
-          }
-          var cached = res && res[CACHED_CELEBRATIONS_KEY];
-          if (Array.isArray(cached)) {
-            resolve(cached);
-            return;
-          }
-          if (storage && typeof storage.getCachedCelebrationsAsync === 'function') {
-            storage.getCachedCelebrationsAsync().then(
-              function (list) {
-                resolve(Array.isArray(list) ? list : []);
-              },
-              function () {
-                resolve([]);
-              }
-            );
-            return;
-          }
-          resolve([]);
-        });
-      } catch (_) {
-        resolve([]);
+  var chromeStorage = getChromeStorage();
+  if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+    return chromeStorage.get('local', [CACHED_CELEBRATIONS_KEY]).then(function (getRes) {
+      if (!getRes.ok) {
+        return [];
       }
+      var cached = getRes.data && getRes.data[CACHED_CELEBRATIONS_KEY];
+      if (Array.isArray(cached)) {
+        return cached;
+      }
+      if (storage && typeof storage.getCachedCelebrationsAsync === 'function') {
+        return storage.getCachedCelebrationsAsync().then(
+          function (list) {
+            return Array.isArray(list) ? list : [];
+          },
+          function () {
+            return [];
+          }
+        );
+      }
+      return [];
     });
   }
-
   if (storage && typeof storage.getCachedCelebrationsAsync === 'function') {
     return storage.getCachedCelebrationsAsync().then(
       function (list) {
@@ -272,7 +236,6 @@ function getCachedCelebrationsFromLocal(storage) {
       }
     );
   }
-
   return Promise.resolve([]);
 }
 
@@ -357,25 +320,14 @@ function getSnoozedEventsFromLocal(storage) {
       });
     } catch (_) {}
   }
-  if (
-    typeof chrome !== 'undefined' &&
-    chrome.storage &&
-    chrome.storage.local &&
-    typeof chrome.storage.local.get === 'function'
-  ) {
-    return new Promise(function (resolve) {
-      try {
-        chrome.storage.local.get([SNOOZED_EVENTS_KEY], function (res) {
-          if (chrome.runtime && chrome.runtime.lastError) {
-            resolve({});
-            return;
-          }
-          var raw = res && res[SNOOZED_EVENTS_KEY];
-          resolve(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
-        });
-      } catch (_) {
-        resolve({});
+  var chromeStorage = getChromeStorage();
+  if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+    return chromeStorage.get('local', [SNOOZED_EVENTS_KEY]).then(function (getRes) {
+      if (!getRes.ok) {
+        return {};
       }
+      var raw = getRes.data && getRes.data[SNOOZED_EVENTS_KEY];
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     });
   }
   return Promise.resolve({});
@@ -457,16 +409,15 @@ async function recalculateToolbarBadge(storageOverride) {
 
 async function handleSnoozeWakeAlarm(alarmName, storageOverride) {
   var storage = resolveBackgroundStorage(storageOverride);
+  var chromeStorage = getChromeStorage();
   if (storage && typeof storage.clearExpiredSnoozes === 'function') {
     try {
       await storage.clearExpiredSnoozes(Date.now(), alarmName);
     } catch (_) {}
   } else if (
-    typeof chrome !== 'undefined' &&
-    chrome.storage &&
-    chrome.storage.local &&
-    typeof chrome.storage.local.get === 'function' &&
-    typeof chrome.storage.local.set === 'function'
+    chromeStorage &&
+    chromeStorage.isAvailable('local', 'get') &&
+    chromeStorage.isAvailable('local', 'set')
   ) {
     try {
       var currentMap = await getSnoozedEventsFromLocal(null);
@@ -481,13 +432,9 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride) {
         }
       }
       if (changed) {
-        await new Promise(function (resolve) {
-          var payload = {};
-          payload[SNOOZED_EVENTS_KEY] = currentMap;
-          chrome.storage.local.set(payload, function () {
-            resolve();
-          });
-        });
+        var payload = {};
+        payload[SNOOZED_EVENTS_KEY] = currentMap;
+        await chromeStorage.set('local', payload);
       }
     } catch (_) {}
   }
@@ -506,85 +453,86 @@ function acquireSyncLock() {
   localSyncLockHeld = true;
 
   var lockId = 'lock-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  var chromeStorage = getChromeStorage();
 
   if (
-    typeof chrome === 'undefined' ||
-    !chrome.storage ||
-    !chrome.storage.session ||
-    !chrome.storage.session.get ||
-    !chrome.storage.session.set
+    !chromeStorage ||
+    !chromeStorage.isAvailable('session', 'get') ||
+    !chromeStorage.isAvailable('session', 'set')
   ) {
     activeSyncLockId = lockId;
     lastSyncLockHeartbeatAt = Date.now();
     return Promise.resolve(lockId);
   }
 
-  return new Promise(function (resolve) {
-    try {
-      chrome.storage.session.get([SYNC_LOCK_KEY], function (res) {
-        if (chrome.runtime && chrome.runtime.lastError) {
-          console.warn(
-            '[Yearly Background] Failed to read sync lock:',
-            chrome.runtime.lastError.message
-          );
-          reportBackgroundIssue(
-            'WARN',
-            'Failed to read sync lock: ' + chrome.runtime.lastError.message,
-            { phase: 'acquireSyncLock', operation: 'get' }
-          );
-          activeSyncLockId = lockId;
-          lastSyncLockHeartbeatAt = Date.now();
-          resolve(lockId);
-          return;
-        }
-
-        var existing = res && res[SYNC_LOCK_KEY];
-        var now = Date.now();
-        var lockTs =
-          existing && typeof existing.heartbeatAt === 'number' && isFinite(existing.heartbeatAt)
-            ? existing.heartbeatAt
-            : existing && typeof existing.lockedAt === 'number' && isFinite(existing.lockedAt)
-              ? existing.lockedAt
-              : null;
-        if (existing && typeof lockTs === 'number' && now - lockTs < SYNC_LOCK_STALE_MS) {
-          localSyncLockHeld = false;
-          activeSyncLockId = null;
-          lastSyncLockHeartbeatAt = 0;
-          resolve(null);
-          return;
-        }
-
-        var payload = {};
-        payload[SYNC_LOCK_KEY] = {
-          lockedAt: now,
-          heartbeatAt: now,
-          lockId: lockId,
-        };
-
-        chrome.storage.session.set(payload, function () {
-          if (chrome.runtime && chrome.runtime.lastError) {
-            console.warn(
-              '[Yearly Background] Failed to set sync lock:',
-              chrome.runtime.lastError.message
-            );
-            reportBackgroundIssue(
-              'WARN',
-              'Failed to set sync lock: ' + chrome.runtime.lastError.message,
-              { phase: 'acquireSyncLock', operation: 'set' }
-            );
-          }
-          activeSyncLockId = lockId;
-          lastSyncLockHeartbeatAt = now;
-          resolve(lockId);
+  return chromeStorage.get('session', [SYNC_LOCK_KEY]).then(function (getRes) {
+    if (!getRes.ok) {
+      if (getRes.error instanceof Error) {
+        console.warn('[Yearly Background] Sync lock acquire error:', getRes.error);
+        reportBackgroundIssue(
+          'ERROR',
+          'Sync lock acquire error',
+          { phase: 'acquireSyncLock' },
+          getRes.error
+        );
+      } else {
+        var readErrMsg = formatStorageError(getRes.error, 'Storage read error');
+        console.warn('[Yearly Background] Failed to read sync lock:', readErrMsg);
+        reportBackgroundIssue('WARN', 'Failed to read sync lock: ' + readErrMsg, {
+          phase: 'acquireSyncLock',
+          operation: 'get',
         });
-      });
-    } catch (err) {
-      console.warn('[Yearly Background] Sync lock acquire error:', err);
-      reportBackgroundIssue('ERROR', 'Sync lock acquire error', { phase: 'acquireSyncLock' }, err);
+      }
       activeSyncLockId = lockId;
       lastSyncLockHeartbeatAt = Date.now();
-      resolve(lockId);
+      return lockId;
     }
+
+    var existing = getRes.data && getRes.data[SYNC_LOCK_KEY];
+    var now = Date.now();
+    var lockTs =
+      existing && typeof existing.heartbeatAt === 'number' && isFinite(existing.heartbeatAt)
+        ? existing.heartbeatAt
+        : existing && typeof existing.lockedAt === 'number' && isFinite(existing.lockedAt)
+          ? existing.lockedAt
+          : null;
+    if (existing && typeof lockTs === 'number' && now - lockTs < SYNC_LOCK_STALE_MS) {
+      localSyncLockHeld = false;
+      activeSyncLockId = null;
+      lastSyncLockHeartbeatAt = 0;
+      return null;
+    }
+
+    var payload = {};
+    payload[SYNC_LOCK_KEY] = {
+      lockedAt: now,
+      heartbeatAt: now,
+      lockId: lockId,
+    };
+
+    return chromeStorage.set('session', payload).then(function (setRes) {
+      if (!setRes.ok) {
+        if (setRes.error instanceof Error) {
+          console.warn('[Yearly Background] Sync lock acquire error:', setRes.error);
+          reportBackgroundIssue(
+            'ERROR',
+            'Sync lock acquire error',
+            { phase: 'acquireSyncLock' },
+            setRes.error
+          );
+        } else {
+          var setErrMsg = formatStorageError(setRes.error, 'Storage write error');
+          console.warn('[Yearly Background] Failed to set sync lock:', setErrMsg);
+          reportBackgroundIssue('WARN', 'Failed to set sync lock: ' + setErrMsg, {
+            phase: 'acquireSyncLock',
+            operation: 'set',
+          });
+        }
+      }
+      activeSyncLockId = lockId;
+      lastSyncLockHeartbeatAt = now;
+      return lockId;
+    });
   });
 }
 
@@ -592,12 +540,8 @@ function refreshSyncLockHeartbeat(forceRefresh) {
   if (!localSyncLockHeld || !activeSyncLockId) {
     return;
   }
-  if (
-    typeof chrome === 'undefined' ||
-    !chrome.storage ||
-    !chrome.storage.session ||
-    typeof chrome.storage.session.set !== 'function'
-  ) {
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('session', 'set')) {
     return;
   }
   var now = Date.now();
@@ -611,11 +555,7 @@ function refreshSyncLockHeartbeat(forceRefresh) {
     heartbeatAt: now,
     lockId: activeSyncLockId,
   };
-  try {
-    chrome.storage.session.set(payload, function () {
-      void (chrome.runtime && chrome.runtime.lastError);
-    });
-  } catch (_) {}
+  chromeStorage.set('session', payload);
 }
 
 function releaseSyncLock() {
@@ -623,35 +563,29 @@ function releaseSyncLock() {
   activeSyncLockId = null;
   lastSyncLockHeartbeatAt = 0;
 
-  if (
-    typeof chrome === 'undefined' ||
-    !chrome.storage ||
-    !chrome.storage.session ||
-    !chrome.storage.session.remove
-  ) {
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('session', 'remove')) {
     return Promise.resolve();
   }
 
-  return new Promise(function (resolve) {
-    try {
-      chrome.storage.session.remove([SYNC_LOCK_KEY], function () {
-        if (chrome.runtime && chrome.runtime.lastError) {
-          console.warn(
-            '[Yearly Background] Failed to release sync lock:',
-            chrome.runtime.lastError.message
-          );
-          reportBackgroundIssue(
-            'WARN',
-            'Failed to release sync lock: ' + chrome.runtime.lastError.message,
-            { phase: 'releaseSyncLock', operation: 'remove' }
-          );
-        }
-        resolve();
-      });
-    } catch (err) {
-      console.warn('[Yearly Background] Sync lock release error:', err);
-      reportBackgroundIssue('ERROR', 'Sync lock release error', { phase: 'releaseSyncLock' }, err);
-      resolve();
+  return chromeStorage.remove('session', [SYNC_LOCK_KEY]).then(function (res) {
+    if (!res.ok) {
+      if (res.error instanceof Error) {
+        console.warn('[Yearly Background] Sync lock release error:', res.error);
+        reportBackgroundIssue(
+          'ERROR',
+          'Sync lock release error',
+          { phase: 'releaseSyncLock' },
+          res.error
+        );
+      } else {
+        var releaseErrMsg = formatStorageError(res.error, 'Storage remove error');
+        console.warn('[Yearly Background] Failed to release sync lock:', releaseErrMsg);
+        reportBackgroundIssue('WARN', 'Failed to release sync lock: ' + releaseErrMsg, {
+          phase: 'releaseSyncLock',
+          operation: 'remove',
+        });
+      }
     }
   });
 }
@@ -662,51 +596,40 @@ function reconcileStaleSyncStatus(options) {
   if (localSyncLockHeld || (!allowBeforeLock && inFlightSyncPromise)) {
     return Promise.resolve(false);
   }
+  var chromeStorage = getChromeStorage();
   if (
-    typeof chrome === 'undefined' ||
-    !chrome.storage ||
-    !chrome.storage.local ||
-    typeof chrome.storage.local.get !== 'function' ||
-    typeof chrome.storage.local.set !== 'function'
+    !chromeStorage ||
+    !chromeStorage.isAvailable('local', 'get') ||
+    !chromeStorage.isAvailable('local', 'set')
   ) {
     return Promise.resolve(false);
   }
 
-  return new Promise(function (resolve) {
-    try {
-      chrome.storage.local.get([SYNC_STATUS_KEY], function (res) {
-        if (chrome.runtime && chrome.runtime.lastError) {
-          resolve(false);
-          return;
-        }
-        if (localSyncLockHeld || (!allowBeforeLock && inFlightSyncPromise)) {
-          resolve(false);
-          return;
-        }
-        var status = res && res[SYNC_STATUS_KEY];
-        if (!status || status.inProgress !== true) {
-          resolve(false);
-          return;
-        }
-        var recoveredStatus = {
-          inProgress: false,
-          stage: 'interrupted',
-          lastError: 'Previous sync was interrupted before completion.',
-          interruptedAt: Date.now(),
-        };
-        if (typeof status.startTime === 'number' && isFinite(status.startTime)) {
-          recoveredStatus.startTime = status.startTime;
-        }
-        var payload = {};
-        payload[SYNC_STATUS_KEY] = recoveredStatus;
-        chrome.storage.local.set(payload, function () {
-          void (chrome.runtime && chrome.runtime.lastError);
-          resolve(true);
-        });
-      });
-    } catch (_) {
-      resolve(false);
+  return chromeStorage.get('local', [SYNC_STATUS_KEY]).then(function (getRes) {
+    if (!getRes.ok) {
+      return false;
     }
+    if (localSyncLockHeld || (!allowBeforeLock && inFlightSyncPromise)) {
+      return false;
+    }
+    var status = getRes.data && getRes.data[SYNC_STATUS_KEY];
+    if (!status || status.inProgress !== true) {
+      return false;
+    }
+    var recoveredStatus = {
+      inProgress: false,
+      stage: 'interrupted',
+      lastError: 'Previous sync was interrupted before completion.',
+      interruptedAt: Date.now(),
+    };
+    if (typeof status.startTime === 'number' && isFinite(status.startTime)) {
+      recoveredStatus.startTime = status.startTime;
+    }
+    var payload = {};
+    payload[SYNC_STATUS_KEY] = recoveredStatus;
+    return chromeStorage.set('local', payload).then(function () {
+      return true;
+    });
   });
 }
 
@@ -714,39 +637,28 @@ function clearOrphanedSyncLockOnStartup() {
   if (inFlightSyncPromise || localSyncLockHeld) {
     return Promise.resolve(false);
   }
+  var chromeStorage = getChromeStorage();
   if (
-    typeof chrome === 'undefined' ||
-    !chrome.storage ||
-    !chrome.storage.session ||
-    typeof chrome.storage.session.get !== 'function' ||
-    typeof chrome.storage.session.remove !== 'function'
+    !chromeStorage ||
+    !chromeStorage.isAvailable('session', 'get') ||
+    !chromeStorage.isAvailable('session', 'remove')
   ) {
     return Promise.resolve(false);
   }
 
-  return new Promise(function (resolve) {
-    try {
-      chrome.storage.session.get([SYNC_LOCK_KEY], function (res) {
-        if (chrome.runtime && chrome.runtime.lastError) {
-          resolve(false);
-          return;
-        }
-        if (inFlightSyncPromise || localSyncLockHeld) {
-          resolve(false);
-          return;
-        }
-        if (!res || !res[SYNC_LOCK_KEY]) {
-          resolve(false);
-          return;
-        }
-        chrome.storage.session.remove([SYNC_LOCK_KEY], function () {
-          void (chrome.runtime && chrome.runtime.lastError);
-          resolve(true);
-        });
-      });
-    } catch (_) {
-      resolve(false);
+  return chromeStorage.get('session', [SYNC_LOCK_KEY]).then(function (getRes) {
+    if (!getRes.ok) {
+      return false;
     }
+    if (inFlightSyncPromise || localSyncLockHeld) {
+      return false;
+    }
+    if (!getRes.data || !getRes.data[SYNC_LOCK_KEY]) {
+      return false;
+    }
+    return chromeStorage.remove('session', [SYNC_LOCK_KEY]).then(function () {
+      return true;
+    });
   });
 }
 
@@ -876,8 +788,9 @@ function broadcastSyncProgress(progress, startTime) {
 
   if (isStageChange) {
     lastBroadcastStage = stage;
-    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.set({
+    var chromeStorage = getChromeStorage();
+    if (chromeStorage) {
+      chromeStorage.set('local', {
         yearly_sync_status: {
           inProgress: true,
           startTime: startTime,
@@ -1057,8 +970,9 @@ function performBackgroundSync(options) {
       }
 
       var syncStartTime = Date.now();
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        chrome.storage.local.set({
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage) {
+        chromeStorage.set('local', {
           yearly_sync_status: {
             inProgress: true,
             startTime: syncStartTime,
@@ -1118,7 +1032,7 @@ function performBackgroundSync(options) {
           storage: storage,
         });
 
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        if (chromeStorage) {
           var syncStatePayload = {
             yearly_sync_status: {
               inProgress: false,
@@ -1128,7 +1042,7 @@ function performBackgroundSync(options) {
             },
           };
           syncStatePayload[LAST_SYNC_AT_KEY] = completedAt;
-          chrome.storage.local.set(syncStatePayload);
+          chromeStorage.set('local', syncStatePayload);
         }
 
         if (storage.saveSettings) {
@@ -1150,8 +1064,8 @@ function performBackgroundSync(options) {
           { interactive: isInteractive, days: syncDays },
           new Error(errMsg)
         );
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.set({
+        if (chromeStorage) {
+          chromeStorage.set('local', {
             yearly_sync_status: {
               inProgress: false,
               lastError: errMsg,
@@ -1169,8 +1083,9 @@ function performBackgroundSync(options) {
         { interactive: isInteractive, days: syncDays },
         err
       );
-      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-        chrome.storage.local.set({
+      var catchChromeStorage = getChromeStorage();
+      if (catchChromeStorage) {
+        catchChromeStorage.set('local', {
           yearly_sync_status: {
             inProgress: false,
             lastError: caughtMsg,
@@ -1196,26 +1111,15 @@ function performBackgroundSync(options) {
 }
 
 function hasLegacyOAuthConsentInLocalStorage() {
-  if (
-    typeof chrome === 'undefined' ||
-    !chrome.storage ||
-    !chrome.storage.local ||
-    typeof chrome.storage.local.get !== 'function'
-  ) {
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('local', 'get')) {
     return Promise.resolve(false);
   }
-  return new Promise(function (resolve) {
-    try {
-      chrome.storage.local.get([OAUTH_CONSENTED_KEY], function (res) {
-        if (chrome.runtime && chrome.runtime.lastError) {
-          resolve(false);
-          return;
-        }
-        resolve(Boolean(res && res[OAUTH_CONSENTED_KEY] === true));
-      });
-    } catch (_) {
-      resolve(false);
+  return chromeStorage.get('local', [OAUTH_CONSENTED_KEY]).then(function (getRes) {
+    if (!getRes.ok) {
+      return false;
     }
+    return Boolean(getRes.data && getRes.data[OAUTH_CONSENTED_KEY] === true);
   });
 }
 
