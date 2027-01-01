@@ -44,7 +44,7 @@
 | **Browser & Platform Support** | Desktop Google Chrome (`calendar.google.com`) | Any modern desktop browser plus Google Calendar mobile apps (Android & iOS) via CardService |
 | **UI Placement** | Smart badges, interactive modals, and toolbar popup directly inside Google Calendar web UI | Native right-hand Google Workspace companion sidebar |
 | **Installation Source** | Chrome Web Store (Live, v1.0.98) | Google Workspace Marketplace (Live, Free) |
-| **Permissions / Scopes** | `calendar.events`, `calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`) | `calendar.events`, `calendar.calendarlist.readonly`, `calendar.addons.execute`, `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `script.scriptapp` |
+| **Permissions / Scopes** | `calendar.events`, `calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`, and optional `notifications`) | `calendar.events`, `calendar.calendarlist.readonly`, `calendar.addons.execute`, `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `script.scriptapp` |
 | **Privacy & Storage Model** | Local-first in browser (`localStorage` and `chrome.storage.sync`); zero centralized database | User-scoped Google Apps Script Properties; zero centralized database |
 | **Pricing** | Free | Free |
 

@@ -43,6 +43,7 @@ function createTempDocsCopy(): string {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-docs-parity-'));
   const files = [
     'index.html',
+    'about.html',
     'support.html',
     'privacy.html',
     'terms.html',
@@ -325,8 +326,8 @@ describe('verify-docs-parity.mjs', () => {
     const llmsFullPath = path.join(tmpDir, 'llms-full.txt');
     const content = fs.readFileSync(llmsFullPath, 'utf8');
     const mutated = content.replace(
-      '`calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`)',
-      '(plus extension permissions `storage`, `tabs`, `identity`, `alarms`)'
+      '`calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`, and optional `notifications`)',
+      '(plus extension permissions `storage`, `tabs`, `identity`, `alarms`, and optional `notifications`)'
     );
     expect(mutated).not.toBe(content);
     fs.writeFileSync(llmsFullPath, mutated, 'utf8');
@@ -663,6 +664,91 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.stderr).toContain(
       'docs/index.html: comparison table exposes raw storage API name(s): localStorage, chrome.storage.sync'
     );
+  });
+
+  it('exits non-zero when an optional_permissions entry is omitted from docs/privacy.html', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const privacyPath = path.join(tmpDir, 'privacy.html');
+    const html = fs.readFileSync(privacyPath, 'utf8');
+    const mutated = html.replace(/\s*<tr>\s*<td[^>]*>notifications<\/td>[\s\S]*?<\/tr>/, '');
+    expect(mutated).not.toBe(html);
+    fs.writeFileSync(privacyPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'docs/privacy.html: Section 3.2 Chrome Extension permissions diverge from extension/manifest.json (missing: notifications)'
+    );
+  });
+
+  it('exits non-zero when an optional_permissions entry is omitted from docs/llms-full.txt', () => {
+    const tmpDir = createTempDocsCopy();
+    tempDirs.push(tmpDir);
+
+    const llmsFullPath = path.join(tmpDir, 'llms-full.txt');
+    const content = fs.readFileSync(llmsFullPath, 'utf8');
+    const mutated = content.replace(
+      '`storage`, `identity`, `alarms`, and optional `notifications`',
+      '`storage`, `identity`, `alarms`'
+    );
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(llmsFullPath, mutated, 'utf8');
+
+    const res = runParityScript(tmpDir);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'docs/llms-full.txt: Chrome Extension row missing item(s) from extension/manifest.json: notifications'
+    );
+  });
+
+  it('exits non-zero when an optional_permissions entry is omitted from marketing-kit/cws-store-listing.md', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const cwsPath = path.join(tmpRepo, 'marketing-kit', 'cws-store-listing.md');
+    const content = fs.readFileSync(cwsPath, 'utf8');
+    const mutated = content.replace(/^\| `notifications` \|[^\n]*\n/m, '');
+    expect(mutated).not.toBe(content);
+    fs.writeFileSync(cwsPath, mutated, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/cws-store-listing.md Section 4 vs extension/manifest.json: missing: notifications'
+    );
+  });
+
+  it('handles manifests where optional_permissions is absent without crashing', () => {
+    const tmpDir = createTempDocsCopy();
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpDir, tmpRepo);
+
+    const manifestPath = path.join(tmpRepo, 'extension', 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    delete manifest.optional_permissions;
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+
+    const privacyPath = path.join(tmpDir, 'privacy.html');
+    fs.writeFileSync(
+      privacyPath,
+      fs
+        .readFileSync(privacyPath, 'utf8')
+        .replace(/\s*<tr>\s*<td[^>]*>notifications<\/td>[\s\S]*?<\/tr>/, ''),
+      'utf8'
+    );
+
+    const cwsPath = path.join(tmpRepo, 'marketing-kit', 'cws-store-listing.md');
+    fs.writeFileSync(
+      cwsPath,
+      fs.readFileSync(cwsPath, 'utf8').replace(/^\| `notifications` \|[^\n]*\n/m, ''),
+      'utf8'
+    );
+
+    const res = runParityScript(tmpDir, tmpRepo);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('(3 permissions, 0 optional permissions, 2 scopes)');
   });
 
   it('exits non-zero when Marketplace review docs contain stale 30-day sync claims', () => {
