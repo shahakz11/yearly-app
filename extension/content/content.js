@@ -3536,6 +3536,7 @@
         '.autogifter-tabs-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--ag-border); }',
         '.autogifter-tab-btn { flex: 1 1 auto; min-width: 0; padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 10px; border: 1.5px solid var(--ag-border-strong); background: var(--ag-surface-low); color: var(--ag-text-secondary); cursor: pointer; white-space: nowrap; transition: all 0.15s ease; }',
         '.autogifter-tab-btn.active { background: var(--ag-accent); border-color: var(--ag-accent); color: var(--ag-cta-text); }',
+        '.autogifter-tab-btn:disabled { cursor: not-allowed; opacity: 0.5; }',
         '.autogifter-sort-select { margin-left: auto; flex-shrink: 0; padding: 4px 8px; font-size: 11px; font-weight: 600; font-family: inherit; color: var(--ag-text-secondary); background: var(--ag-surface-bg); border: 1px solid var(--ag-border-strong); border-radius: 8px; cursor: pointer; transition: border-color 0.15s ease; }',
         '.autogifter-sort-select:hover { border-color: var(--ag-accent); }',
         '.autogifter-budget-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; padding: 6px 10px; background: var(--ag-surface-low); border: 1px solid var(--ag-border); border-radius: 10px; }',
@@ -6035,16 +6036,22 @@
 
         // Render gift cards with inline denomination pills
         partnersList.innerHTML = '';
-        giftCardsTabBtn.classList.remove('autogifter-panel-hidden');
         if (!isNorthAmerica) {
+          giftCardsTabBtn.classList.remove('autogifter-panel-hidden');
           giftCardsTabBtn.disabled = false;
           if (activeTab === 'flowers' || activeTab === 'all') {
             activeTab =
               giftCardItems.length === 0 && addresslessSection ? 'addressless' : 'giftcards';
           }
         } else {
-          giftCardsTabBtn.disabled = giftCardItems.length === 0;
-          if (giftCardItems.length === 0 && activeTab === 'giftcards') {
+          var hideGiftCardsTab = giftCardItems.length === 0;
+          if (hideGiftCardsTab) {
+            giftCardsTabBtn.classList.add('autogifter-panel-hidden');
+          } else {
+            giftCardsTabBtn.classList.remove('autogifter-panel-hidden');
+          }
+          giftCardsTabBtn.disabled = hideGiftCardsTab;
+          if (hideGiftCardsTab && activeTab === 'giftcards') {
             activeTab = 'all';
           }
         }

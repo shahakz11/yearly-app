@@ -549,8 +549,13 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     expect(defaultAllTab?.classList.contains('active')).toBe(true);
     expect(defaultAllTab?.getAttribute('aria-selected')).toBe('true');
     expect(defaultFlowersTab?.getAttribute('aria-selected')).toBe('false');
-    expect(defaultGiftCardsTab?.classList.contains('autogifter-panel-hidden')).toBe(false);
+    expect(defaultGiftCardsTab?.classList.contains('autogifter-panel-hidden')).toBe(true);
     expect(defaultGiftCardsTab?.disabled).toBe(true);
+    const modalStyleText =
+      (defaultModal?.ownerDocument?.head?.textContent || '') +
+      (defaultModal?.parentNode?.querySelector?.('style')?.textContent || '');
+    expect(modalStyleText).toContain('.autogifter-tab-btn:disabled');
+    expect(modalStyleText).toContain('cursor: not-allowed');
     expect(defaultBouquetPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
     expect(defaultGiftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(true);
     expect(defaultModal?.querySelectorAll('.autogifter-btn-giftcard') || []).toHaveLength(0);
@@ -577,6 +582,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       const bouquetPanel = modal?.querySelector('.autogifter-flowers-panel') as any;
       const giftCardsPanel = modal?.querySelector('.autogifter-giftcards-panel') as any;
 
+      expect(giftCardsTab?.classList.contains('autogifter-panel-hidden')).toBe(false);
       expect(giftCardsTab?.disabled).toBe(false);
       expect(giftCardsPanel?.classList.contains('autogifter-panel-hidden')).toBe(false);
       const gcLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
@@ -4847,6 +4853,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         );
         expect(disclosure.classList.contains('autogifter-panel-hidden')).toBe(true);
         expect(flowersTab.classList.contains('autogifter-panel-hidden')).toBe(true);
+        expect(giftCardsTab.classList.contains('autogifter-panel-hidden')).toBe(false);
         expect(giftCardsTab.disabled).toBe(false);
 
         // Clean international empty state with one-click Switch to US & Canada
@@ -4862,12 +4869,16 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         expect(usBtn.classList.contains('active')).toBe(true);
         expect(disclosure.classList.contains('autogifter-panel-hidden')).toBe(false);
         expect(flowersTab.classList.contains('autogifter-panel-hidden')).toBe(false);
+        expect(giftCardsTab.classList.contains('autogifter-panel-hidden')).toBe(true);
+        expect(giftCardsTab.disabled).toBe(true);
 
         // Live sync back to GLOBAL via chrome.storage.onChanged
         changeListeners.forEach((fn) =>
           fn({ recipientRegion: { oldValue: 'US', newValue: 'GLOBAL' } }, 'sync')
         );
         expect(globalBtn.classList.contains('active')).toBe(true);
+        expect(giftCardsTab.classList.contains('autogifter-panel-hidden')).toBe(false);
+        expect(giftCardsTab.disabled).toBe(false);
         expect(disclosure.classList.contains('autogifter-panel-hidden')).toBe(true);
       } finally {
         if (origCore && origGetPartners) {
