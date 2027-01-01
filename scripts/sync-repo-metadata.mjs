@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseRepoSlug } from './bootstrap-governance.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
@@ -204,14 +205,6 @@ export function parseArgs(argv) {
   }
 
   return options;
-}
-
-function parseRepoSlug(repoSlug) {
-  const parts = String(repoSlug || '').split('/');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    throw new Error(`Invalid --repo "${repoSlug}". Expected "owner/repo" format.`);
-  }
-  return { owner: parts[0], repo: parts[1] };
 }
 
 async function githubApiRequest({ apiBase, method, endpoint, token, body, fetchImpl = fetch }) {

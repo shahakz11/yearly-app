@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SITEMAP_URL_FILE_MAP } from './sync-sitemap.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT_DIR = path.resolve(__dirname, '..');
@@ -27,49 +28,43 @@ const CHROME_WEB_STORE_URL =
 const WORKSPACE_MARKETPLACE_URL =
   'https://workspace.google.com/marketplace/app/yearly/729862306327';
 
-export const DOCS_CHROME_PAGES = [
-  {
-    relPath: 'index.html',
+const DOCS_CHROME_METADATA_BY_FILE = {
+  'index.html': {
     assetPrefix: 'assets/',
     pagePrefix: '',
     homeAnchorPrefix: '#',
     activeNav: 'home',
     ctaVariant: 'landing',
   },
-  {
-    relPath: 'support.html',
+  'support.html': {
     assetPrefix: 'assets/',
     pagePrefix: '',
     homeAnchorPrefix: '/#',
     activeNav: 'support',
     ctaVariant: 'trust',
   },
-  {
-    relPath: 'privacy.html',
+  'privacy.html': {
     assetPrefix: 'assets/',
     pagePrefix: '',
     homeAnchorPrefix: '/#',
     activeNav: 'privacy',
     ctaVariant: 'trust',
   },
-  {
-    relPath: 'terms.html',
+  'terms.html': {
     assetPrefix: 'assets/',
     pagePrefix: '',
     homeAnchorPrefix: '/#',
     activeNav: 'terms',
     ctaVariant: 'trust',
   },
-  {
-    relPath: 'quiz/index.html',
+  'quiz/index.html': {
     assetPrefix: '../assets/',
     pagePrefix: '../',
     homeAnchorPrefix: '/#',
     activeNav: 'quiz',
     ctaVariant: 'quiz',
   },
-  {
-    relPath: 'google-calendar-birthday-reminders/index.html',
+  'google-calendar-birthday-reminders/index.html': {
     assetPrefix: '../assets/',
     pagePrefix: '../',
     homeAnchorPrefix: '/#',
@@ -77,8 +72,7 @@ export const DOCS_CHROME_PAGES = [
     activeGuideSlug: 'google-calendar-birthday-reminders',
     ctaVariant: 'landing',
   },
-  {
-    relPath: 'send-flowers-from-google-calendar/index.html',
+  'send-flowers-from-google-calendar/index.html': {
     assetPrefix: '../assets/',
     pagePrefix: '../',
     homeAnchorPrefix: '/#',
@@ -86,8 +80,7 @@ export const DOCS_CHROME_PAGES = [
     activeGuideSlug: 'send-flowers-from-google-calendar',
     ctaVariant: 'landing',
   },
-  {
-    relPath: 'how-to-never-forget-birthdays/index.html',
+  'how-to-never-forget-birthdays/index.html': {
     assetPrefix: '../assets/',
     pagePrefix: '../',
     homeAnchorPrefix: '/#',
@@ -95,8 +88,7 @@ export const DOCS_CHROME_PAGES = [
     activeGuideSlug: 'how-to-never-forget-birthdays',
     ctaVariant: 'landing',
   },
-  {
-    relPath: 'yearly-vs-calendar-reminders-and-florists/index.html',
+  'yearly-vs-calendar-reminders-and-florists/index.html': {
     assetPrefix: '../assets/',
     pagePrefix: '../',
     homeAnchorPrefix: '/#',
@@ -104,7 +96,19 @@ export const DOCS_CHROME_PAGES = [
     activeGuideSlug: 'yearly-vs-calendar-reminders-and-florists',
     ctaVariant: 'landing',
   },
-];
+};
+
+export const DOCS_CHROME_PAGES = SITEMAP_URL_FILE_MAP.map(({ file }) => {
+  if (!Object.prototype.hasOwnProperty.call(DOCS_CHROME_METADATA_BY_FILE, file)) {
+    throw new Error(
+      `Missing docs chrome metadata in scripts/sync-docs-chrome.mjs for sitemap page: ${file}`
+    );
+  }
+  return {
+    relPath: file,
+    ...DOCS_CHROME_METADATA_BY_FILE[file],
+  };
+});
 
 function getNavItems(page) {
   const { pagePrefix, homeAnchorPrefix } = page;
