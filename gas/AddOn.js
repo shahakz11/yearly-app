@@ -16394,10 +16394,19 @@ function buildGiftTrackerCard(options) {
         source: 'gift_tracker',
       };
 
+      var noteTrackingPrefix =
+        noteText || validTrackingUrl ? 'Edit Note / Tracking for' : '+ Note / Tracking for';
+
       var primaryButtons = CardService.newButtonSet()
         .addButton(
           CardService.newTextButton()
-            .setText('Mark ' + nextStatusLabel)
+            .setText(
+              formatContextualActionLabel(
+                'Mark ' + nextStatusLabel + ' for',
+                recipientLabel,
+                'Mark ' + nextStatusLabel + ' for Friend'
+              )
+            )
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOnClickAction(
               CardService.newAction()
@@ -16407,7 +16416,9 @@ function buildGiftTrackerCard(options) {
         )
         .addButton(
           CardService.newTextButton()
-            .setText('Send Again')
+            .setText(
+              formatContextualActionLabel('Send Again to', recipientLabel, 'Send Again to Friend')
+            )
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOpenLink(CardService.newOpenLink().setUrl(reorderUrl))
         );
@@ -16415,7 +16426,13 @@ function buildGiftTrackerCard(options) {
 
       var secondaryButtons = CardService.newButtonSet().addButton(
         CardService.newTextButton()
-          .setText(noteText || validTrackingUrl ? 'Edit Note / Tracking' : '+ Note / Tracking')
+          .setText(
+            formatContextualActionLabel(
+              noteTrackingPrefix,
+              recipientLabel,
+              noteTrackingPrefix + ' Friend'
+            )
+          )
           .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
           .setOnClickAction(
             CardService.newAction()
@@ -16426,14 +16443,22 @@ function buildGiftTrackerCard(options) {
       if (allowlistedTrackingUrl) {
         secondaryButtons.addButton(
           CardService.newTextButton()
-            .setText('Track Order ↗')
+            .setText(
+              formatContextualActionLabel(
+                'Track Order for',
+                recipientLabel,
+                'Track Order for Friend'
+              ) + ' ↗'
+            )
             .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOpenLink(CardService.newOpenLink().setUrl(allowlistedTrackingUrl))
         );
       }
       secondaryButtons.addButton(
         CardService.newTextButton()
-          .setText('Undo Sent')
+          .setText(
+            formatContextualActionLabel('Undo Sent for', recipientLabel, 'Undo Sent for Friend')
+          )
           .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
           .setOnClickAction(
             CardService.newAction().setFunctionName('onUndoMarkSent').setParameters(itemParams)
