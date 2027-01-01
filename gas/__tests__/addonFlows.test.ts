@@ -3064,4 +3064,208 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(postFixMs).toBeLessThan(baselineMs / 5);
     });
   });
+
+  describe('CardService v2 formInputs & manual override preservation', () => {
+    it('reads all 9 settings fields from CardService v2 commonEventObject.formInputs without wiping preferences', () => {
+      const resp = AddOn.onSaveAddonSettings({
+        commonEventObject: {
+          parameters: { sourceCard: 'homepage' },
+          formInputs: {
+            selectedCalendarIds: { stringInputs: { value: ['primary'] } },
+            reminders: { stringInputs: { value: ['7', '1'] } },
+            alertHour: { stringInputs: { value: ['9'] } },
+            reminderChannel: { stringInputs: { value: ['email'] } },
+            enableReminders: { stringInputs: { value: ['true'] } },
+            syncWindowDays: { stringInputs: { value: ['90'] } },
+            recipientRegion: { stringInputs: { value: ['GLOBAL'] } },
+            weeklyAutoSync: { stringInputs: { value: ['true'] } },
+            autoEnrichOnSync: { stringInputs: { value: ['true'] } },
+          },
+        },
+      });
+
+      expect(resp.notification.text).toContain('7, 1 days before at 9:00 AM (email)');
+      const userProps = MockPropertiesService.getUserProperties();
+      expect(userProps.getProperty('autogifter_reminders')).toBe('[7,1]');
+      expect(userProps.getProperty('autogifter_reminders_muted')).toBe('false');
+      expect(userProps.getProperty('autogifter_alert_hour')).toBe('9');
+      expect(userProps.getProperty('autogifter_reminder_channel')).toBe('email');
+      expect(userProps.getProperty('autogifter_sync_window_days')).toBe('90');
+      expect(userProps.getProperty('autogifter_recipient_region')).toBe('GLOBAL');
+      expect(userProps.getProperty('autogifter_weekly_auto_sync')).toBe('true');
+      expect(userProps.getProperty('autogifter_auto_enrich_on_sync')).toBe('true');
+
+      // Explicit remindersMuted in v2 payload mutes reminders without wiping dropdowns
+      const mutedResp = AddOn.onSaveAddonSettings({
+        commonEventObject: {
+          parameters: { sourceCard: 'homepage' },
+          formInputs: {
+            selectedCalendarIds: { stringInputs: { value: ['primary'] } },
+            reminders: { stringInputs: { value: ['7', '1'] } },
+            remindersMuted: { stringInputs: { value: ['true'] } },
+            alertHour: { stringInputs: { value: ['9'] } },
+            reminderChannel: { stringInputs: { value: ['email'] } },
+            syncWindowDays: { stringInputs: { value: ['90'] } },
+            recipientRegion: { stringInputs: { value: ['GLOBAL'] } },
+          },
+        },
+      });
+
+      expect(mutedResp.notification.text).toContain('Reminders turned off (muted)');
+      expect(userProps.getProperty('autogifter_reminders')).toBe('[]');
+      expect(userProps.getProperty('autogifter_reminders_muted')).toBe('true');
+      expect(userProps.getProperty('autogifter_alert_hour')).toBe('9');
+      expect(userProps.getProperty('autogifter_reminder_channel')).toBe('email');
+      expect(userProps.getProperty('autogifter_sync_window_days')).toBe('90');
+      expect(userProps.getProperty('autogifter_recipient_region')).toBe('GLOBAL');
+      expect(userProps.getProperty('autogifter_weekly_auto_sync')).toBe('false');
+      expect(userProps.getProperty('autogifter_auto_enrich_on_sync')).toBe('false');
+    });
+
+    it('handles omitted unchecked switches in CardService v2 payloads without wiping unrelated settings', () => {
+      // Seed initial enabled settings
+      AddOn.onSaveAddonSettings({
+        commonEventObject: {
+          formInputs: {
+            selectedCalendarIds: { stringInputs: { value: ['primary'] } },
+            reminders: { stringInputs: { value: ['14', '3'] } },
+            alertHour: { stringInputs: { value: ['10'] } },
+            reminderChannel: { stringInputs: { value: ['popup'] } },
+            enableReminders: { stringInputs: { value: ['true'] } },
+            syncWindowDays: { stringInputs: { value: ['30'] } },
+            recipientRegion: { stringInputs: { value: ['US'] } },
+            weeklyAutoSync: { stringInputs: { value: ['true'] } },
+            autoEnrichOnSync: { stringInputs: { value: ['true'] } },
+          },
+        },
+      });
+
+      // Omit enableReminders, weeklyAutoSync, and autoEnrichOnSync (all switches unchecked in v2)
+      const resp = AddOn.onSaveAddonSettings({
+        commonEventObject: {
+          formInputs: {
+            selectedCalendarIds: { stringInputs: { value: ['primary'] } },
+            alertHour: { stringInputs: { value: ['8'] } },
+            reminderChannel: { stringInputs: { value: ['email'] } },
+            syncWindowDays: { stringInputs: { value: ['365'] } },
+            recipientRegion: { stringInputs: { value: ['GLOBAL'] } },
+          },
+        },
+      });
+
+      expect(resp.notification.text).toContain('Reminders turned off (muted)');
+      const userProps = MockPropertiesService.getUserProperties();
+      expect(userProps.getProperty('autogifter_reminders')).toBe('[]');
+      expect(userProps.getProperty('autogifter_reminders_muted')).toBe('true');
+      expect(userProps.getProperty('autogifter_alert_hour')).toBe('8');
+      expect(userProps.getProperty('autogifter_reminder_channel')).toBe('email');
+      expect(userProps.getProperty('autogifter_sync_window_days')).toBe('365');
+      expect(userProps.getProperty('autogifter_recipient_region')).toBe('GLOBAL');
+      expect(userProps.getProperty('autogifter_weekly_auto_sync')).toBe('false');
+      expect(userProps.getProperty('autogifter_auto_enrich_on_sync')).toBe('false');
+    });
+
+    it('preserves manually overridden Celebration card after saving settings via v2 payload and falls back to homepage if event is missing', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_manual_alex',
+        summary: 'Alex',
+        description: 'Casual get-together',
+        start: { date: '2027-06-15' },
+        end: { date: '2027-06-16' },
+      });
+
+      // Confirm event is NOT auto-classified as a celebration
+      const autoClass = AutoGifterCore.classifyEvent('Alex', 'Casual get-together');
+      expect(autoClass.isCelebration).toBe(false);
+
+      // User manually overrides via "Treat as Celebration"
+      const treatResp = AddOn.onTreatAsCelebration({
+        parameters: { calendarId: 'primary', eventId: 'evt_manual_alex' },
+      });
+      const treatCard = treatResp.navigation.updateCard;
+      expect(treatCard.header.subtitle).toContain("Alex's Celebration");
+
+      const settingsSec = treatCard.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(settingsSec).toBeDefined();
+
+      const allButtons = settingsSec.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+      const saveBtn = allButtons.find((b: any) => b.text === 'Save Reminder Settings');
+      const refreshBtn = allButtons.find((b: any) => b.text === 'Refresh Calendars');
+      expect(saveBtn.onClickAction.parameters).toMatchObject({
+        sourceCard: 'celebration',
+        calendarId: 'primary',
+        eventId: 'evt_manual_alex',
+        isManualOverride: 'true',
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+      });
+      expect(refreshBtn.onClickAction.parameters).toMatchObject({
+        sourceCard: 'celebration',
+        calendarId: 'primary',
+        eventId: 'evt_manual_alex',
+        isManualOverride: 'true',
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+      });
+
+      // Save settings from the overridden Celebration card using CardService v2 payload
+      const saveResp = AddOn.onSaveAddonSettings({
+        commonEventObject: {
+          parameters: saveBtn.onClickAction.parameters,
+          formInputs: {
+            selectedCalendarIds: { stringInputs: { value: ['primary'] } },
+            reminders: { stringInputs: { value: ['7', '1'] } },
+            alertHour: { stringInputs: { value: ['9'] } },
+            reminderChannel: { stringInputs: { value: ['popup'] } },
+            enableReminders: { stringInputs: { value: ['true'] } },
+            weeklyAutoSync: { stringInputs: { value: ['true'] } },
+            autoEnrichOnSync: { stringInputs: { value: ['true'] } },
+          },
+        },
+      });
+
+      expect(saveResp.notification.text).toContain('7, 1 days before at 9:00 AM (popup)');
+      const rebuiltCard = saveResp.navigation.updateCard;
+      expect(rebuiltCard.header.subtitle).toContain("Alex's Celebration");
+
+      // Reminder settings section stays expanded and retains override parameters for subsequent saves
+      const rebuiltSettingsSec = rebuiltCard.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(rebuiltSettingsSec).toBeDefined();
+      expect(rebuiltSettingsSec.collapsible).toBe(false);
+      const rebuiltSaveBtn = rebuiltSettingsSec.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find((b: any) => b.text === 'Save Reminder Settings');
+      expect(rebuiltSaveBtn.onClickAction.parameters.isManualOverride).toBe('true');
+
+      // Missing/deleted event falls back gracefully to homepage
+      const missingResp = AddOn.onSaveAddonSettings({
+        commonEventObject: {
+          parameters: {
+            sourceCard: 'celebration',
+            calendarId: 'primary',
+            eventId: 'evt_deleted_999',
+            isManualOverride: 'true',
+            recipientName: 'Alex',
+            celebrationType: 'birthday',
+          },
+          formInputs: {
+            selectedCalendarIds: { stringInputs: { value: ['primary'] } },
+            reminders: { stringInputs: { value: ['7'] } },
+            alertHour: { stringInputs: { value: ['9'] } },
+            reminderChannel: { stringInputs: { value: ['popup'] } },
+            enableReminders: { stringInputs: { value: ['true'] } },
+          },
+        },
+      });
+      expect(missingResp.navigation.updateCard).toBeDefined();
+      expect(missingResp.navigation.updateCard.header.subtitle).not.toContain("Alex's Celebration");
+    });
+  });
 });

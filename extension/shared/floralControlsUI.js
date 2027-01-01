@@ -217,6 +217,10 @@
 
       var zipLabel = document.createElement('label');
       zipLabel.className = clsZipLabel;
+      if (zipInputId) {
+        zipLabel.htmlFor = zipInputId;
+        zipLabel.setAttribute('for', zipInputId);
+      }
       zipLabel.textContent = zipLabelText;
 
       var zipInput = document.createElement('input');

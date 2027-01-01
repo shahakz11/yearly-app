@@ -555,13 +555,63 @@ if (indexData) {
           `docs/index.html: SoftwareApplication JSON-LD missing required field(s): ${missingSeoAppFields.join(', ')}`
         );
       }
+
+      const supportedAppCategories = new Set([
+        'GameApplication',
+        'SocialNetworkingApplication',
+        'TravelApplication',
+        'ShoppingApplication',
+        'SportsApplication',
+        'LifestyleApplication',
+        'BusinessApplication',
+        'DesignApplication',
+        'DeveloperApplication',
+        'DriverApplication',
+        'EducationalApplication',
+        'HealthApplication',
+        'FinanceApplication',
+        'SecurityApplication',
+        'BrowserApplication',
+        'CommunicationApplication',
+        'DesktopEnhancementApplication',
+        'EntertainmentApplication',
+        'MultimediaApplication',
+        'HomeApplication',
+        'UtilitiesApplication',
+        'ReferenceApplication',
+      ]);
+      if (
+        typeof appNode.applicationCategory === 'string' &&
+        supportedAppCategories.has(appNode.applicationCategory)
+      ) {
+        pass(
+          `docs/index.html: SoftwareApplication applicationCategory "${appNode.applicationCategory}" is supported by Google Search`
+        );
+      } else {
+        fail(
+          `docs/index.html: SoftwareApplication applicationCategory "${String(appNode.applicationCategory)}" is not in Google Search's supported category allowlist`
+        );
+      }
+
+      if (
+        appNode.offers &&
+        typeof appNode.offers === 'object' &&
+        typeof appNode.offers.price === 'number' &&
+        appNode.offers.price === 0
+      ) {
+        pass('docs/index.html: SoftwareApplication offers.price is numeric 0');
+      } else {
+        fail(
+          `docs/index.html: SoftwareApplication offers.price must be numeric 0, found ${JSON.stringify(appNode.offers?.price)}`
+        );
+      }
     }
   } catch (err) {
     fail(`docs/index.html: failed parsing JSON-LD (${err.message})`);
   }
 }
 
-// 5b-3c. Verify Quiz JSON-LD hasPart contains all 6 Question items with text matching visible #quiz-overview HTML
+// 5b-3c. Verify docs/quiz/index.html omits @type "Quiz" and declares WebPage, BreadcrumbList, and FAQPage matching visible #quiz-overview HTML
 const quizData = pageCache.get('quiz/index.html');
 if (quizData) {
   try {
@@ -569,71 +619,102 @@ if (quizData) {
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
     });
-    const quizNode = quizJsonLdNodes.find((n) => n && n['@type'] === 'Quiz');
-    if (!quizNode) {
-      fail('docs/quiz/index.html: missing Quiz JSON-LD node');
-    } else {
-      const questions = Array.isArray(quizNode.hasPart) ? quizNode.hasPart : [];
-      const validQuestions = questions.filter(
-        (q) =>
-          q &&
-          q['@type'] === 'Question' &&
-          typeof q.name === 'string' &&
-          q.name.trim().length > 0 &&
-          typeof q.text === 'string' &&
-          q.text.trim() === q.name.trim() &&
-          q.acceptedAnswer &&
-          typeof q.acceptedAnswer.text === 'string' &&
-          q.acceptedAnswer.text.trim().length > 0 &&
-          Array.isArray(q.suggestedAnswer) &&
-          q.suggestedAnswer.length > 0 &&
-          q.suggestedAnswer.every(
-            (a) => a && typeof a.text === 'string' && a.text.trim().length > 0
-          )
+    const nodeHasType = (node, targetType) =>
+      Boolean(
+        node &&
+        (node['@type'] === targetType ||
+          (Array.isArray(node['@type']) && node['@type'].includes(targetType)))
       );
-      if (questions.length === 6 && validQuestions.length === 6) {
-        pass(
-          'docs/quiz/index.html: Quiz JSON-LD declares hasPart with 6 valid Question items including text and answers'
-        );
-      } else {
-        fail(
-          `docs/quiz/index.html: Quiz JSON-LD expected 6 valid hasPart Question items with name, matching text, acceptedAnswer, and suggestedAnswer, found ${validQuestions.length}/${questions.length}`
-        );
-      }
 
-      const overviewMatch = quizData.html.match(
-        /<section\b([^>]*\bid="quiz-overview"[^>]*)>([\s\S]*?)<\/section>/i
+    const forbiddenQuizNode = quizJsonLdNodes.find((n) => nodeHasType(n, 'Quiz'));
+    if (forbiddenQuizNode) {
+      fail(
+        'docs/quiz/index.html: JSON-LD must not declare @type "Quiz" (Google Search restricts Quiz rich results to educational flashcards)'
       );
-      if (!overviewMatch) {
-        fail('docs/quiz/index.html: missing static #quiz-overview section');
+    } else {
+      pass('docs/quiz/index.html: JSON-LD omits unsupported @type "Quiz"');
+    }
+
+    const webPageNode = quizJsonLdNodes.find(
+      (n) => nodeHasType(n, 'WebPage') && typeof n.url === 'string' && typeof n.name === 'string'
+    );
+    const webPageRefsAppById = Boolean(
+      webPageNode &&
+      webPageNode.about &&
+      typeof webPageNode.about === 'object' &&
+      webPageNode.about['@id'] === 'https://yearly.click/#app' &&
+      Object.keys(webPageNode.about).length === 1
+    );
+    const breadcrumbNode = quizJsonLdNodes.find(
+      (n) =>
+        nodeHasType(n, 'BreadcrumbList') &&
+        Array.isArray(n.itemListElement) &&
+        n.itemListElement.length >= 2
+    );
+    const faqNode = quizJsonLdNodes.find(
+      (n) => nodeHasType(n, 'FAQPage') && n['@id'] === 'https://yearly.click/quiz/#faq'
+    );
+
+    if (webPageNode && webPageRefsAppById && breadcrumbNode && faqNode) {
+      pass(
+        'docs/quiz/index.html: JSON-LD declares WebPage (about #app by @id), BreadcrumbList, and FAQPage (#faq)'
+      );
+    } else {
+      const missing = [];
+      if (!webPageNode) missing.push('WebPage');
+      if (webPageNode && !webPageRefsAppById) missing.push('WebPage.about @id-only #app');
+      if (!breadcrumbNode) missing.push('BreadcrumbList');
+      if (!faqNode) missing.push('FAQPage (#faq)');
+      fail(`docs/quiz/index.html: JSON-LD missing required node(s): ${missing.join(', ')}`);
+    }
+
+    const faqQuestions = Array.isArray(faqNode?.mainEntity) ? faqNode.mainEntity : [];
+    const validFaqQuestions = faqQuestions.filter(
+      (q) =>
+        q &&
+        q['@type'] === 'Question' &&
+        typeof q.name === 'string' &&
+        q.name.trim().length > 0 &&
+        q.acceptedAnswer &&
+        q.acceptedAnswer['@type'] === 'Answer' &&
+        typeof q.acceptedAnswer.text === 'string' &&
+        q.acceptedAnswer.text.trim().length > 0
+    );
+    if (faqQuestions.length === 3 && validFaqQuestions.length === 3) {
+      pass('docs/quiz/index.html: FAQPage JSON-LD declares 3 valid Question/Answer items');
+    } else {
+      fail(
+        `docs/quiz/index.html: FAQPage JSON-LD expected 3 valid Question/Answer items, found ${validFaqQuestions.length}/${faqQuestions.length}`
+      );
+    }
+
+    const overviewMatch = quizData.html.match(
+      /<section\b([^>]*\bid="quiz-overview"[^>]*)>([\s\S]*?)<\/section>/i
+    );
+    if (!overviewMatch) {
+      fail('docs/quiz/index.html: missing static #quiz-overview section');
+    } else {
+      const overviewAttrs = overviewMatch[1] || '';
+      const overviewNormalized = stripTagsAndNormalize(overviewMatch[2] || '');
+      if (/\b(?:hidden|sr-only)\b/i.test(overviewAttrs)) {
+        fail('docs/quiz/index.html: #quiz-overview must remain visible in static HTML');
       } else {
-        const overviewAttrs = overviewMatch[1] || '';
-        const overviewNormalized = stripTagsAndNormalize(overviewMatch[2] || '');
-        if (/\b(?:hidden|sr-only)\b/i.test(overviewAttrs)) {
-          fail('docs/quiz/index.html: #quiz-overview must remain visible in static HTML');
-        } else {
-          const missingEntries = [];
-          for (const q of validQuestions) {
-            const expectedTexts = [
-              q.text,
-              q.acceptedAnswer.text,
-              ...q.suggestedAnswer.map((a) => a.text),
-            ];
-            for (const expected of expectedTexts) {
-              if (!overviewNormalized.includes(stripTagsAndNormalize(expected))) {
-                missingEntries.push(expected);
-              }
+        const missingEntries = [];
+        for (const q of validFaqQuestions) {
+          for (const expected of [q.name, q.acceptedAnswer.text]) {
+            if (!overviewNormalized.includes(stripTagsAndNormalize(expected))) {
+              missingEntries.push(expected);
             }
           }
-          if (missingEntries.length === 0 && validQuestions.length === 6) {
-            pass(
-              'docs/quiz/index.html: all 6 Quiz JSON-LD questions and answer choices appear visibly in #quiz-overview'
-            );
-          } else {
-            fail(
-              `docs/quiz/index.html: #quiz-overview missing ${missingEntries.length} Quiz JSON-LD question/answer string(s): ${missingEntries.slice(0, 3).join(' | ')}`
-            );
-          }
+        }
+        if (missingEntries.length === 0 && validFaqQuestions.length === 3) {
+          pass(
+            'docs/quiz/index.html: #quiz-overview is visible in static HTML and contains all 3 FAQPage questions and answers'
+          );
+        } else {
+          fail(
+            `docs/quiz/index.html: #quiz-overview missing ${missingEntries.length} FAQPage JSON-LD string(s): ${missingEntries.slice(0, 3).join(' | ')}`
+          );
         }
       }
     }
