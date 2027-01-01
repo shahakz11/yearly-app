@@ -415,6 +415,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'SelectionInput',
         'TextInput',
         'TextInput',
+        'SelectionInput',
+        'TextInput',
+        'TextInput',
+        'TextInput',
+        'TextInput',
+        'SelectionInput',
+        'ButtonSet',
         'TextInput',
         'ButtonSet',
       ]);
@@ -422,7 +429,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(greetingBtns.find((b: any) => b.text.includes('Regenerate')).style).toBe('BORDERLESS');
       expect(greetingBtns.find((b: any) => b.text.includes('WhatsApp')).style).toBe('OUTLINED');
       expect(greetingBtns.find((b: any) => b.text.includes('Email')).style).toBe('BORDERLESS');
-      const saveProfileBtn = greetingSection.widgets[8].buttons[0];
+      const saveProfileBtn = greetingSection.widgets[greetingSection.widgets.length - 1].buttons[0];
       expect(saveProfileBtn.style).toBe('BORDERLESS');
 
       const floristSection = naCard.sections[2];
@@ -8727,6 +8734,187 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         tryLockSpy.mockImplementation(origTryLock);
         tryLockSpy.mockRestore();
       }
+    });
+  });
+
+  describe('GAS recipient wishlist and target budget parity', () => {
+    it('caps GAS wishlist items at 5, validates HTTPS URLs, sanitizes targetBudget, and stays under 7500 bytes', () => {
+      const sevenIdeas = Array.from({ length: 7 }, (_, idx) => ({
+        id: `g-${idx + 1}`,
+        name: `Gift Idea ${idx + 1}`,
+        url:
+          idx === 0
+            ? 'https://fellowproducts.com/kettle'
+            : idx === 1
+              ? 'javascript:alert(1)'
+              : idx === 2
+                ? 'http://insecure.example.com/item'
+                : 'https://papier.com/journal',
+        estimatedPrice: 40 + idx,
+        status: idx === 0 ? 'planned' : 'idea',
+        updatedAt: 1700000000000 + idx,
+      }));
+
+      const saved = AddOn.saveGasRecipientProfile('Maya Lin', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Loves ceramics',
+        tags: ['Coffee'],
+        targetBudget: 'under_60',
+        giftIdeas: sevenIdeas,
+      });
+
+      expect(saved.targetBudget).toBe('under_60');
+      expect(saved.giftIdeas).toHaveLength(AddOn.MAX_GAS_RECIPIENT_GIFT_IDEAS);
+      expect(saved.giftIdeas[0].url).toBe('https://fellowproducts.com/kettle');
+      expect(saved.giftIdeas[1].url).toBeUndefined();
+      expect(saved.giftIdeas[2].url).toBeUndefined();
+
+      // Fill many recipients to verify 7500-byte property cap
+      for (let i = 0; i < 40; i++) {
+        AddOn.saveGasRecipientProfile(`Friend ${i}`, {
+          notes: `Long note for friend ${i} `.repeat(4),
+          targetBudget: 75,
+          giftIdeas: Array.from({ length: 5 }, (_, j) => ({
+            id: `f${i}-g${j}`,
+            name: `Compact Gift ${j} for Friend ${i}`,
+            url: `https://example.com/f${i}/g${j}`,
+            estimatedPrice: 45,
+            status: 'idea',
+            updatedAt: 1700000000000 + i * 10 + j,
+          })),
+        });
+      }
+
+      const rawProfiles = MockPropertiesService.getUserProperties().getProperty(
+        AddOn.RECIPIENT_PROFILES_PROP_KEY
+      );
+      expect(rawProfiles).toBeTruthy();
+      expect(Buffer.byteLength(rawProfiles!, 'utf8')).toBeLessThanOrEqual(
+        AddOn.MAX_GAS_RECIPIENT_PROFILES_BYTES
+      );
+    });
+
+    it('auto-selects matching budget dropdown in buildCelebrationCard from saved targetBudget while allowing session override', () => {
+      AddOn.saveGasRecipientProfile('Maya Lin', {
+        tone: 'warm',
+        relationship: 'friend',
+        targetBudget: 'under_30',
+      });
+
+      const event = {
+        id: 'evt-maya-gas',
+        summary: "Maya Lin's Birthday",
+        start: { date: '2027-01-20' },
+      };
+      const classification = {
+        isCelebration: true,
+        celebrationType: 'birthday',
+        recipientName: 'Maya Lin',
+        confidence: 0.95,
+      };
+      const autoCard = AddOn.buildCelebrationCard(
+        event,
+        classification,
+        AutoGifterCore,
+        'primary',
+        'evt-maya-gas',
+        'en-US',
+        {}
+      );
+      const autoBudgetWidget = autoCard.sections
+        .flatMap((s: any) => s.widgets)
+        .find((w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter');
+      expect(autoBudgetWidget).toBeDefined();
+      const autoSelected = autoBudgetWidget.items.find((it: any) => it.selected);
+      expect(autoSelected.value).toBe('under_30');
+
+      const overrideCard = AddOn.buildCelebrationCard(
+        event,
+        classification,
+        AutoGifterCore,
+        'primary',
+        'evt-maya-gas',
+        'en-US',
+        { budgetFilter: '80_plus' }
+      );
+      const overrideBudgetWidget = overrideCard.sections
+        .flatMap((s: any) => s.widgets)
+        .find((w: any) => w.type === 'SelectionInput' && w.fieldName === 'budgetFilter');
+      const overrideSelected = overrideBudgetWidget.items.find((it: any) => it.selected);
+      expect(overrideSelected.value).toBe('80_plus');
+    });
+
+    it('handles onAddGasGiftIdea (with HTTPS validation), onToggleGasGiftIdeaStatus, onMarkGasGiftIdeaOrdered, and onDeleteGasGiftIdea', () => {
+      const baseParams = {
+        recipientName: 'Maya Lin',
+        celebrationId: 'evt-maya-gas-2',
+        celebrationType: 'birthday',
+        eventYear: '2027',
+        date: '2027-01-20',
+        daysUntil: '19',
+      };
+
+      // Reject non-HTTPS URL
+      const badRes = AddOn.onAddGasGiftIdea({
+        parameters: baseParams,
+        commonEventObject: {
+          formInputs: {
+            giftIdeaName: { stringInputs: { value: ['Bad Link Gift'] } },
+            giftIdeaUrl: { stringInputs: { value: ['javascript:alert(1)'] } },
+            giftIdeaPrice: { stringInputs: { value: ['45'] } },
+          },
+        },
+      });
+      expect(badRes.notification.text).toContain('https://');
+      expect(AddOn.getGasRecipientProfile('Maya Lin')).toBeNull();
+
+      // Add valid gift idea
+      const addRes = AddOn.onAddGasGiftIdea({
+        parameters: baseParams,
+        commonEventObject: {
+          formInputs: {
+            giftIdeaName: { stringInputs: { value: ['Ceramic Pour-Over Set'] } },
+            giftIdeaUrl: {
+              stringInputs: { value: ['https://fellowproducts.com/products/kettle'] },
+            },
+            giftIdeaPrice: { stringInputs: { value: ['48'] } },
+          },
+        },
+      });
+      expect(addRes.notification.text).toContain('Added');
+      let profile = AddOn.getGasRecipientProfile('Maya Lin');
+      expect(profile.giftIdeas).toHaveLength(1);
+      const ideaId = profile.giftIdeas[0].id;
+      expect(profile.giftIdeas[0].status).toBe('planned');
+
+      // Toggle Planned -> Idea
+      AddOn.onToggleGasGiftIdeaStatus({
+        parameters: { ...baseParams, ideaId },
+      });
+      profile = AddOn.getGasRecipientProfile('Maya Lin');
+      expect(profile.giftIdeas[0].status).toBe('idea');
+
+      // Mark Ordered -> logs Gift Tracker record + marks ordered
+      const orderRes = AddOn.onMarkGasGiftIdeaOrdered({
+        parameters: { ...baseParams, ideaId },
+      });
+      expect(orderRes.notification.text).toContain('Ordered');
+      profile = AddOn.getGasRecipientProfile('Maya Lin');
+      expect(profile.giftIdeas[0].status).toBe('ordered');
+      const rawHistory =
+        MockPropertiesService.getUserProperties().getProperty('AUTOGIFTER_GIFT_HISTORY');
+      const history = rawHistory ? JSON.parse(rawHistory) : [];
+      expect(history.length).toBeGreaterThanOrEqual(1);
+      expect(history[0].giftName).toBe('Ceramic Pour-Over Set');
+      expect(history[0].reorderUrl).toBe('https://fellowproducts.com/products/kettle');
+
+      // Delete item
+      AddOn.onDeleteGasGiftIdea({
+        parameters: { ...baseParams, ideaId },
+      });
+      profile = AddOn.getGasRecipientProfile('Maya Lin');
+      expect(profile.giftIdeas).toBeUndefined();
     });
   });
 
