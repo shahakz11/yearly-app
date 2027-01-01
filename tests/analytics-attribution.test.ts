@@ -1239,11 +1239,13 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     });
   });
 
-  it('fires exactly one floristone_outbound_click GA4 beacon with sub_id, dcode, and UTMs without firing a Google Ads conversion even when YearlyInstallCta is loaded', () => {
+  it('fires exactly one floristone_outbound_click GA4 beacon with campaign-decorated sub_id, dcode, and UTMs without firing a Google Ads conversion even when YearlyInstallCta is loaded', () => {
     const cartHref =
       'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209&sub_id=web_calendar_flowers__featured__slot1';
+    const expectedSubId = 'web_calendar_flowers__featured__slot1__src_google__cmp_calendar_flowers';
+    const expectedDecoratedHref = `https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209&sub_id=${expectedSubId}`;
     const cartAnchor = createMockAnchor(cartHref, {
-      'data-cta-location': 'curated-bouquets',
+      'data-cta-location': 'hub_calendar_flowers_bouquet_slot1',
     });
 
     const { windowMock, dataLayer, dispatchClick } = runAnalyticsSandbox({
@@ -1267,11 +1269,11 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(floristClicks).toHaveLength(1);
     expect(floristClicks[0][2]).toEqual({
       event_category: 'affiliate',
-      cta_location: 'curated-bouquets',
-      link_url: cartHref,
+      cta_location: 'hub_calendar_flowers_bouquet_slot1',
+      link_url: expectedDecoratedHref,
       page_path: '/send-flowers-from-google-calendar/',
       transport_type: 'beacon',
-      sub_id: 'web_calendar_flowers__featured__slot1',
+      sub_id: expectedSubId,
       dcode: 'B07',
       utm_source: 'google',
       utm_medium: 'organic',
@@ -1282,6 +1284,80 @@ describe('Website Consent Mode v2, UTM attribution & mobile handoff', () => {
     expect(events.filter((e) => e[1] === 'conversion')).toHaveLength(0);
     expect(events.filter((e) => e[1] === 'chrome_web_store_click')).toHaveLength(0);
     expect(events.filter((e) => e[1] === 'workspace_addon_click')).toHaveLength(0);
+  });
+
+  it('idempotently decorates FloristOne sub_id with sanitized, length-bounded UTM campaign tokens and enriches quiz affiliate clicks with quiz_tier and score via setContext', () => {
+    const browseHref =
+      'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__browse';
+    const slotHref =
+      'https://www.floristone.com/cart.cfm?dcode=F1-120&source_id=aff&affiliateid=2026097209&sub_id=web_quiz__result__slot1';
+    const browseAnchor = createMockAnchor(browseHref, {
+      'data-cta-location': 'quiz_result_browse',
+    });
+    const slotAnchor = createMockAnchor(slotHref, {
+      'data-cta-location': 'quiz_result_slot1',
+    });
+
+    const { windowMock, dataLayer, dispatchClick } = runAnalyticsSandbox({
+      url: 'https://yearly.click/quiz/?utm_source=Instagram%20Reels!&utm_campaign=Spring%202026%20Super%20Long%20Birthday%20Campaign%20Name%20Extra',
+      anchors: [browseAnchor, slotAnchor],
+    });
+
+    const firstBrowseHref = browseAnchor.getAttribute('href') || '';
+    const firstSlotHref = slotAnchor.getAttribute('href') || '';
+
+    const yearlyAnalytics = windowMock.YearlyAnalytics as {
+      decorateLinks: () => void;
+      setContext: (ctx: Record<string, unknown>) => void;
+    };
+
+    // Calling decorateLinks() repeatedly must be strictly idempotent (never double-append)
+    yearlyAnalytics.decorateLinks();
+    yearlyAnalytics.decorateLinks();
+    expect(browseAnchor.getAttribute('href')).toBe(firstBrowseHref);
+    expect(slotAnchor.getAttribute('href')).toBe(firstSlotHref);
+
+    const parsedBrowse = new URL(firstBrowseHref);
+    const decoratedBrowseSubId = parsedBrowse.searchParams.get('sub_id') || '';
+    expect(
+      decoratedBrowseSubId.startsWith('web_quiz__result__browse__src_instagram_reels__cmp_')
+    ).toBe(true);
+    expect(decoratedBrowseSubId).toMatch(/^[a-zA-Z0-9_-]+$/);
+    expect(decoratedBrowseSubId.length).toBeLessThanOrEqual(100);
+    expect(parsedBrowse.searchParams.get('source_id')).toBe('aff');
+    expect(parsedBrowse.searchParams.get('affiliateid')).toBe('2026097209');
+
+    // Set quiz context (tier + score) as quiz.js does on results render
+    yearlyAnalytics.setContext({ quiz_tier: 'scrambler', score: 62 });
+    dispatchClick(browseAnchor);
+    dispatchClick(slotAnchor);
+
+    const floristClicks = dataLayer
+      .map((args) => Array.from(args))
+      .filter((entry) => entry[0] === 'event' && entry[1] === 'floristone_outbound_click');
+
+    expect(floristClicks).toHaveLength(2);
+    expect(floristClicks[0][2]).toMatchObject({
+      event_category: 'affiliate',
+      cta_location: 'quiz_result_browse',
+      sub_id: decoratedBrowseSubId,
+      quiz_tier: 'scrambler',
+      score: 62,
+      transport_type: 'beacon',
+    });
+    expect(floristClicks[0][2]).not.toHaveProperty('dcode');
+
+    const slotPayload = floristClicks[1][2] as Record<string, unknown>;
+    expect(slotPayload).toMatchObject({
+      event_category: 'affiliate',
+      cta_location: 'quiz_result_slot1',
+      dcode: 'F1-120',
+      quiz_tier: 'scrambler',
+      score: 62,
+      transport_type: 'beacon',
+    });
+    expect(String(slotPayload.sub_id).startsWith('web_quiz__result__slot1__src_')).toBe(true);
+    expect(String(slotPayload.sub_id).length).toBeLessThanOrEqual(100);
   });
 
   it('omits dcode on FloristOne browse link clicks while preserving sub_id and beacon metadata', () => {

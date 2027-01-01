@@ -27,7 +27,7 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(indexHtml).not.toMatch(/panic-risk/i);
   });
 
-  test('tracks GA4 beacon events for #desktop-quiz-band-cta and #result-gifting-cta without altering FloristOne affiliate params', () => {
+  test('tracks GA4 beacon events for #desktop-quiz-band-cta and uses unified YearlyAnalytics context for quiz FloristOne links without duplicate quiz_affiliate_click', () => {
     expect(indexHtml).toContain("document.getElementById('desktop-quiz-band-cta')");
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('desktop_quiz_band_click'");
     expect(indexHtml).toContain("cta_location: 'desktop_quiz_band'");
@@ -36,10 +36,20 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(quizHtml).toContain(
       'href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_quiz__result__browse"'
     );
-    expect(quizJs).toContain("document.getElementById('result-gifting-cta')");
-    expect(quizJs).toContain("trackQuizEvent('quiz_affiliate_click'");
-    expect(quizJs).toContain("affiliate_partner: 'floristone'");
-    expect(quizJs).toContain("transport_type: 'beacon'");
+    expect(quizHtml).toContain('data-cta-location="quiz_result_browse"');
+    expect(quizHtml).toContain('id="result-gifting-delivery-note"');
+
+    // Unified affiliate tracking via YearlyAnalytics.setContext (no duplicate quiz_affiliate_click)
+    expect(quizJs).not.toContain('quiz_affiliate_click');
+    expect(quizJs).toMatch(
+      /window\.YearlyAnalytics\.setContext\(\{\s*quiz_tier:\s*tierKey,\s*score:\s*scorePercent,?\s*\}\)/
+    );
+    expect(quizJs).toContain('window.YearlyAnalytics.setContext({ quiz_tier: null, score: null })');
+    expect(quizJs).toContain('QUIZ_TIER_BOUQUETS');
+    expect(quizJs).toContain('renderPersonalizedGiftingOffers');
+    expect(quizJs).toContain("sku: 'F1-120'");
+    expect(quizJs).toContain("sku: 'F1-119'");
+    expect(quizJs).toContain("price: '$79.95'");
   });
 
   test('decorates mobile handoff and share channel URLs with distinct utm_content parameters', () => {
