@@ -137,7 +137,8 @@ async function expectZeroWcagViolations(page: Page, contextLabel: string): Promi
 async function openSeededPopup(
   context: BrowserContext,
   extensionId: string,
-  colorScheme: 'light' | 'dark' = 'light'
+  colorScheme: 'light' | 'dark' = 'light',
+  extraCelebrations: Array<Record<string, unknown>> = []
 ): Promise<Page> {
   const page = await context.newPage();
   await page.emulateMedia({ colorScheme });
@@ -160,32 +161,36 @@ async function openSeededPopup(
   });
 
   const targetDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
-  await page.evaluate(async (dateStr) => {
-    const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
-    await new Promise<void>((resolve) =>
-      chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
-    );
-    await new Promise<void>((resolve) =>
-      chromeApi.storage.local.set(
-        {
-          autogifter_cached_celebrations: [
-            {
-              id: 'evt-a11y-sarah',
-              rawTitle: "Sarah's Birthday",
-              recipientName: 'Sarah',
-              celebrationType: 'birthday',
-              date: dateStr,
-              daysUntil: 5,
-              calendarId: 'primary',
-              calendarName: 'Primary Calendar',
-            },
-          ],
-          autogifter_cache_updated_at: Date.now(),
-        },
-        () => resolve()
-      )
-    );
-  }, targetDate);
+  await page.evaluate(
+    async ({ dateStr, extras }) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+      );
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          {
+            autogifter_cached_celebrations: [
+              {
+                id: 'evt-a11y-sarah',
+                rawTitle: "Sarah's Birthday",
+                recipientName: 'Sarah',
+                celebrationType: 'birthday',
+                date: dateStr,
+                daysUntil: 5,
+                calendarId: 'primary',
+                calendarName: 'Primary Calendar',
+              },
+              ...extras,
+            ],
+            autogifter_cache_updated_at: Date.now(),
+          },
+          () => resolve()
+        )
+      );
+    },
+    { dateStr: targetDate, extras: extraCelebrations }
+  );
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.celebration-card').first()).toBeVisible({ timeout: 8000 });
@@ -320,6 +325,84 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
         popup,
         'Popup expanded celebration card — Greeting subtab (light theme)'
       );
+    } finally {
+      await popup.close();
+    }
+  });
+
+  test('Popup snooze popover uses dialog semantics, manages keyboard focus & Escape dismissal, syncs sibling aria-expanded, and passes WCAG 2.2 AA', async () => {
+    const secondDate = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10);
+    const popup = await openSeededPopup(context, extensionId, 'light', [
+      {
+        id: 'evt-a11y-marcus',
+        rawTitle: "Marcus's Anniversary",
+        recipientName: 'Marcus',
+        celebrationType: 'anniversary',
+        date: secondDate,
+        daysUntil: 9,
+        calendarId: 'primary',
+        calendarName: 'Primary Calendar',
+      },
+    ]);
+    try {
+      const cards = popup.locator('.celebration-card');
+      await expect(cards).toHaveCount(2);
+
+      const card1SnoozeBtn = cards.nth(0).locator('.card-snooze-btn');
+      const card1Popover = cards.nth(0).locator('.card-snooze-popover');
+      const card1TonightBtn = card1Popover.locator('[data-snooze-preset="tonight"]');
+
+      const card2SnoozeBtn = cards.nth(1).locator('.card-snooze-btn');
+      const card2Popover = cards.nth(1).locator('.card-snooze-popover');
+      const card2TonightBtn = card2Popover.locator('[data-snooze-preset="tonight"]');
+      const card2CustomToggleBtn = card2Popover.locator('[data-snooze-preset="custom"]');
+      const card2CustomRow = card2Popover.locator('.snooze-custom-date-row');
+      const card2CustomDateInput = card2Popover.locator('.snooze-custom-date-input');
+
+      // Open Card 1 snooze popover by keyboard and verify dialog semantics & initial focus
+      const card1PopoverId = await card1Popover.getAttribute('id');
+      expect(card1PopoverId).toBeTruthy();
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-haspopup', 'dialog');
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-controls', card1PopoverId!);
+      await expect(card1Popover).toHaveAttribute('role', 'dialog');
+      await expect(card1Popover.locator('[role="menuitem"]')).toHaveCount(0);
+
+      await card1SnoozeBtn.focus();
+      await popup.keyboard.press('Enter');
+      await expect(card1Popover).toBeVisible();
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-expanded', 'true');
+      await expect(card1TonightBtn).toBeFocused();
+
+      // Open Card 2 snooze popover and confirm Card 1 resets aria-expanded="false"
+      await card2SnoozeBtn.focus();
+      await popup.keyboard.press('Enter');
+      await expect(card2Popover).toBeVisible();
+      await expect(card2SnoozeBtn).toHaveAttribute('aria-expanded', 'true');
+      await expect(card2TonightBtn).toBeFocused();
+      await expect(card1Popover).toBeHidden();
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-expanded', 'false');
+
+      // Reveal custom date row and verify WCAG 2.2 AA compliance with <input type="date"> visible
+      await card2CustomToggleBtn.click();
+      await expect(card2CustomRow).toBeVisible();
+      await expect(card2CustomDateInput).toBeFocused();
+      await expectZeroWcagViolations(
+        popup,
+        'Popup snooze popover dialog with custom date row visible'
+      );
+
+      // Press Escape from inside custom date input to close popover and restore focus to trigger
+      await popup.keyboard.press('Escape');
+      await expect(card2Popover).toBeHidden();
+      await expect(card2CustomRow).toBeHidden();
+      await expect(card2SnoozeBtn).toHaveAttribute('aria-expanded', 'false');
+      await expect(card2SnoozeBtn).toBeFocused();
+
+      // Re-opening starts with custom date row collapsed
+      await popup.keyboard.press('Enter');
+      await expect(card2Popover).toBeVisible();
+      await expect(card2CustomRow).toBeHidden();
+      await expect(card2TonightBtn).toBeFocused();
     } finally {
       await popup.close();
     }

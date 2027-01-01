@@ -29,6 +29,7 @@
         "shared/a11yHelpers.js",
         "shared/ariaCompositeController.js",
         "shared/greetingShareProfileUI.js",
+        "shared/floralControlsUI.js",
         "content/dialogController.js",
         "content/calendarDomAdapter.js",
         "content/content.js"

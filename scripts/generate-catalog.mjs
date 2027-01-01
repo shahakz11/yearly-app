@@ -828,7 +828,10 @@ const FLORAL_STEM_RULES = [
 ];
 
 const PET_TOXIC_RE =
-  /\b(lilies|lily|stargazer|asiatic|oriental|tulips?|hydrangeas?|carnations?|dianthus|iris(?:es)?|chrysanthemums?|mums?|poms?|pompons?|poinsettias?|eucalyptus|holly|ivy|schefflera|umbrella tree|larkspur|delphinium|baby'?s breath|hypericum|gladiolus|freesia|alstroemeria|peruvian lil|daffodil|azalea|peace lily|dieffenbachia|philodendron)\b/i;
+  /\b(lilies|lily|stargazer|asiatic|oriental|tulips?|hydrangeas?|carnations?|dianthus|iris(?:es)?|chrysanthemums?|mums?|poms?|pompons?|poinsettias?|eucalyptus|holly|ivy|schefflera|arboricola|umbrella (?:tree|plant)|crotons?|codiaeum|larkspur|delphinium|baby['\u2019]?s breath|hypericum|gladiolus|freesia|alstroemeria|peruvian lil|daffodil|azalea|peace lily|dieffenbachia|philodendron)\b/i;
+
+const UNVERIFIED_PLANT_ASSORTMENT_RE =
+  /\b(variety of plants|dish garden|assorted(?:\s+[a-z-]+){0,3}\s+plants?|plants?\s+will\s+vary)\b/i;
 
 const VASE_INCLUDED_RE =
   /\b(vase|bubble bowl|glass cube|cube vase|cylinder|glass jar|pitcher|hurricane)\b/i;
@@ -886,12 +889,11 @@ function deriveFloralFacets(item) {
     floralCategory !== 'basket' &&
     (lowerCategory === 'vase arrangements' || VASE_INCLUDED_RE.test(text));
 
-  const petSafe =
-    floralCategory === 'balloon'
-      ? true
-      : floralCategory === 'plant'
-        ? !PET_TOXIC_RE.test(text) && !/\b(variety of plants|dish garden)\b/i.test(text)
-        : !PET_TOXIC_RE.test(text);
+  const hasToxicFlora = PET_TOXIC_RE.test(text);
+  const hasUnverifiedPlantAssortment =
+    UNVERIFIED_PLANT_ASSORTMENT_RE.test(text) ||
+    (floralCategory === 'plant' && /\bassorted\b/i.test(text));
+  const petSafe = !hasToxicFlora && !hasUnverifiedPlantAssortment;
 
   return {
     floralCategory,

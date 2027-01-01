@@ -153,6 +153,7 @@ Apply every change below in the **Google Cloud Console → Google Workspace Mark
 
 | Field | Previous (Incorrect) | Required Value |
 |---|---|---|
+| **App Title** | `Yearly for Google Calendar™` (violates Marketplace naming policy) | **`Yearly`** (6 chars; matches `gas/appsscript.json` `addOns.common.name` — no Google brand/product names or trademarks) |
 | **Trader Status (EU DSA)** | Non-trader | **Trader** (commercial FloristOne affiliate revenue ~15–20%) |
 | **Support Email** | Verify `support@yearly.click` | **`support@yearly.click`** |
 | **Privacy Policy URL** | `https://yearly.click/privacy.html` | `https://yearly.click/privacy.html` |
