@@ -15,6 +15,7 @@ const path = require('node:path');
 const {
   DEFAULT_LOCK_PATH: DEFAULT_MANIFEST_LOCK_PATH,
   canonicalizeJson,
+  isPlainObject,
   verifyManifestLock,
 } = require('./verify-gas-manifest-lock');
 
@@ -176,10 +177,6 @@ function defaultExecCombined(cmd, args) {
     throw new Error(combined || `${cmd} ${args.join(' ')} exited with status ${res.status}`);
   }
   return combined;
-}
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**

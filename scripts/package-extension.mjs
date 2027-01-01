@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareVersionTuples, parseVersionTuple } from './check-extension-version-bump.mjs';
 import {
   readPartnerCredentialsFromEnv,
   renderPartnerConfigScript,
@@ -46,22 +47,6 @@ const MIN_RELEASE_VERSION = [1, 0, 8];
 const MAX_EXT_NAME_LENGTH = 75;
 const MAX_EXT_DESCRIPTION_LENGTH = 132;
 const FIXED_MTIME = new Date('2026-01-01T00:00:00.000Z');
-
-function parseVersionTuple(ver) {
-  if (typeof ver !== 'string' || !/^\d+\.\d+\.\d+$/.test(ver)) {
-    return null;
-  }
-  return ver.split('.').map((n) => Number.parseInt(n, 10));
-}
-
-function compareVersionTuples(a, b) {
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const av = a[i] || 0;
-    const bv = b[i] || 0;
-    if (av !== bv) return av - bv;
-  }
-  return 0;
-}
 
 function shouldExclude(relPath) {
   const normalized = relPath.split(path.sep).join('/');
