@@ -941,8 +941,9 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       expect(sfHtml).toMatch(/<section\b[^>]*\bid="install"/i);
     });
 
-    const ALL_NINE_PAGES = [
+    const ALL_PUBLIC_PAGES = [
       { relPath: 'index.html', assetPrefix: 'assets/' },
+      { relPath: 'about.html', assetPrefix: 'assets/' },
       { relPath: 'support.html', assetPrefix: 'assets/' },
       { relPath: 'privacy.html', assetPrefix: 'assets/' },
       { relPath: 'terms.html', assetPrefix: 'assets/' },
@@ -956,7 +957,7 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
       },
     ];
 
-    it.each(ALL_NINE_PAGES)(
+    it.each(ALL_PUBLIC_PAGES)(
       'loads only install-cta.js with defer (after analytics.js and gwm-release-flag.js) with unified attributes and zero device-cta.js references on docs/$relPath',
       ({ relPath, assetPrefix }) => {
         const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', relPath), 'utf8');
@@ -993,7 +994,7 @@ describe('Shared browser detection & adaptive install CTA script (docs/assets/in
     it('removes docs/assets/device-cta.js and preserves /#install static fallbacks on trust pages', () => {
       expect(fs.existsSync(path.join(ROOT_DIR, 'docs', 'assets', 'device-cta.js'))).toBe(false);
 
-      for (const page of ['support.html', 'privacy.html', 'terms.html']) {
+      for (const page of ['about.html', 'support.html', 'privacy.html', 'terms.html']) {
         const html = fs.readFileSync(path.join(ROOT_DIR, 'docs', page), 'utf8');
         expect(html).toContain('href="/#install"');
         expect(html).toContain('<script src="assets/gwm-release-flag.js" defer></script>');

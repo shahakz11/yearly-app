@@ -9,6 +9,7 @@ const COMPILED_STYLES_PATH = path.join(DOCS_DIR, 'assets', 'styles.css');
 const CORE_PUBLIC_PAGES = [
   'index.html',
   'quiz/index.html',
+  'about.html',
   'support.html',
   'privacy.html',
   'terms.html',

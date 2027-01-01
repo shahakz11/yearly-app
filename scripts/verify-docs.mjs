@@ -578,6 +578,70 @@ if (indexData) {
           `docs/index.html: SoftwareApplication offers.price must be numeric 0, found ${JSON.stringify(appNode.offers?.price)}`
         );
       }
+
+      const webSiteNode = indexJsonLdNodes.find((n) => n && n['@type'] === 'WebSite');
+      if (webSiteNode && webSiteNode.name === 'Yearly' && appNode.name === webSiteNode.name) {
+        pass(
+          `docs/index.html: SoftwareApplication.name matches WebSite.name ("${webSiteNode.name}")`
+        );
+      } else {
+        fail(
+          `docs/index.html: SoftwareApplication.name (${JSON.stringify(appNode.name)}) must match WebSite.name (${JSON.stringify(webSiteNode?.name)}) and equal "Yearly"`
+        );
+      }
+
+      const sitemapPathForDateCheck = path.join(DOCS_DIR, 'sitemap.xml');
+      const homepageSitemapLastmod = fs.existsSync(sitemapPathForDateCheck)
+        ? parseSitemapEntries(fs.readFileSync(sitemapPathForDateCheck, 'utf8')).find(
+            (e) => e.loc === 'https://yearly.click/'
+          )?.lastmod || ''
+        : '';
+      if (
+        isValidIsoDate(appNode.dateModified) &&
+        homepageSitemapLastmod &&
+        appNode.dateModified === homepageSitemapLastmod
+      ) {
+        pass(
+          `docs/index.html: SoftwareApplication.dateModified (${appNode.dateModified}) matches docs/sitemap.xml homepage <lastmod>`
+        );
+      } else {
+        fail(
+          `docs/index.html: SoftwareApplication.dateModified (${JSON.stringify(appNode.dateModified)}) must be a valid ISO date matching docs/sitemap.xml homepage <lastmod> (${JSON.stringify(homepageSitemapLastmod)})`
+        );
+      }
+
+      if (Object.prototype.hasOwnProperty.call(appNode, 'aggregateRating')) {
+        const rating = appNode.aggregateRating;
+        const hasPositiveCount =
+          Boolean(rating && typeof rating === 'object') &&
+          ((typeof rating.ratingCount === 'number' && rating.ratingCount > 0) ||
+            (typeof rating.reviewCount === 'number' && rating.reviewCount > 0));
+        if (hasPositiveCount) {
+          pass(
+            'docs/index.html: SoftwareApplication.aggregateRating declares a positive numeric ratingCount or reviewCount'
+          );
+        } else {
+          fail(
+            'docs/index.html: SoftwareApplication.aggregateRating must declare a positive numeric ratingCount or reviewCount'
+          );
+        }
+      } else {
+        pass(
+          'docs/index.html: SoftwareApplication omits fabricated aggregateRating until authentic store reviews exist'
+        );
+      }
+    }
+
+    const indexLinksToAbout = extractHrefs(indexHtml).some(
+      (href) =>
+        href === 'about.html' ||
+        href === '/about.html' ||
+        href === 'https://yearly.click/about.html'
+    );
+    if (indexLinksToAbout) {
+      pass('docs/index.html: includes link to about.html');
+    } else {
+      fail('docs/index.html: missing link to about.html');
     }
   } catch (err) {
     fail(`docs/index.html: failed parsing JSON-LD (${err.message})`);
