@@ -2158,6 +2158,7 @@ function saveAutoEnrichOnSyncEnabled(enabled) {
       );
     }
   } catch (_) {}
+  invalidateSyncResultsCache();
 }
 
 function buildSnapshotKey(calendarId, eventId) {
@@ -17079,6 +17080,239 @@ function scanCelebrationsInWindow(core, options) {
 
 var SYNC_RESULTS_CACHE_KEY = 'AUTOGIFTER_SYNC_RESULTS_CACHE_V1';
 var SYNC_RESULTS_CACHE_TTL_SECONDS = 1800;
+var SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX = 'autogifter_sync_results_snap_';
+var SYNC_RESULTS_SNAPSHOT_TTL_SECONDS = 900;
+var SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES = 80000;
+var SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS = 20;
+var SYNC_RESULTS_CACHE_EPOCH_KEY = 'autogifter_sync_results_epoch';
+
+function invalidateSyncResultsCache() {
+  try {
+    if (
+      typeof CacheService === 'undefined' ||
+      !CacheService ||
+      typeof CacheService.getUserCache !== 'function'
+    ) {
+      return;
+    }
+    var userCache = CacheService.getUserCache();
+    if (!userCache) return;
+    if (typeof userCache.remove === 'function') {
+      userCache.remove(SYNC_RESULTS_CACHE_KEY);
+    }
+    if (typeof userCache.put === 'function') {
+      var nextEpoch =
+        Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000000).toString(36);
+      userCache.put(SYNC_RESULTS_CACHE_EPOCH_KEY, nextEpoch, 21600);
+    }
+  } catch (_) {}
+}
+
+function sanitizeSyncResultsSnapshot(snapshot) {
+  var src = snapshot && typeof snapshot === 'object' ? snapshot : {};
+  var rawItems = Array.isArray(src.items)
+    ? src.items
+    : Array.isArray(src.enrichedDetails)
+      ? src.enrichedDetails
+      : [];
+  var compactItems = [];
+  for (var i = 0; i < rawItems.length; i++) {
+    var entry = rawItems[i];
+    if (!entry || typeof entry !== 'object') continue;
+    compactItems.push({
+      title: String(entry.title || ''),
+      recipient: String(entry.recipient || 'Friend'),
+      type: String(entry.type || 'birthday'),
+      occasionCategory: String(entry.occasionCategory || entry.type || 'birthday'),
+      isMilestone: Boolean(entry.isMilestone),
+      date: String(entry.date || 'Upcoming'),
+      dateIso: String(entry.dateIso || ''),
+      status: String(entry.status || ''),
+      calendarId: String(entry.calendarId || 'primary'),
+      eventId: String(entry.eventId || ''),
+      isReadOnly: Boolean(entry.isReadOnly),
+    });
+  }
+  return {
+    windowDays: Number(src.windowDays) || 365,
+    defaultTimeZone: String(src.defaultTimeZone || ''),
+    autoEnrichEnabled: Boolean(src.autoEnrichEnabled),
+    pendingCount: Number(src.pendingCount) || 0,
+    newlyEnrichedCount: Number(src.newlyEnrichedCount) || 0,
+    alreadyActiveCount: Number(src.alreadyActiveCount) || 0,
+    readOnlyCount: Number(src.readOnlyCount) || 0,
+    failedCount: Number(src.failedCount) || 0,
+    scannedCount: Number(src.scannedCount) || 0,
+    calendarCount: Number(src.calendarCount) || 1,
+    weeklyAutoSyncEnabled: Boolean(src.weeklyAutoSyncEnabled),
+    buttonCursorCalIndex: Number(src.buttonCursorCalIndex) || 0,
+    buttonCursorEventOffset: Number(src.buttonCursorEventOffset) || 0,
+    items: compactItems,
+  };
+}
+
+function storeSyncResultsSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return '';
+  var token =
+    'sr_' + Date.now().toString(36) + '_' + Math.floor(Math.random() * 1000000).toString(36);
+  try {
+    if (
+      typeof CacheService === 'undefined' ||
+      !CacheService ||
+      typeof CacheService.getUserCache !== 'function'
+    ) {
+      return '';
+    }
+    var userCache = CacheService.getUserCache();
+    if (
+      !userCache ||
+      (typeof userCache.put !== 'function' && typeof userCache.putAll !== 'function')
+    ) {
+      return '';
+    }
+    var currentEpoch =
+      typeof userCache.get === 'function'
+        ? String(userCache.get(SYNC_RESULTS_CACHE_EPOCH_KEY) || '')
+        : '';
+    var sanitized = sanitizeSyncResultsSnapshot(snapshot);
+    sanitized.cacheEpoch = currentEpoch;
+    var baseKey = SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX + token;
+    var serialized = JSON.stringify(sanitized);
+
+    if (getUtf8ByteLength(serialized) <= SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+      if (typeof userCache.put === 'function') {
+        userCache.put(baseKey, serialized, SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+      } else {
+        var singleEntry = {};
+        singleEntry[baseKey] = serialized;
+        userCache.putAll(singleEntry, SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+      }
+      return token;
+    }
+
+    // Split oversized items arrays across bounded <=80 KB chunk keys
+    var items = sanitized.items;
+    var chunks = [];
+    var currentChunk = [];
+    var currentBytes = 2; // '[]'
+    for (var i = 0; i < items.length; i++) {
+      var itemJson = JSON.stringify(items[i]);
+      var itemBytes = getUtf8ByteLength(itemJson) + (currentChunk.length > 0 ? 1 : 0);
+      if (itemBytes + 2 > SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+        return '';
+      }
+      if (currentChunk.length > 0 && currentBytes + itemBytes > SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+        chunks.push(JSON.stringify(currentChunk));
+        if (chunks.length >= SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS) {
+          return '';
+        }
+        currentChunk = [items[i]];
+        currentBytes = 2 + getUtf8ByteLength(itemJson);
+      } else {
+        currentChunk.push(items[i]);
+        currentBytes += itemBytes;
+      }
+    }
+    if (currentChunk.length > 0) {
+      chunks.push(JSON.stringify(currentChunk));
+    }
+    if (chunks.length > SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS) {
+      return '';
+    }
+
+    var meta = Object.assign({}, sanitized);
+    delete meta.items;
+    var manifestJson = JSON.stringify({
+      __chunked: true,
+      chunkCount: chunks.length,
+      meta: meta,
+    });
+    if (getUtf8ByteLength(manifestJson) > SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES) {
+      return '';
+    }
+
+    var entries = {};
+    entries[baseKey] = manifestJson;
+    for (var c = 0; c < chunks.length; c++) {
+      entries[baseKey + '_c_' + c] = chunks[c];
+    }
+
+    if (typeof userCache.putAll === 'function') {
+      userCache.putAll(entries, SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+    } else {
+      var entryKeys = Object.keys(entries);
+      for (var k = 0; k < entryKeys.length; k++) {
+        userCache.put(entryKeys[k], entries[entryKeys[k]], SYNC_RESULTS_SNAPSHOT_TTL_SECONDS);
+      }
+    }
+    return token;
+  } catch (_) {
+    return '';
+  }
+}
+
+function loadSyncResultsSnapshot(token) {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    if (
+      typeof CacheService === 'undefined' ||
+      !CacheService ||
+      typeof CacheService.getUserCache !== 'function'
+    ) {
+      return null;
+    }
+    var userCache = CacheService.getUserCache();
+    if (!userCache || typeof userCache.get !== 'function') return null;
+    var baseKey = SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX + token;
+    var raw = userCache.get(baseKey);
+    if (!raw || typeof raw !== 'string') return null;
+    var parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    var currentEpoch = String(userCache.get(SYNC_RESULTS_CACHE_EPOCH_KEY) || '');
+
+    if (parsed.__chunked === true) {
+      var chunkCount = parseInt(String(parsed.chunkCount || '0'), 10);
+      if (isNaN(chunkCount) || chunkCount <= 0 || chunkCount > SYNC_RESULTS_SNAPSHOT_MAX_CHUNKS) {
+        return null;
+      }
+      var meta = parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : null;
+      if (!meta || String(meta.cacheEpoch || '') !== currentEpoch) {
+        return null;
+      }
+      var chunkKeys = [];
+      for (var c = 0; c < chunkCount; c++) {
+        chunkKeys.push(baseKey + '_c_' + c);
+      }
+      var chunkMap =
+        typeof userCache.getAll === 'function' ? userCache.getAll(chunkKeys) || {} : null;
+      var combinedItems = [];
+      for (var ci = 0; ci < chunkKeys.length; ci++) {
+        var chunkRaw = chunkMap ? chunkMap[chunkKeys[ci]] : userCache.get(chunkKeys[ci]);
+        if (!chunkRaw || typeof chunkRaw !== 'string') {
+          return null;
+        }
+        var chunkArr = JSON.parse(chunkRaw);
+        if (!Array.isArray(chunkArr)) {
+          return null;
+        }
+        for (var j = 0; j < chunkArr.length; j++) {
+          combinedItems.push(chunkArr[j]);
+        }
+      }
+      return Object.assign({}, meta, {
+        items: combinedItems,
+        resultsToken: token,
+      });
+    }
+
+    if (!Array.isArray(parsed.items)) return null;
+    if (String(parsed.cacheEpoch || '') !== currentEpoch) return null;
+    return Object.assign({}, parsed, { resultsToken: token });
+  } catch (_) {
+    return null;
+  }
+}
 
 function saveSyncResultsCache(payload) {
   if (!payload || typeof payload !== 'object') return false;
@@ -17470,6 +17704,9 @@ function buildSyncResultsCard(syncState, filterState, options) {
   var weeklyAutoSyncEnabled = Boolean(syncState.weeklyAutoSyncEnabled);
   var buttonCursorCalIndex = syncState.buttonCursorCalIndex || 0;
   var buttonCursorEventOffset = syncState.buttonCursorEventOffset || 0;
+  var resultsToken = String(
+    (opts && opts.resultsToken) || (syncState && syncState.resultsToken) || ''
+  );
   var allItems = Array.isArray(syncState.items) ? syncState.items : [];
 
   var card = CardService.newCardBuilder().setHeader(
@@ -17814,44 +18051,52 @@ function buildSyncResultsCard(syncState, filterState, options) {
       );
       var pageBtnSet = CardService.newButtonSet();
       if (pageOffset > 0) {
+        var prevParams = {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: String(windowDays),
+          pageOffset: String(Math.max(0, pageOffset - MANUAL_SYNC_PAGE_SIZE)),
+          syncSearchQuery: searchQuery,
+          syncStatusFilter: statusFilter,
+          syncOccasionFilter: occasionFilter,
+          celebrationRelationshipFilter: relationshipFilter,
+          celebrationTagFilter: tagFilter || 'all',
+        };
+        if (resultsToken) {
+          prevParams.resultsToken = resultsToken;
+        }
         pageBtnSet.addButton(
           CardService.newTextButton()
             .setText('Previous')
             .setOnClickAction(
               CardService.newAction()
                 .setFunctionName('onSyncAllCelebrations')
-                .setParameters({
-                  isContinuation: 'true',
-                  isPagination: 'true',
-                  syncWindowDays: String(windowDays),
-                  pageOffset: String(Math.max(0, pageOffset - MANUAL_SYNC_PAGE_SIZE)),
-                  syncSearchQuery: searchQuery,
-                  syncStatusFilter: statusFilter,
-                  syncOccasionFilter: occasionFilter,
-                  celebrationRelationshipFilter: relationshipFilter,
-                  celebrationTagFilter: tagFilter || 'all',
-                })
+                .setParameters(prevParams)
             )
         );
       }
       if (pageOffset + MANUAL_SYNC_PAGE_SIZE < totalItems) {
+        var nextParams = {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: String(windowDays),
+          pageOffset: String(pageOffset + MANUAL_SYNC_PAGE_SIZE),
+          syncSearchQuery: searchQuery,
+          syncStatusFilter: statusFilter,
+          syncOccasionFilter: occasionFilter,
+          celebrationRelationshipFilter: relationshipFilter,
+          celebrationTagFilter: tagFilter || 'all',
+        };
+        if (resultsToken) {
+          nextParams.resultsToken = resultsToken;
+        }
         pageBtnSet.addButton(
           CardService.newTextButton()
             .setText('Next')
             .setOnClickAction(
               CardService.newAction()
                 .setFunctionName('onSyncAllCelebrations')
-                .setParameters({
-                  isContinuation: 'true',
-                  isPagination: 'true',
-                  syncWindowDays: String(windowDays),
-                  pageOffset: String(pageOffset + MANUAL_SYNC_PAGE_SIZE),
-                  syncSearchQuery: searchQuery,
-                  syncStatusFilter: statusFilter,
-                  syncOccasionFilter: occasionFilter,
-                  celebrationRelationshipFilter: relationshipFilter,
-                  celebrationTagFilter: tagFilter || 'all',
-                })
+                .setParameters(nextParams)
             )
         );
       }
@@ -17898,6 +18143,37 @@ function buildSyncResultsCard(syncState, filterState, options) {
   }
 
   return card.build();
+}
+
+function buildSyncResultsCardResponse(snapshot, pageOffset, options) {
+  var opts = options && typeof options === 'object' ? options : {};
+  var parsedOffset = parseInt(String(pageOffset !== undefined ? pageOffset : '0'), 10);
+  var safePageOffset = isNaN(parsedOffset) || parsedOffset < 0 ? 0 : parsedOffset;
+  var filterState = Object.assign({}, opts.filterState || {}, {
+    pageOffset: safePageOffset,
+    isPagination: Boolean(opts.isPagination),
+  });
+  var builtCard = buildSyncResultsCard(snapshot, filterState, {
+    core: opts.core,
+    userProps: opts.userProps,
+    nowMs: opts.nowMs,
+    resultsToken: opts.resultsToken || (snapshot && snapshot.resultsToken) || '',
+  });
+  var nav = CardService.newNavigation();
+  if (opts.isContinuation || opts.isPagination) {
+    nav.updateCard(builtCard);
+  } else if (typeof nav.pushCard === 'function') {
+    nav.pushCard(builtCard);
+  } else {
+    nav.updateCard(builtCard);
+  }
+  var actionRespBuilder = CardService.newActionResponseBuilder().setNavigation(nav);
+  if (opts.notificationText) {
+    actionRespBuilder.setNotification(
+      CardService.newNotification().setText(String(opts.notificationText))
+    );
+  }
+  return actionRespBuilder.build();
 }
 
 /**
@@ -18094,20 +18370,25 @@ function onSyncAllCelebrations(e) {
   var paramsEarly =
     (e && ((e.commonEventObject && e.commonEventObject.parameters) || e.parameters)) || {};
   if (String(paramsEarly.isPagination) === 'true') {
-    var cachedForPage = readSyncResultsCache();
-    var reqWindowDays = parseSyncWindowDays(e);
-    var currentAutoEnrich = getAutoEnrichOnSyncEnabled();
+    var reqToken = paramsEarly.resultsToken ? String(paramsEarly.resultsToken) : '';
+    var cachedForPage = reqToken ? loadSyncResultsSnapshot(reqToken) : readSyncResultsCache();
+    var rawReqWindow = parseInt(String(paramsEarly.syncWindowDays || ''), 10);
+    var hasExplicitReqWindow = rawReqWindow === 30 || rawReqWindow === 90 || rawReqWindow === 365;
     if (
       cachedForPage &&
-      (!cachedForPage.windowDays || cachedForPage.windowDays === reqWindowDays) &&
-      Boolean(cachedForPage.autoEnrichEnabled) === Boolean(currentAutoEnrich)
+      (!hasExplicitReqWindow ||
+        !cachedForPage.windowDays ||
+        cachedForPage.windowDays === rawReqWindow)
     ) {
       var cachedPageOffset = parseInt(String(paramsEarly.pageOffset || '0'), 10);
       if (isNaN(cachedPageOffset) || cachedPageOffset < 0) cachedPageOffset = 0;
       var clearEarlyFilters = String(paramsEarly.clearCelebrationFilters) === 'true';
-      var cachedCard = buildSyncResultsCard(
-        cachedForPage,
-        {
+      return buildSyncResultsCardResponse(cachedForPage, cachedPageOffset, {
+        core: core,
+        isPagination: true,
+        isContinuation: true,
+        resultsToken: reqToken || cachedForPage.resultsToken || '',
+        filterState: {
           searchQuery: clearEarlyFilters ? '' : String(paramsEarly.syncSearchQuery || ''),
           statusFilter: clearEarlyFilters ? 'all' : String(paramsEarly.syncStatusFilter || 'all'),
           occasionFilter: clearEarlyFilters
@@ -18121,14 +18402,8 @@ function onSyncAllCelebrations(e) {
             ? ''
             : extractCardFormStringInput(e, 'celebrationTagFilter') ||
               String(paramsEarly.celebrationTagFilter || ''),
-          pageOffset: cachedPageOffset,
-          isPagination: true,
         },
-        { core: core }
-      );
-      return CardService.newActionResponseBuilder()
-        .setNavigation(CardService.newNavigation().updateCard(cachedCard))
-        .build();
+      });
     }
   }
 
@@ -18317,7 +18592,7 @@ function onSyncAllCelebrations(e) {
       reminderChannel: userReminderPrefs.reminderChannel,
       giftHistory: syncGiftHistory,
     };
-    if (weeklyAutoSyncEnabled) {
+    if (weeklyAutoSyncEnabled && !isPagination) {
       ensureWeeklyTriggerInstalled(true);
     }
 
@@ -18536,7 +18811,7 @@ function onSyncAllCelebrations(e) {
         ', Failed: ' +
         failedCount +
         ' ===',
-      { persistHealthLog: true }
+      isPagination ? {} : { persistHealthLog: true }
     );
 
     var syncCachePayload = {
@@ -18555,12 +18830,21 @@ function onSyncAllCelebrations(e) {
       buttonCursorEventOffset: buttonCursorEventOffset,
       items: enrichedDetails,
     };
+    var resultsToken = storeSyncResultsSnapshot(syncCachePayload);
+    if (resultsToken) {
+      syncCachePayload.resultsToken = resultsToken;
+    }
     saveSyncResultsCache(syncCachePayload);
 
     var clearCelebrationFilters = String(params.clearCelebrationFilters) === 'true';
-    var builtCard = buildSyncResultsCard(
-      syncCachePayload,
-      {
+    return buildSyncResultsCardResponse(syncCachePayload, pageOffset, {
+      core: core,
+      userProps: syncUserProps,
+      isPagination: isPagination,
+      isContinuation: isContinuation,
+      resultsToken: resultsToken,
+      notificationText: cursorResetNotice,
+      filterState: {
         searchQuery: clearCelebrationFilters ? '' : String(params.syncSearchQuery || ''),
         statusFilter: clearCelebrationFilters ? 'all' : String(params.syncStatusFilter || 'all'),
         occasionFilter: clearCelebrationFilters
@@ -18574,25 +18858,8 @@ function onSyncAllCelebrations(e) {
           ? ''
           : extractCardFormStringInput(e, 'celebrationTagFilter') ||
             String(params.celebrationTagFilter || ''),
-        pageOffset: pageOffset,
-        isPagination: isPagination,
       },
-      { core: core, userProps: syncUserProps }
-    );
-    var nav = CardService.newNavigation();
-    if (isContinuation || isPagination) {
-      nav.updateCard(builtCard);
-    } else if (typeof nav.pushCard === 'function') {
-      nav.pushCard(builtCard);
-    } else {
-      nav.updateCard(builtCard);
-    }
-
-    var actionRespBuilder = CardService.newActionResponseBuilder().setNavigation(nav);
-    if (cursorResetNotice) {
-      actionRespBuilder.setNotification(CardService.newNotification().setText(cursorResetNotice));
-    }
-    return actionRespBuilder.build();
+    });
   } catch (err) {
     logAddOnError('AddOn:onSyncAllCelebrations', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
@@ -19495,11 +19762,17 @@ if (typeof module !== 'undefined' && module.exports) {
     onOpenDataBackupCard: onOpenDataBackupCard,
     onRestoreGasBackupJson: onRestoreGasBackupJson,
     SYNC_RESULTS_CACHE_KEY: SYNC_RESULTS_CACHE_KEY,
+    SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX: SYNC_RESULTS_SNAPSHOT_CACHE_KEY_PREFIX,
+    SYNC_RESULTS_SNAPSHOT_TTL_SECONDS: SYNC_RESULTS_SNAPSHOT_TTL_SECONDS,
+    SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES: SYNC_RESULTS_SNAPSHOT_CHUNK_BYTES,
     saveSyncResultsCache: saveSyncResultsCache,
     readSyncResultsCache: readSyncResultsCache,
+    storeSyncResultsSnapshot: storeSyncResultsSnapshot,
+    loadSyncResultsSnapshot: loadSyncResultsSnapshot,
     classifySyncItemBucket: classifySyncItemBucket,
     matchesSyncFilters: matchesSyncFilters,
     buildSyncResultsCard: buildSyncResultsCard,
+    buildSyncResultsCardResponse: buildSyncResultsCardResponse,
     onFilterSyncResults: onFilterSyncResults,
     onResetSyncFilters: onResetSyncFilters,
   };
