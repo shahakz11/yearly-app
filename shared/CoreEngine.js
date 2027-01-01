@@ -100,6 +100,13 @@
       /[\u0590-\u05FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/;
     var CYRILLIC_SCRIPT_RE = /[\u0400-\u04FF]/;
     var ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
+    var HEBREW_SCRIPT_RE = /[\u0590-\u05FF]/;
+    var CJK_SCRIPT_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF]/;
+    var HANGUL_SCRIPT_RE = /[\uAC00-\uD7AF]/;
+    var DELIM_CHAR_RE = /[:–—-]/;
+    var TAIL_SPLIT_RE = /\s+(?:organized|hosted|planned|at|in|on|from)\s+|\s*[(,;]/i;
+    var HOLIDAY_PREP_GUARD_RE =
+      /\s(?:for|with|celebrating|mit|f[uü]r|von|pour|avec|para|con|per)\s/iu;
 
     function stripDiacritics(str) {
       return String(str)
@@ -603,50 +610,51 @@
         .replace(/^(?:special|reminder|notice|alert|event|note|notes|calendar)\s*[:–—-]\s*/i, '')
         .replace(/^[~*#_!@$%^+=|:;,.?\-\s]+/, '')
         .trim();
+      if (!cleanLine) return null;
 
       // prettier-ignore
       var m, v;
       // prettier-ignore
       if ((m = cleanLine.match(GREETING_PREFIX_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(HEBREW_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(/\s*[(,;]/)[0]))) return v;
+      if (HEBREW_SCRIPT_RE.test(cleanLine) && (m = cleanLine.match(HEBREW_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(/\s*[(,;]/)[0]))) return v;
       // prettier-ignore
       if ((m = cleanLine.match(INTL_PREP_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(/\s+(?:organized|hosted|planned|at|in|on|en|à|a)\s+|\s*[(,;]/i)[0]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(CJK_POSSESSIVE_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
+      if (CJK_SCRIPT_RE.test(cleanLine) && (m = cleanLine.match(CJK_POSSESSIVE_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(KOREAN_LEADING_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
+      if (HANGUL_SCRIPT_RE.test(cleanLine) && (m = cleanLine.match(KOREAN_LEADING_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
       // prettier-ignore
       if ((m = cleanLine.match(GERMAN_POSSESSIVE_RE)) && m[1]) { var deS = m[2] || '', deC = m[1]; if (deS === 's' || deS === 'S') { var fullDe = deC + deS, ws = fullDe.trim().split(/\s+/); if (NON_POSSESSIVE_S_NAMES_RE.test(ws[ws.length - 1])) deC = fullDe; } if ((v = cleanAndValidateName(deC))) return v; }
 
       // prettier-ignore
       if ((m = cleanLine.match(/^(.*?)(?:'s|(?<=s)')\s+(?:(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|bday|b-day|anniversary|wedding|celebration|party|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone|funeral|memorial(?:\s+service)?|sympathy))/i)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
       // prettier-ignore
-      var tailSplitRe = /\s+(?:organized|hosted|planned|at|in|on|from)\s+|\s*[(,;]/i;
+      if ((m = cleanLine.match(/(?:sympathy|funeral|memorial|bereavement|condolences?|get well|speedy recovery|feel better|thank you)(?:\s+(?:visit|service|dinner|lunch|note|card|gift|basket|flowers|support))?\s+(?:for|to|of)\s+([^\n]+)/i)) && m[1] && (v = cleanAndValidateName(m[1].split(TAIL_SPLIT_RE)[0]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(/(?:sympathy|funeral|memorial|bereavement|condolences?|get well|speedy recovery|feel better|thank you)(?:\s+(?:visit|service|dinner|lunch|note|card|gift|basket|flowers|support))?\s+(?:for|to|of)\s+([^\n]+)/i)) && m[1] && (v = cleanAndValidateName(m[1].split(tailSplitRe)[0]))) return v;
+      if ((m = cleanLine.match(/^(?:get\s+well(?:\s+soon)?|feel\s+better(?:\s+soon)?|speedy\s+recovery|thank\s+you)\s*[,:–—-]?\s+([^!?.~*]+)/i)) && m[1] && (v = cleanAndValidateName(m[1].split(TAIL_SPLIT_RE)[0]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(/^(?:get\s+well(?:\s+soon)?|feel\s+better(?:\s+soon)?|speedy\s+recovery|thank\s+you)\s*[,:–—-]?\s+([^!?.~*]+)/i)) && m[1] && (v = cleanAndValidateName(m[1].split(tailSplitRe)[0]))) return v;
+      if ((m = cleanLine.match(/(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)(?:\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|meeting|call|sync|check-?in)){0,2}\s+(?:for|of|with|celebrating)\s+([^\n]+)/i)) && m[1] && (v = cleanAndValidateName(m[1].split(TAIL_SPLIT_RE)[0]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(/(?:birthday|bday|b-day|anniversary|wedding|party|celebration|baby shower|baby|shower|graduation|retirement|promotion|housewarming|milestone)(?:\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|meeting|call|sync|check-?in)){0,2}\s+(?:for|of|with|celebrating)\s+([^\n]+)/i)) && m[1] && (v = cleanAndValidateName(m[1].split(tailSplitRe)[0]))) return v;
+      if (HOLIDAY_PREP_GUARD_RE.test(cleanLine) && (m = cleanLine.match(HOLIDAY_PREP_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(TAIL_SPLIT_RE)[0]))) return v;
+      var hasDelim = DELIM_CHAR_RE.test(cleanLine);
       // prettier-ignore
-      if ((m = cleanLine.match(HOLIDAY_PREP_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(tailSplitRe)[0]))) return v;
+      if (hasDelim && (m = cleanLine.match(SUFFIX_DELIM_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(TAIL_SPLIT_RE)[0]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(SUFFIX_DELIM_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(tailSplitRe)[0]))) return v;
-      // prettier-ignore
-      if ((m = cleanLine.match(PREFIX_DELIM_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
+      if (hasDelim && (m = cleanLine.match(PREFIX_DELIM_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
       // prettier-ignore
       if ((m = cleanLine.match(/^([^\n]+?)\s+(?:birthday|bday|b-day|anniversary|celebration|graduation|retirement|baby\s+shower|geburtstag)/i)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
       // prettier-ignore
       if ((m = cleanLine.match(INTL_TRAILING_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(/\s*[(,;]/)[0]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(NAME_KEY_VALUE_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
+      if (hasDelim && (m = cleanLine.match(NAME_KEY_VALUE_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
 
-      if (!STANDALONE_FALLBACK_GUARD_RE.test(cleanLine)) {
-        if (STANDALONE_NAME_CHARS_RE.test(cleanLine)) {
-          var vDirect = cleanAndValidateName(cleanLine);
-          if (vDirect) return vDirect;
-        }
+      if (
+        STANDALONE_NAME_CHARS_RE.test(cleanLine) &&
+        !STANDALONE_FALLBACK_GUARD_RE.test(cleanLine)
+      ) {
+        var vDirect = cleanAndValidateName(cleanLine);
+        if (vDirect) return vDirect;
       }
 
       return null;
@@ -846,10 +854,30 @@
         return noMatch();
       }
 
-      // prettier-ignore
-      var hasPersonalCelebrationSignal = !CORPORATE_CONTEXT_RE.test(safeTitle) && (PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle) || ((BIRTHDAY_KEYWORD_RE.test(safeTitle) || BIRTHDAY_EMOJI_RE.test(safeTitle) || ANNIVERSARY_KEYWORD_RE.test(safeTitle) || ANNIVERSARY_EMOJI_RE.test(safeTitle)) && Boolean(extractRecipientName(safeTitle))));
+      var extractedTitleName;
+      function getExtractedTitleName() {
+        if (extractedTitleName === undefined) {
+          extractedTitleName = extractRecipientName(safeTitle);
+        }
+        return extractedTitleName;
+      }
 
-      if (hasNegativeTitleKeyword(safeTitle) && !hasPersonalCelebrationSignal) {
+      var personalCelebrationSignal;
+      function hasPersonalCelebrationSignal() {
+        if (personalCelebrationSignal === undefined) {
+          personalCelebrationSignal =
+            !CORPORATE_CONTEXT_RE.test(safeTitle) &&
+            (PERSONAL_CELEBRATION_OVERRIDE_RE.test(safeTitle) ||
+              ((BIRTHDAY_KEYWORD_RE.test(safeTitle) ||
+                BIRTHDAY_EMOJI_RE.test(safeTitle) ||
+                ANNIVERSARY_KEYWORD_RE.test(safeTitle) ||
+                ANNIVERSARY_EMOJI_RE.test(safeTitle)) &&
+                Boolean(getExtractedTitleName())));
+        }
+        return personalCelebrationSignal;
+      }
+
+      if (hasNegativeTitleKeyword(safeTitle) && !hasPersonalCelebrationSignal()) {
         return noMatch();
       }
 
@@ -904,7 +932,7 @@
           !celebrationType &&
           (MILESTONE_KEYWORD_RE.test(combined) || hasContextualMilestoneEmoji(combined))
         ) {
-          if (hasNegativeTitleKeyword(combined) && !hasPersonalCelebrationSignal) {
+          if (hasNegativeTitleKeyword(combined) && !hasPersonalCelebrationSignal()) {
             return noMatch();
           }
           celebrationType = 'milestone';
@@ -922,7 +950,7 @@
 
       occasionCategory = resolveOccasionCategory(celebrationType, matchedKeyword + ' ' + combined);
 
-      var recipientName = extractRecipientName(safeTitle);
+      var recipientName = getExtractedTitleName();
       if (!recipientName && safeNotes) {
         recipientName = extractRecipientName(safeNotes);
       }
