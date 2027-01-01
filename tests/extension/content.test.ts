@@ -1597,6 +1597,22 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       allTab.dispatchEvent(endEvt);
       expect(flowersTab.getAttribute('aria-selected')).toBe('true');
       expect(env.document.activeElement).toBe(flowersTab);
+
+      // #autogifter-panel-all, #autogifter-panel-giftcards, and #autogifter-panel-flowers are flat sibling tabpanels
+      const panelAll = modal.querySelector('#autogifter-panel-all')!;
+      expect(panelAll.getAttribute('role')).toBe('tabpanel');
+      expect(panelAll.getAttribute('aria-labelledby')).toBe('autogifter-tab-all');
+      expect(panelAll.querySelector('#autogifter-panel-flowers')).toBeNull();
+      expect(panelAll.querySelector('#autogifter-panel-giftcards')).toBeNull();
+      expect(giftCardsPanel.getAttribute('role')).toBe('tabpanel');
+      expect(flowersPanel.getAttribute('role')).toBe('tabpanel');
+
+      // Sending to ZIP label is programmatically linked to #autogifter-zip-input
+      const zipLabel = modal.querySelector('.autogifter-zip-label') as any;
+      expect(zipLabel).toBeTruthy();
+      expect(zipLabel.tagName).toBe('LABEL');
+      expect(zipLabel.getAttribute('for')).toBe('autogifter-zip-input');
+      expect(modal.querySelector('#autogifter-zip-input')).toBeTruthy();
     } finally {
       core.resetPartnerCredentials();
       partnersSpy.mockRestore();

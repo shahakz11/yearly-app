@@ -3955,4 +3955,218 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await importPage.close();
     }
   });
+
+  test('Unified keyboard focus rings, Escape dismissal, and Calendar modal ARIA/radiogroup', async () => {
+    const today = new Date();
+    const futureDate = new Date(today.getTime() + 5 * 86400000);
+    const isoDate = `${futureDate.getFullYear()}-${String(futureDate.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}-${String(futureDate.getDate()).padStart(2, '0')}`;
+
+    const popupPage = await context.newPage();
+    const calPage = await context.newPage();
+    try {
+      await popupPage.setViewportSize({ width: 420, height: 760 });
+      await popupPage.goto(`chrome-extension://${extensionId}/popup/popup.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await popupPage.evaluate((dateStr) => {
+        return new Promise<void>((resolve) => {
+          (globalThis as unknown as ChromeExtensionGlobal).chrome.storage.local.set(
+            {
+              autogifter_cached_celebrations: [
+                {
+                  id: 'evt-a11y-1',
+                  calendarId: 'primary',
+                  rawTitle: "Maya Lin's Birthday",
+                  recipientName: 'Maya Lin',
+                  celebrationType: 'birthday',
+                  occasionCategory: 'birthday',
+                  date: dateStr,
+                  daysUntil: 5,
+                  isReadOnly: false,
+                  hasYearlyLinks: false,
+                  giftSent: false,
+                },
+              ],
+              autogifter_cache_updated_at: Date.now(),
+              autogifter_calendar_connected: true,
+              autogifter_gift_history: [
+                {
+                  id: 'gh-a11y-1',
+                  eventId: 'evt-past-1',
+                  recipientName: 'Alex Rivera',
+                  celebrationType: 'birthday',
+                  eventDate: '2026-11-12',
+                  giftName: 'Autumn Blooms',
+                  brand: 'FloristOne',
+                  sentAt: Date.now() - 86400000 * 10,
+                  status: 'sent',
+                },
+              ],
+            },
+            () => resolve()
+          );
+        });
+      }, isoDate);
+
+      await popupPage.reload({ waitUntil: 'networkidle' });
+      await popupPage.waitForSelector('.celebration-card', { timeout: 10000 });
+
+      // 1. Gift Tracker search input shows 2px solid focus ring on keyboard focus
+      await popupPage.locator('#sentHistoryToggle').click();
+      await popupPage.waitForSelector('#sentHistorySearch', { state: 'visible' });
+      await popupPage.keyboard.press('Tab');
+      await popupPage.locator('#sentHistorySearch').focus();
+      const searchOutline = await popupPage.evaluate(() => {
+        const el = document.getElementById('sentHistorySearch')!;
+        const cs = getComputedStyle(el);
+        return { style: cs.outlineStyle, width: cs.outlineWidth };
+      });
+      expect(searchOutline.style).toBe('solid');
+      expect(searchOutline.width).toBe('2px');
+
+      // 2. Inline Edit inputs/selects show 2px solid focus ring and Escape closes + restores focus
+      await popupPage.locator('#sentHistoryToggle').click();
+      await popupPage.waitForSelector('.card-edit-btn', { state: 'visible' });
+      await popupPage.locator('.card-edit-btn').first().click();
+      await popupPage.waitForSelector('.inline-edit-input', { state: 'visible' });
+
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await popupPage.emulateMedia({ colorScheme });
+        const editOutlines = await popupPage.evaluate(() => {
+          const results: Record<string, { style: string; width: string }> = {};
+          for (const sel of ['.inline-edit-input', '.inline-edit-select']) {
+            const el = document.querySelector(sel) as HTMLElement | null;
+            if (el) {
+              el.focus();
+              const cs = getComputedStyle(el);
+              results[sel] = { style: cs.outlineStyle, width: cs.outlineWidth };
+            }
+          }
+          return results;
+        });
+        expect(editOutlines['.inline-edit-input']).toEqual({ style: 'solid', width: '2px' });
+        expect(editOutlines['.inline-edit-select']).toEqual({ style: 'solid', width: '2px' });
+      }
+      await popupPage.emulateMedia({ colorScheme: 'light' });
+
+      await popupPage.keyboard.press('Escape');
+      await expect(popupPage.locator('.inline-edit-host').first()).toHaveClass(/hidden/);
+      const focusedAfterInlineEsc = await popupPage.evaluate(
+        () => document.activeElement?.className || ''
+      );
+      expect(focusedAfterInlineEsc).toContain('card-edit-btn');
+
+      // 3. Floral ZIP & facet controls show 2px solid focus ring in light and dark mode
+      await popupPage.locator('[data-subtab="gifts"]').first().click();
+      await popupPage.locator('.popup-floral-facets-toggle').first().click();
+      await popupPage.waitForSelector('.popup-facet-pill', { state: 'visible' });
+      // Trigger unsupported ZIP status and ensure .popup-zip-fallback-btn is visible for focus check
+      await popupPage.locator('.popup-zip-input').first().fill('SW1A 1AA');
+      await popupPage.locator('.popup-zip-save-btn').first().click();
+      await popupPage.evaluate(() => {
+        const fb = document.querySelector('.popup-zip-fallback-btn');
+        if (fb) fb.classList.remove('hidden');
+      });
+      await popupPage.waitForSelector('.popup-zip-fallback-btn', { state: 'visible' });
+
+      const floralSelectors = [
+        '.popup-zip-input',
+        '.popup-zip-save-btn',
+        '.popup-zip-fallback-btn',
+        '.popup-floral-facets-toggle',
+        '.popup-facet-pill',
+        '.popup-facet-save-btn',
+        '.popup-facet-clear-btn',
+      ];
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await popupPage.emulateMedia({ colorScheme });
+        await popupPage.keyboard.press('Tab');
+        for (const sel of floralSelectors) {
+          await popupPage.locator(sel).first().focus();
+          const outline = await popupPage
+            .locator(sel)
+            .first()
+            .evaluate((el) => {
+              const cs = getComputedStyle(el);
+              return { style: cs.outlineStyle, width: cs.outlineWidth };
+            });
+          expect(outline, `${sel} in ${colorScheme} mode`).toEqual({
+            style: 'solid',
+            width: '2px',
+          });
+        }
+      }
+      await popupPage.emulateMedia({ colorScheme: 'light' });
+
+      // 4. Quick Add drawer closes on Escape and returns focus to #toggleQuickAddBtn
+      const toggleQuickAddBtn = popupPage.locator('#toggleQuickAddBtn');
+      if (await toggleQuickAddBtn.isVisible()) {
+        await toggleQuickAddBtn.click();
+        await expect(popupPage.locator('#quickAddActiveSlot')).toBeVisible();
+        await popupPage.keyboard.press('Escape');
+        await expect(popupPage.locator('#quickAddActiveSlot')).toBeHidden();
+        const focusedId = await popupPage.evaluate(() => document.activeElement?.id || '');
+        expect(focusedId).toBe('toggleQuickAddBtn');
+      }
+
+      // 5. Calendar modal: flat tabpanels, linked ZIP label, and edit occasion radiogroup arrows
+      await calPage.setViewportSize({ width: 1280, height: 800 });
+      await calPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'networkidle',
+      });
+      await calPage.waitForSelector('.autogifter-badge', { timeout: 10000 });
+      await calPage.locator('.autogifter-badge').first().click();
+      await calPage.waitForSelector('#autogifter-modal-host', { state: 'attached' });
+
+      const modalStructure = await calPage.evaluate(() => {
+        const sr = document.getElementById('autogifter-modal-host')?.shadowRoot;
+        if (!sr) return null;
+        return {
+          nestedTabpanels: sr.querySelectorAll('[role="tabpanel"] [role="tabpanel"]').length,
+          zipLabelFor: sr.querySelector('label.autogifter-zip-label')?.getAttribute('for') || null,
+          hasZipInput: Boolean(sr.getElementById('autogifter-zip-input')),
+        };
+      });
+      expect(modalStructure).toEqual({
+        nestedTabpanels: 0,
+        zipLabelFor: 'autogifter-zip-input',
+        hasZipInput: true,
+      });
+
+      const modalEditBtn = calPage.locator('#autogifter-modal-host >>> .autogifter-btn-modal-edit');
+      if (await modalEditBtn.count()) {
+        await modalEditBtn.click();
+        const birthdayPill = calPage
+          .locator('#autogifter-modal-host >>> .autogifter-modal-occasion-pill')
+          .first();
+        await birthdayPill.focus();
+        await calPage.keyboard.press('ArrowRight');
+        const radioState = await calPage.evaluate(() => {
+          const sr = document.getElementById('autogifter-modal-host')?.shadowRoot;
+          if (!sr) return null;
+          const pills = Array.from(sr.querySelectorAll('.autogifter-modal-occasion-pill'));
+          return {
+            activeText: sr.activeElement?.textContent || '',
+            birthdayTabIndex: pills[0]?.getAttribute('tabindex'),
+            birthdayChecked: pills[0]?.getAttribute('aria-checked'),
+            anniversaryTabIndex: pills[1]?.getAttribute('tabindex'),
+            anniversaryChecked: pills[1]?.getAttribute('aria-checked'),
+          };
+        });
+        expect(radioState).toEqual({
+          activeText: 'Anniversary',
+          birthdayTabIndex: '-1',
+          birthdayChecked: 'false',
+          anniversaryTabIndex: '0',
+          anniversaryChecked: 'true',
+        });
+      }
+    } finally {
+      await popupPage.close();
+      await calPage.close();
+    }
+  });
 });

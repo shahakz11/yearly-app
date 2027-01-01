@@ -4532,9 +4532,13 @@ textarea:focus-visible,
 }
 
 .gift-tracker-search-input:focus {
-  outline: none;
   border-color: var(--yearly-rose-primary, #e11d48);
-  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.16);
+}
+
+.gift-tracker-search-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner);
 }
 
 .gift-tracker-filter-chips {
@@ -6598,9 +6602,14 @@ body.full-tab-mode .import-dropzone {
 
 .inline-edit-input:focus,
 .inline-edit-select:focus {
-  outline: none;
   border-color: var(--yearly-rose-primary);
-  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.14);
+}
+
+.inline-edit-input:focus-visible,
+.inline-edit-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner);
 }
 
 .inline-edit-checkbox-row {
@@ -7013,6 +7022,18 @@ body.full-tab-mode .import-dropzone {
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #475569;
+}
+
+.popup-zip-input:focus-visible,
+.popup-zip-save-btn:focus-visible,
+.popup-zip-fallback-btn:focus-visible,
+.popup-floral-facets-toggle:focus-visible,
+.popup-facet-pill:focus-visible,
+.popup-facet-save-btn:focus-visible,
+.popup-facet-clear-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner);
 }
 
 .bouquet-attr-tags {
