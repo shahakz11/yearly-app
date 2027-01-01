@@ -9029,4 +9029,289 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(legacy.deliveryZip).toBe('10001');
     });
   });
+
+  // =========================================================================
+  // GAS Storage Helpers: UTF-8 Byte Caps, User Locks, and Error Logging
+  // =========================================================================
+  describe('GAS UserProperties helpers: UTF-8 caps, user locks, and logAddOnWarn', () => {
+    it('writeCachedAccessibleCalendars trims by UTF-8 bytes for multi-byte names, skips single oversized entry, and logs setProperty errors', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      // 3-byte UTF-8 CJK character: 900 chars = 900 UTF-16 units, 2700 UTF-8 bytes per calendar
+      const cjkName = '誕'.repeat(900);
+      const multiByteCalendars = [
+        { id: 'primary', summary: cjkName, primary: true, accessRole: 'owner', selected: true },
+        { id: 'cal-2', summary: cjkName, primary: false, accessRole: 'owner', selected: true },
+        { id: 'cal-3', summary: cjkName, primary: false, accessRole: 'owner', selected: true },
+      ];
+      // Total UTF-16 length is ~2900 (<= 6000), but UTF-8 byte length is ~8300 (> 6000)
+      const fullSerialized = JSON.stringify(multiByteCalendars);
+      expect(fullSerialized.length).toBeLessThan(6000);
+      expect(Buffer.byteLength(fullSerialized, 'utf8')).toBeGreaterThan(6000);
+
+      AddOn.writeCachedAccessibleCalendars(multiByteCalendars, true);
+      const stored = userProps.getProperty(AddOn.CACHED_CALENDAR_LIST_PROP_KEY);
+      expect(stored).not.toBeNull();
+      expect(Buffer.byteLength(stored!, 'utf8')).toBeLessThanOrEqual(6000);
+      const parsed = JSON.parse(stored!);
+      expect(parsed.length).toBe(2);
+      expect(parsed[0].id).toBe('primary');
+
+      // Single entry exceeding 6000 UTF-8 bytes (while < 6000 UTF-16 units) skips UserProperties write without throwing
+      userProps.deleteProperty(AddOn.CACHED_CALENDAR_LIST_PROP_KEY);
+      const setPropSpy = jest.spyOn(userProps, 'setProperty');
+      try {
+        AddOn.writeCachedAccessibleCalendars(
+          [
+            {
+              id: 'primary',
+              summary: '誕'.repeat(2100), // 2100 UTF-16 chars, 6300 UTF-8 bytes
+              primary: true,
+              accessRole: 'owner',
+              selected: true,
+            },
+          ],
+          true
+        );
+        expect(setPropSpy).not.toHaveBeenCalled();
+        expect(userProps.getProperty(AddOn.CACHED_CALENDAR_LIST_PROP_KEY)).toBeNull();
+      } finally {
+        setPropSpy.mockRestore();
+      }
+
+      // Logs via logAddOnWarn when UserProperties.setProperty throws
+      const logSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      const errSetPropSpy = jest.spyOn(userProps, 'setProperty').mockImplementationOnce(() => {
+        throw new Error('Quota exceeded writing cached calendars');
+      });
+      try {
+        expect(() =>
+          AddOn.writeCachedAccessibleCalendars(
+            [
+              {
+                id: 'primary',
+                summary: 'Primary',
+                primary: true,
+                accessRole: 'owner',
+                selected: true,
+              },
+            ],
+            true
+          )
+        ).not.toThrow();
+        expect(logSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:writeCachedAccessibleCalendars',
+          expect.stringContaining('Quota exceeded writing cached calendars'),
+          expect.any(Object),
+          expect.any(Error),
+          undefined
+        );
+      } finally {
+        errSetPropSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+    });
+
+    it('saveRecipientReminderDays enforces 7,500-byte UTF-8 cap by evicting older non-target keys, uses user lock, and logs/returns null on failure', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const userLock = MockLockService.getUserLock();
+
+      // Seed existing overrides near the 7,500-byte UTF-8 cap using multi-byte recipient keys
+      const seeded: Record<string, number[]> = {};
+      for (let i = 0; i < 40; i++) {
+        seeded[`recipient_${String(i).padStart(2, '0')}_${'祝'.repeat(55)}`] = [14, 7, 3, 1];
+      }
+      userProps.setProperty(AddOn.RECIPIENT_REMINDERS_PROP_KEY, JSON.stringify(seeded));
+      expect(Buffer.byteLength(JSON.stringify(seeded), 'utf8')).toBeGreaterThan(7500);
+
+      userLock.reset();
+      const saved = AddOn.saveRecipientReminderDays('Target Mom', [14, 7, 1]);
+      expect(saved).toEqual([14, 7, 1]);
+      expect(userLock.tryLockCalls).toBe(1);
+      expect(userLock.releaseLockCalls).toBe(1);
+      expect(userLock.hasLock()).toBe(false);
+
+      const rawAfter = userProps.getProperty(AddOn.RECIPIENT_REMINDERS_PROP_KEY);
+      expect(rawAfter).not.toBeNull();
+      expect(Buffer.byteLength(rawAfter!, 'utf8')).toBeLessThanOrEqual(7500);
+      const parsedAfter = JSON.parse(rawAfter!);
+      expect(parsedAfter['target mom']).toEqual([14, 7, 1]);
+      // Oldest key should have been evicted to stay under 7,500 UTF-8 bytes
+      expect(parsedAfter[`recipient_00_${'祝'.repeat(55)}`]).toBeUndefined();
+
+      // Releases user lock in finally, logs logAddOnWarn, and returns null when setProperty throws
+      userLock.reset();
+      const logSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      const setPropSpy = jest.spyOn(userProps, 'setProperty').mockImplementationOnce(() => {
+        throw new Error('Simulated reminder write failure');
+      });
+      try {
+        const failedResult = AddOn.saveRecipientReminderDays('Target Dad', [7, 1]);
+        expect(failedResult).toBeNull();
+        expect(userLock.tryLockCalls).toBe(1);
+        expect(userLock.releaseLockCalls).toBe(1);
+        expect(userLock.hasLock()).toBe(false);
+        expect(logSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:saveRecipientReminderDays',
+          expect.stringContaining('Simulated reminder write failure'),
+          expect.any(Object),
+          expect.any(Error),
+          undefined
+        );
+      } finally {
+        setPropSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+
+      // Proceeds without throwing when LockService is unavailable
+      const savedLockService = (global as any).LockService;
+      (global as any).LockService = undefined;
+      try {
+        const unlockedSave = AddOn.saveRecipientReminderDays('No Lock Friend', [3, 1]);
+        expect(unlockedSave).toEqual([3, 1]);
+      } finally {
+        (global as any).LockService = savedLockService;
+      }
+
+      // Defers with logAddOnWarn and returns null when another execution holds the user lock
+      userLock.reset();
+      expect(userLock.tryLock(1000)).toBe(true);
+      const contentionLogSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      try {
+        const deferred = AddOn.saveRecipientReminderDays('Contended Friend', [7]);
+        expect(deferred).toBeNull();
+        expect(contentionLogSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:saveRecipientReminderDays',
+          expect.stringContaining('user lock'),
+          expect.objectContaining({ skippedDueToLock: true }),
+          null,
+          undefined
+        );
+      } finally {
+        contentionLogSpy.mockRestore();
+        userLock.releaseLock();
+      }
+    });
+
+    it('getUserRecipientReminderOverrides logs non-auth parse/storage errors and preserves authorization rethrow', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const logSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      try {
+        userProps.setProperty(AddOn.RECIPIENT_REMINDERS_PROP_KEY, '{corrupted-json');
+        expect(AddOn.getUserRecipientReminderOverrides()).toEqual({});
+        expect(logSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:getUserRecipientReminderOverrides',
+          expect.stringContaining('Note loading recipient reminder overrides'),
+          expect.any(Object),
+          expect.any(Error),
+          undefined
+        );
+      } finally {
+        logSpy.mockRestore();
+      }
+
+      // Preserves authorization error rethrow without logging as a swallowed warning
+      const getPropSpy = jest.spyOn(userProps, 'getProperty').mockImplementationOnce(() => {
+        throw new Error('Authorization is required to perform that action.');
+      });
+      const authLogSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      try {
+        expect(() => AddOn.getUserRecipientReminderOverrides()).toThrow(
+          'Authorization is required to perform that action.'
+        );
+        expect(authLogSpy).not.toHaveBeenCalled();
+      } finally {
+        getPropSpy.mockRestore();
+        authLogSpy.mockRestore();
+      }
+    });
+
+    it('saveIgnoredEvents logs ring-buffer and fallback UserProperties write failures via logAddOnWarn', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+
+      // 1. Ring-buffer write returns false (e.g. quota failure inside Observability)
+      const logSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      const ringSpy = jest
+        .spyOn(Observability, 'writeBoundedUserRingBuffer')
+        .mockReturnValueOnce(false);
+      try {
+        AddOn.ignoreEvent('evt_ign_warn_1', 'Weekly Sync');
+        expect(logSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:saveIgnoredEvents',
+          expect.stringContaining('Failed to persist ignored events ring buffer'),
+          expect.objectContaining({ entryCount: expect.any(Number) }),
+          null,
+          undefined
+        );
+      } finally {
+        ringSpy.mockRestore();
+        logSpy.mockRestore();
+      }
+
+      // 2. Fallback UserProperties.setProperty throws when writeBoundedUserRingBuffer is unavailable
+      const origWriteRing = Observability.writeBoundedUserRingBuffer;
+      const fallbackLogSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      const setPropSpy = jest.spyOn(userProps, 'setProperty').mockImplementationOnce(() => {
+        throw new Error('Fallback ignored write error');
+      });
+      try {
+        (Observability as any).writeBoundedUserRingBuffer = undefined;
+        AddOn.ignoreEvent('evt_ign_warn_2', 'Daily Standup');
+        expect(fallbackLogSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:saveIgnoredEvents',
+          expect.stringContaining('Fallback ignored write error'),
+          expect.objectContaining({ entryCount: expect.any(Number) }),
+          expect.any(Error),
+          undefined
+        );
+      } finally {
+        (Observability as any).writeBoundedUserRingBuffer = origWriteRing;
+        setPropSpy.mockRestore();
+        fallbackLogSpy.mockRestore();
+      }
+    });
+
+    it('getGasRecipientProfilesMap logs corrupted JSON and storage errors via logAddOnWarn before returning empty map', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      const logSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      try {
+        userProps.setProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY, '{not-valid-json');
+        expect(AddOn.getGasRecipientProfile('Sarah')).toBeNull();
+        expect(logSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:getGasRecipientProfilesMap',
+          expect.stringContaining('Note loading recipient profiles map'),
+          expect.any(Object),
+          expect.any(Error),
+          undefined
+        );
+      } finally {
+        logSpy.mockRestore();
+      }
+
+      const storageLogSpy = jest.spyOn(Observability, 'log').mockImplementation(() => {});
+      const getPropSpy = jest.spyOn(userProps, 'getProperty').mockImplementationOnce(() => {
+        throw new Error('UserProperties read timeout');
+      });
+      try {
+        expect(AddOn.getGasRecipientProfile('Sarah')).toBeNull();
+        expect(storageLogSpy).toHaveBeenCalledWith(
+          'WARN',
+          'AddOn:getGasRecipientProfilesMap',
+          expect.stringContaining('UserProperties read timeout'),
+          expect.any(Object),
+          expect.any(Error),
+          undefined
+        );
+      } finally {
+        getPropSpy.mockRestore();
+        storageLogSpy.mockRestore();
+      }
+    });
+  });
 });

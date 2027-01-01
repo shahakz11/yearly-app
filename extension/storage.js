@@ -2448,6 +2448,314 @@
       return lines.join('\r\n');
     }
 
+    function stripIcsControlChars(value) {
+      var str = value === null || value === undefined ? '' : String(value);
+      var out = '';
+      for (var i = 0; i < str.length; i++) {
+        var code = str.charCodeAt(i);
+        if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f)) {
+          out += str.charAt(i);
+        }
+      }
+      return out;
+    }
+
+    function escapeIcsText(value) {
+      var cleaned = stripIcsControlChars(value).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      return cleaned
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .replace(/\n/g, '\\n');
+    }
+
+    function getUtf8OctetLengthForCodePoint(codePoint) {
+      if (codePoint <= 0x7f) return 1;
+      if (codePoint <= 0x7ff) return 2;
+      if (codePoint <= 0xffff) return 3;
+      return 4;
+    }
+
+    function foldIcsLine(line, maxOctets) {
+      var str = line === null || line === undefined ? '' : String(line);
+      var limit = typeof maxOctets === 'number' && maxOctets >= 10 ? maxOctets : 75;
+      if (!str) return '';
+
+      var chunks = [];
+      var current = '';
+      var currentOctets = 0;
+
+      for (var i = 0; i < str.length; i++) {
+        var codeUnit = str.charCodeAt(i);
+        var ch = str.charAt(i);
+        var codePoint = codeUnit;
+        if (codeUnit >= 0xd800 && codeUnit <= 0xdbff && i + 1 < str.length) {
+          var nextUnit = str.charCodeAt(i + 1);
+          if (nextUnit >= 0xdc00 && nextUnit <= 0xdfff) {
+            codePoint = ((codeUnit - 0xd800) << 10) + (nextUnit - 0xdc00) + 0x10000;
+            ch += str.charAt(i + 1);
+            i += 1;
+          }
+        }
+        var charOctets = getUtf8OctetLengthForCodePoint(codePoint);
+        if (currentOctets + charOctets > limit && current.length > 0) {
+          chunks.push(current);
+          current = ' ' + ch;
+          currentOctets = 1 + charOctets;
+        } else {
+          current += ch;
+          currentOctets += charOctets;
+        }
+      }
+
+      if (current.length > 0) {
+        chunks.push(current);
+      }
+
+      return chunks.join('\r\n');
+    }
+
+    function isIcsLeapYear(year) {
+      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    }
+
+    function padIcsTwoDigits(n) {
+      return n < 10 ? '0' + String(n) : String(n);
+    }
+
+    function padIcsFourDigits(n) {
+      var s = String(n);
+      while (s.length < 4) s = '0' + s;
+      return s;
+    }
+
+    function parseCelebrationDateForIcs(celebration, fallbackYear) {
+      var c = celebration && typeof celebration === 'object' ? celebration : {};
+      var maxDaysPerMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+      var year = null;
+      var month = null;
+      var day = null;
+
+      var rawDate =
+        c.date ||
+        c.eventDate ||
+        (c.start && typeof c.start === 'object' ? c.start.date || c.start.dateTime : '') ||
+        '';
+      var dateStr = String(rawDate || '').trim();
+
+      if (dateStr) {
+        var isoMatch = dateStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+        if (isoMatch) {
+          year = parseInt(isoMatch[1], 10);
+          month = parseInt(isoMatch[2], 10);
+          day = parseInt(isoMatch[3], 10);
+        } else {
+          var compactMatch = dateStr.match(/^(\d{4})(\d{2})(\d{2})(?:T|$)/);
+          if (compactMatch) {
+            year = parseInt(compactMatch[1], 10);
+            month = parseInt(compactMatch[2], 10);
+            day = parseInt(compactMatch[3], 10);
+          } else {
+            var monthDayMatch = dateStr.match(/^(?:--)?(\d{1,2})[-/](\d{1,2})$/);
+            if (monthDayMatch) {
+              month = parseInt(monthDayMatch[1], 10);
+              day = parseInt(monthDayMatch[2], 10);
+            }
+          }
+        }
+      }
+
+      if (month === null || day === null) {
+        var rawMonth = Number(c.month);
+        var rawDay = Number(c.day);
+        if (Number.isInteger(rawMonth) && Number.isInteger(rawDay)) {
+          month = rawMonth;
+          day = rawDay;
+          var rawYear = Number(c.year);
+          if (Number.isInteger(rawYear) && rawYear >= 1900 && rawYear <= 9999) {
+            year = rawYear;
+          }
+        }
+      }
+
+      if (
+        !Number.isInteger(month) ||
+        month < 1 ||
+        month > 12 ||
+        !Number.isInteger(day) ||
+        day < 1 ||
+        day > maxDaysPerMonth[month - 1]
+      ) {
+        return null;
+      }
+
+      var resolvedYear =
+        Number.isInteger(year) && year >= 1900 && year <= 9999 ? year : fallbackYear;
+
+      if (month === 2 && day === 29 && !isIcsLeapYear(resolvedYear)) {
+        while (!isIcsLeapYear(resolvedYear)) {
+          resolvedYear += 1;
+        }
+      }
+
+      var dtStart = padIcsFourDigits(resolvedYear) + padIcsTwoDigits(month) + padIcsTwoDigits(day);
+      var nextUtc = new Date(Date.UTC(resolvedYear, month - 1, day + 1));
+      var dtEnd =
+        padIcsFourDigits(nextUtc.getUTCFullYear()) +
+        padIcsTwoDigits(nextUtc.getUTCMonth() + 1) +
+        padIcsTwoDigits(nextUtc.getUTCDate());
+
+      return {
+        year: resolvedYear,
+        month: month,
+        day: day,
+        dtStart: dtStart,
+        dtEnd: dtEnd,
+      };
+    }
+
+    function formatIcsDtstamp(dateObj) {
+      var d = dateObj instanceof Date && !isNaN(dateObj.getTime()) ? dateObj : new Date();
+      return (
+        padIcsFourDigits(d.getUTCFullYear()) +
+        padIcsTwoDigits(d.getUTCMonth() + 1) +
+        padIcsTwoDigits(d.getUTCDate()) +
+        'T' +
+        padIcsTwoDigits(d.getUTCHours()) +
+        padIcsTwoDigits(d.getUTCMinutes()) +
+        padIcsTwoDigits(d.getUTCSeconds()) +
+        'Z'
+      );
+    }
+
+    function formatIcsCategory(occasion) {
+      var lower = String(occasion || 'birthday')
+        .trim()
+        .toLowerCase();
+      if (lower === 'birthday') return 'Birthday';
+      if (lower === 'anniversary') return 'Anniversary';
+      if (lower === 'other' || lower === 'milestone' || lower === 'celebration') return 'Other';
+      return lower ? lower.charAt(0).toUpperCase() + lower.slice(1) : 'Birthday';
+    }
+
+    function buildIcsSummary(recipientName, occasion) {
+      var name = stripIcsControlChars(recipientName).trim();
+      var lower = String(occasion || 'birthday')
+        .trim()
+        .toLowerCase();
+      var label =
+        lower === 'anniversary' ? 'Anniversary' : lower === 'birthday' ? 'Birthday' : 'Celebration';
+      if (!name) return label;
+      if (new RegExp('\\b' + label + '\\b', 'i').test(name)) {
+        return name;
+      }
+      return name + "'s " + label;
+    }
+
+    function sanitizeIcsUidToken(raw) {
+      var token = String(raw || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64);
+      return token || 'celebration';
+    }
+
+    async function exportCelebrationsIcs(options) {
+      var opts = options && typeof options === 'object' ? options : {};
+      var celebrations = Array.isArray(opts.celebrations)
+        ? opts.celebrations.slice()
+        : await getCachedCelebrationsAsync();
+      var profiles = await listRecipientProfiles();
+
+      var now = opts.now instanceof Date && !isNaN(opts.now.getTime()) ? opts.now : new Date();
+      var dtStamp = formatIcsDtstamp(now);
+      var fallbackYear = now.getUTCFullYear();
+
+      var lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Yearly//Celebrations//EN',
+        'CALSCALE:GREGORIAN',
+      ];
+
+      var usedUids = {};
+      var list = Array.isArray(celebrations) ? celebrations : [];
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (!c || typeof c !== 'object') continue;
+
+        var parsedDate = parseCelebrationDateForIcs(c, fallbackYear);
+        if (!parsedDate) continue;
+
+        var recipientName = String(c.recipientName || c.name || c.title || '').trim();
+        var occasion = String(c.celebrationType || c.type || c.occasion || 'birthday').trim();
+        var normKey = normalizeRecipientKey(recipientName);
+        var profile = normKey && profiles[normKey] ? profiles[normKey] : null;
+
+        var uidSeed = c.id
+          ? String(c.id)
+          : (normKey || 'event') +
+            '-' +
+            occasion +
+            '-' +
+            padIcsTwoDigits(parsedDate.month) +
+            padIcsTwoDigits(parsedDate.day);
+        var uidToken = sanitizeIcsUidToken(uidSeed);
+        var uid = 'yearly-' + uidToken + '@yearly.click';
+        if (usedUids[uid]) {
+          uid = 'yearly-' + uidToken + '-' + (i + 1) + '@yearly.click';
+        }
+        usedUids[uid] = true;
+
+        var summary = buildIcsSummary(recipientName, occasion);
+        var category = formatIcsCategory(occasion);
+
+        var descParts = [];
+        if (profile && profile.relationship) {
+          descParts.push('Relationship: ' + stripIcsControlChars(profile.relationship).trim());
+        }
+        if (profile && profile.tone) {
+          descParts.push('Tone: ' + stripIcsControlChars(profile.tone).trim());
+        }
+        if (profile && Array.isArray(profile.tags) && profile.tags.length > 0) {
+          var cleanTags = profile.tags
+            .map(function (t) {
+              return stripIcsControlChars(t).trim();
+            })
+            .filter(Boolean);
+          if (cleanTags.length > 0) {
+            descParts.push('Tags: ' + cleanTags.join(', '));
+          }
+        }
+        var rawNotes =
+          (profile && profile.notes ? String(profile.notes) : '') ||
+          (c.notes ? String(c.notes) : '');
+        var cleanNotes = stripIcsControlChars(rawNotes).trim();
+        if (cleanNotes) {
+          descParts.push('Notes: ' + cleanNotes);
+        }
+
+        lines.push('BEGIN:VEVENT');
+        lines.push(foldIcsLine('UID:' + uid));
+        lines.push('DTSTAMP:' + dtStamp);
+        lines.push('DTSTART;VALUE=DATE:' + parsedDate.dtStart);
+        lines.push('DTEND;VALUE=DATE:' + parsedDate.dtEnd);
+        if (c.repeatYearly !== false) {
+          lines.push('RRULE:FREQ=YEARLY');
+        }
+        lines.push(foldIcsLine('SUMMARY:' + escapeIcsText(summary)));
+        lines.push(foldIcsLine('CATEGORIES:' + escapeIcsText(category)));
+        if (descParts.length > 0) {
+          lines.push(foldIcsLine('DESCRIPTION:' + escapeIcsText(descParts.join('\n'))));
+        }
+        lines.push('END:VEVENT');
+      }
+
+      lines.push('END:VCALENDAR');
+      return lines.join('\r\n');
+    }
+
     function parseAndValidateBackupJson(rawInput) {
       var parsed = rawInput;
       if (typeof rawInput === 'string') {
@@ -5017,13 +5325,19 @@
                 fetchErr && fetchErr.message
                   ? fetchErr.message
                   : String(fetchErr || 'Network error');
-              if (isPrimaryCalendar(targetCalId) || calendarIds.length === 1) {
+              var targetIsPrimary = isPrimaryCalendar(targetCalId);
+              if (targetIsPrimary || calendarIds.length === 1) {
                 slot.primaryFailed = true;
               }
-              console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
+              console.warn(
+                '[Yearly] Fetch events error for ' +
+                  (targetIsPrimary ? 'primary' : 'secondary') +
+                  ' calendar:',
+                fetchErr
+              );
               reportStorageError('CalendarSync', fetchErr, {
                 phase: 'fetchEvents',
-                isPrimary: isPrimaryCalendar(targetCalId),
+                isPrimary: targetIsPrimary,
               });
             }
           }
@@ -8462,6 +8776,9 @@
       exportFullBackupJson: exportFullBackupJson,
       escapeCsvCell: escapeCsvCell,
       exportCelebrationsCsv: exportCelebrationsCsv,
+      escapeIcsText: escapeIcsText,
+      foldIcsLine: foldIcsLine,
+      exportCelebrationsIcs: exportCelebrationsIcs,
       parseAndValidateBackupJson: parseAndValidateBackupJson,
       restoreBackupData: restoreBackupData,
       getSnoozeEventKey: getSnoozeEventKey,
