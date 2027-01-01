@@ -962,10 +962,95 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       }
     }
 
-    // 6e. marketing-kit/gwm-store-listing.md Section 4 & Section 5 GAS OAuth scope parity
+    // 6e. marketing-kit/gwm-store-listing.md Section 1 App Title & Section 4/5 GAS OAuth scope parity
     const gwmListingPath = path.join(repoRoot, 'marketing-kit', 'gwm-store-listing.md');
     if (fs.existsSync(gwmListingPath)) {
       const gwmMarkdown = fs.readFileSync(gwmListingPath, 'utf8');
+      const gasAddOnName =
+        typeof gasManifest.addOns?.common?.name === 'string'
+          ? gasManifest.addOns.common.name.trim()
+          : '';
+
+      const sec1Match = /##\s*1\.\s*Listing Metadata[\s\S]*?(?=\n---|\n##\s*2\.|$)/i.exec(
+        gwmMarkdown
+      );
+      if (!sec1Match) {
+        fail('marketing-kit/gwm-store-listing.md: missing Section 1 Listing Metadata');
+      } else {
+        const appTitleRowMatch = /^\|\s*\*\*App Title\*\*\s*\|([^|]*)\|/im.exec(sec1Match[0]);
+        const appTitle = appTitleRowMatch
+          ? appTitleRowMatch[1]
+              .trim()
+              .replace(/^`+|`+$/g, '')
+              .trim()
+          : '';
+
+        if (!appTitleRowMatch || !appTitle) {
+          fail('marketing-kit/gwm-store-listing.md: Section 1 missing App Title value');
+        } else {
+          const appTitleErrors = [];
+
+          if (appTitle.length > 50) {
+            appTitleErrors.push(
+              `exceeds 50-character Marketplace limit (${appTitle.length} chars): "${appTitle}"`
+            );
+          }
+
+          if (/[™®©]|\((?:tm|r|c)\)/i.test(appTitle)) {
+            appTitleErrors.push(`contains forbidden trademark symbol in "${appTitle}"`);
+          }
+
+          const forbiddenGoogleTerms = [
+            'Google',
+            'Calendar',
+            'Workspace',
+            'Gmail',
+            'Drive',
+            'Docs',
+            'Sheets',
+            'Meet',
+            'Chat',
+            'Chrome',
+          ];
+          const forbiddenGoogleRegex = new RegExp(
+            `\\b(${forbiddenGoogleTerms.join('|')})\\b`,
+            'gi'
+          );
+          const matchedGoogleTerms = [
+            ...new Set([...appTitle.matchAll(forbiddenGoogleRegex)].map((m) => m[1])),
+          ];
+          if (matchedGoogleTerms.length > 0) {
+            appTitleErrors.push(
+              `contains forbidden Google brand/product name(s) (${matchedGoogleTerms.join(', ')}) in "${appTitle}"`
+            );
+          }
+
+          if (!gasAddOnName) {
+            appTitleErrors.push('gas/appsscript.json is missing addOns.common.name');
+          } else {
+            const escapedAddOnName = gasAddOnName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const matchesManifestName =
+              appTitle === gasAddOnName ||
+              new RegExp(`^${escapedAddOnName}(?:\\s*[-–—:|]\\s*|\\s+)\\S`).test(appTitle);
+            if (!matchesManifestName) {
+              appTitleErrors.push(
+                `("${appTitle}") does not match gas/appsscript.json addOns.common.name ("${gasAddOnName}")`
+              );
+            }
+          }
+
+          if (appTitleErrors.length > 0) {
+            for (const err of appTitleErrors) {
+              fail(`marketing-kit/gwm-store-listing.md: Section 1 App Title ${err}`);
+            }
+          } else {
+            pass(
+              `marketing-kit/gwm-store-listing.md: Section 1 App Title ("${appTitle}") matches gas/appsscript.json addOns.common.name ("${gasAddOnName}") and complies with Google Workspace Marketplace naming policy`
+            );
+          }
+        }
+      }
+
       const sec4Match =
         /##\s*4\.\s*OAuth Scope Parity Checklist[\s\S]*?(?=\n---|\n##\s*5\.|$)/i.exec(gwmMarkdown);
       if (!sec4Match) {
