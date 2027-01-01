@@ -153,7 +153,11 @@ describe('Chrome Extension Partner Credential Hydration (extension/core/partnerC
 
     const querySpy = jest.spyOn(core, 'queryUnifiedCatalog');
     const storage = require('../../extension/storage.js');
+    const fetchAccountEmailSpy = jest
+      .spyOn(storage, 'fetchActiveAccountEmail')
+      .mockResolvedValue({ ok: true, email: 'test@example.com' });
     (global as any).AutoGifterStorage = storage;
+    env.document.readyState = 'loading';
     const popup = require('../../extension/popup/popup.js');
     const initPromise = popup.init();
     expect(querySpy).not.toHaveBeenCalled();
@@ -161,6 +165,7 @@ describe('Chrome Extension Partner Credential Hydration (extension/core/partnerC
     await initPromise;
     expect(popupReadyResolved).toBe(true);
     querySpy.mockRestore();
+    fetchAccountEmailSpy.mockRestore();
 
     // Content script modal defers first renderCatalog() until AutoGifterPartnerConfig.ready settles
     core.resetPartnerCredentials();
