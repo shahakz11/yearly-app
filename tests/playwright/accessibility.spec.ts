@@ -1,46 +1,18 @@
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as http from 'http';
-import * as os from 'os';
 import * as path from 'path';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, chromium, BrowserContext, Page } from '@playwright/test';
-
-interface ChromeStorageArea {
-  clear(callback: () => void): void;
-  set(items: Record<string, unknown>, callback: () => void): void;
-}
-
-interface ChromeIdentityApi {
-  getAuthToken: (
-    opts: Record<string, unknown>,
-    cb?: (token: string) => void
-  ) => Promise<{ token: string }>;
-}
-
-interface ChromeExtensionGlobal {
-  chrome: {
-    identity?: ChromeIdentityApi;
-    storage: {
-      local: ChromeStorageArea;
-      sync: ChromeStorageArea;
-    };
-  };
-}
+import { test, expect, BrowserContext, Page } from '@playwright/test';
+import {
+  ChromeExtensionGlobal,
+  ExtensionTestHarness,
+  launchExtensionHarness,
+} from './helpers/extensionHarness';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
 const DOCS_DIR = path.resolve(__dirname, '../../docs');
 const BUILD_DOCS_CSS_SCRIPT = path.resolve(__dirname, '../../scripts/build-docs-css.mjs');
-const FIXTURE_HTML = fs.readFileSync(
-  path.resolve(__dirname, './fixtures/google-calendar.html'),
-  'utf8'
-);
-
-const PLACEHOLDER_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">' +
-  '<rect width="96" height="96" rx="10" fill="#ffe4e6"/>' +
-  '<text x="48" y="58" font-size="38" text-anchor="middle">💐</text></svg>';
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -54,36 +26,6 @@ const MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
-
-function resolveChromiumExecutable(): string | undefined {
-  if (
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH &&
-    fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
-  ) {
-    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-  }
-  const defaultPath = chromium.executablePath();
-  if (defaultPath && fs.existsSync(defaultPath)) {
-    return defaultPath;
-  }
-  const cacheBase = path.join(os.homedir(), '.cache', 'ms-playwright');
-  if (fs.existsSync(cacheBase)) {
-    for (const entry of fs.readdirSync(cacheBase)) {
-      if (entry.startsWith('chromium-')) {
-        for (const subdir of ['chrome-linux64', 'chrome-linux']) {
-          const candidate = path.join(cacheBase, entry, subdir, 'chrome');
-          if (fs.existsSync(candidate)) {
-            return candidate;
-          }
-        }
-      }
-    }
-  }
-  if (fs.existsSync('/usr/bin/google-chrome')) {
-    return '/usr/bin/google-chrome';
-  }
-  return undefined;
-}
 
 function startStaticDocsServer(rootDir: string): Promise<{ server: http.Server; port: number }> {
   return new Promise((resolve, reject) => {
@@ -198,8 +140,8 @@ async function openSeededPopup(
 }
 
 test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)', () => {
+  let harness: ExtensionTestHarness;
   let context: BrowserContext;
-  let userDataDir: string;
   let extensionId: string;
   let docsServer: http.Server;
   let docsPort: number;
@@ -214,74 +156,21 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
     docsServer = started.server;
     docsPort = started.port;
 
-    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pw-a11y-'));
-    const executablePath = resolveChromiumExecutable();
-
-    context = await chromium.launchPersistentContext(userDataDir, {
-      headless: false,
-      executablePath,
-      viewport: { width: 1280, height: 800 },
-      args: [
-        `--disable-extensions-except=${EXTENSION_DIR}`,
-        `--load-extension=${EXTENSION_DIR}`,
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-      ],
+    harness = await launchExtensionHarness({
+      profilePrefix: 'yearly-pw-a11y-',
+      allowedUrlPrefixes: [`http://127.0.0.1:${docsPort}`],
+      stubAllFloristOneUrls: true,
     });
-
-    await context.route('**/*', async (route) => {
-      const url = route.request().url();
-      if (
-        url.startsWith('chrome-extension://') ||
-        url.startsWith(`http://127.0.0.1:${docsPort}`) ||
-        url.startsWith('data:') ||
-        url.startsWith('about:')
-      ) {
-        return route.continue();
-      }
-      if (url.startsWith('https://calendar.google.com/')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'text/html; charset=utf-8',
-          body: FIXTURE_HTML,
-        });
-      }
-      if (/\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url) || url.includes('floristone.com')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'image/svg+xml',
-          body: PLACEHOLDER_SVG,
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: false, offlineStub: true }),
-      });
-    });
-
-    let [sw] = context.serviceWorkers();
-    if (!sw) {
-      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
-    }
-    const match = sw.url().match(/^chrome-extension:\/\/([^/]+)\//);
-    if (!match) {
-      throw new Error(`Could not determine extension ID from service worker URL: ${sw.url()}`);
-    }
-    extensionId = match[1];
+    context = harness.context;
+    extensionId = harness.extensionId;
   });
 
   test.afterAll(async () => {
-    if (context) {
-      await context.close();
+    if (harness) {
+      await harness.close();
     }
     if (docsServer) {
       await new Promise<void>((resolve) => docsServer.close(() => resolve()));
-    }
-    if (userDataDir && fs.existsSync(userDataDir)) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
     }
   });
 
