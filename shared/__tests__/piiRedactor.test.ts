@@ -276,6 +276,152 @@ describe('Shared PII Redaction Pipeline (shared/piiRedactor.js)', () => {
     expect(elapsedMs).toBeLessThan(1000);
   });
 
+  it('scrubs delivery zip, floral preferences, thank-you note, and gift name profile keys and cross-scrubs free text', () => {
+    const entry = {
+      traceId: 'prof-new-1',
+      timestamp: '2026-10-20T12:00:00.000Z',
+      severity: 'INFO',
+      component: 'Popup',
+      message:
+        'Shipped Sunset Orchids Deluxe to 94107 (zip 10001 / 60611) with No lilies allergic and Happy 40th Mom!',
+      meta: {
+        deliveryZip: '94107',
+        zip: '10001',
+        zipCode: '60611',
+        floralPreferences: 'No lilies allergic',
+        thankYouNote: 'Happy 40th Mom!',
+        giftName: 'Sunset Orchids Deluxe',
+        itemCount: 3,
+      },
+      error: {
+        name: 'Error',
+        message: 'Failed checkout for Sunset Orchids Deluxe to 94107',
+        stack: 'Error: Happy 40th Mom!\n    at submit (popup.js:12:4)',
+      },
+    };
+
+    const redacted = PiiRedactor.redactEntry(entry);
+    expect(redacted.meta.deliveryZip).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.zip).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.zipCode).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.floralPreferences).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.thankYouNote).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.giftName).toBe('[REDACTED_PROFILE]');
+    expect(redacted.meta.itemCount).toBe(3);
+
+    const serialized = JSON.stringify(redacted);
+    expect(serialized).not.toContain('94107');
+    expect(serialized).not.toContain('10001');
+    expect(serialized).not.toContain('60611');
+    expect(serialized).not.toContain('No lilies allergic');
+    expect(serialized).not.toContain('Happy 40th Mom!');
+    expect(serialized).not.toContain('Sunset Orchids Deluxe');
+  });
+
+  it('redacts path-based trackingUrl, reorderUrl, and htmlLink while keeping standard URL_KEYS sanitized', () => {
+    const trackingUrl = 'https://track.carrier.example/package/1Z999AA10123456784';
+    const reorderUrl = 'https://www.floristone.com/reorder/order-987654321';
+    const htmlLink = 'https://www.google.com/calendar/event/abc123privateToken';
+
+    const entry = {
+      traceId: 'url-new-1',
+      timestamp: '2026-10-20T12:05:00.000Z',
+      severity: 'WARN',
+      component: 'Storage',
+      message: `Links: ${trackingUrl}, ${reorderUrl}, ${htmlLink}`,
+      meta: {
+        trackingUrl,
+        reorderUrl,
+        htmlLink,
+        url: 'https://calendar.google.com/calendar/u/0/r/week?eid=secret#top',
+        href: 'https://yearly.click/quiz?utm_source=ig#section',
+        pageUrl: 'https://calendar.google.com/calendar/u/0/r/day?pli=1',
+        location: 'https://yearly.click/support.html#faq',
+      },
+      error: {
+        name: 'Error',
+        message: `Failed opening ${htmlLink}`,
+        stack: `Error: ${trackingUrl}`,
+      },
+    };
+
+    const redacted = PiiRedactor.redactEntry(entry);
+    expect(redacted.meta.trackingUrl).toBe('[REDACTED_URL]');
+    expect(redacted.meta.reorderUrl).toBe('[REDACTED_URL]');
+    expect(redacted.meta.htmlLink).toBe('[REDACTED_URL]');
+
+    // Standard URL_KEYS still preserve origin + pathname via sanitizeUrl
+    expect(redacted.meta.url).toBe('https://calendar.google.com/calendar/u/0/r/week');
+    expect(redacted.meta.href).toBe('https://yearly.click/quiz');
+    expect(redacted.meta.pageUrl).toBe('https://calendar.google.com/calendar/u/0/r/day');
+    expect(redacted.meta.location).toBe('https://yearly.click/support.html');
+
+    const serialized = JSON.stringify(redacted);
+    expect(serialized).not.toContain('1Z999AA10123456784');
+    expect(serialized).not.toContain('order-987654321');
+    expect(serialized).not.toContain('abc123privateToken');
+  });
+
+  it('redacts PII in object property names and deterministically disambiguates colliding keys', () => {
+    const nested = PiiRedactor.redactObject({
+      calendarErrors: {
+        'alice@gmail.com': 'timeout',
+        'bob@gmail.com': 'rate_limit',
+        'carol@gmail.com': 'forbidden',
+      },
+      safeMetric: 42,
+      recipientName: 'David Park',
+    });
+
+    expect(nested.safeMetric).toBe(42);
+    expect(nested.recipientName).toBe('[REDACTED_NAME]');
+    expect(nested.calendarErrors).toEqual({
+      '[REDACTED_EMAIL]': 'timeout',
+      '[REDACTED_EMAIL]#2': 'rate_limit',
+      '[REDACTED_EMAIL]#3': 'forbidden',
+    });
+
+    const entry = {
+      traceId: 'key-collide-1',
+      timestamp: '2026-10-20T12:10:00.000Z',
+      severity: 'ERROR',
+      component: 'CalendarSync',
+      message: 'Sync failed for calendars',
+      meta: {
+        recipientName: 'Elena Rostova',
+        perRecipient: {
+          'Elena Rostova': 'retry',
+          'alice@example.com': 'http_500',
+          'bob@example.com': 'http_503',
+        },
+      },
+      'first@example.com': 'err_a',
+      'second@example.com': 'err_b',
+      '[REDACTED_EMAIL]#2': 'preexisting',
+      'third@example.com': 'err_c',
+    };
+
+    const redacted = PiiRedactor.redactEntry(entry);
+    expect(redacted.meta.recipientName).toBe('[REDACTED_NAME]');
+    expect(redacted.meta.perRecipient).toEqual({
+      '[REDACTED_PII]': 'retry',
+      '[REDACTED_EMAIL]': 'http_500',
+      '[REDACTED_EMAIL]#2': 'http_503',
+    });
+    expect(redacted['[REDACTED_EMAIL]']).toBe('err_a');
+    expect(redacted['[REDACTED_EMAIL]#2']).toBe('err_b');
+    expect(redacted['[REDACTED_EMAIL]#2#2']).toBe('preexisting');
+    expect(redacted['[REDACTED_EMAIL]#3']).toBe('err_c');
+
+    const serialized = JSON.stringify(redacted);
+    expect(serialized).not.toContain('alice@example.com');
+    expect(serialized).not.toContain('bob@example.com');
+    expect(serialized).not.toContain('first@example.com');
+    expect(serialized).not.toContain('second@example.com');
+    expect(serialized).not.toContain('third@example.com');
+    expect(serialized).not.toContain('Elena Rostova');
+  });
+
   describe.each([
     ['extension/core/piiRedactor.js', require('../../extension/core/piiRedactor.js')],
     ['gas/PiiRedactor.js', require('../../gas/PiiRedactor.js')],
