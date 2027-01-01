@@ -4862,6 +4862,10 @@
         var items = [];
         var primaryFailed = false;
         var anyCalendarFailed = false;
+        var authFailed = false;
+        var calendarsSucceeded = 0;
+        var failedCalendars = [];
+        var failedCalendarIdSet = {};
         var lastApiErrorStatus = 0;
         var lastApiErrorMessage = '';
         var calendarSlots = new Array(calendarIds.length);
@@ -4874,7 +4878,12 @@
             var calIndex = nextCalIdx;
             nextCalIdx += 1;
             var targetCalId = calendarIds[calIndex];
+            var targetCalName =
+              calendarNames[targetCalId] ||
+              (targetCalId === 'primary' ? 'Primary Calendar' : targetCalId);
             var slot = {
+              calendarId: targetCalId,
+              calendarName: targetCalName,
               items: [],
               failed: false,
               primaryFailed: false,
@@ -4916,6 +4925,9 @@
                   var status = response ? response.status : 0;
                   slot.failed = true;
                   slot.errorStatus = status;
+                  slot.errorMessage = status
+                    ? 'Google Calendar API error (HTTP ' + status + ')'
+                    : 'Google Calendar API error';
                   if (isPrimaryCalendar(targetCalId) || calendarIds.length === 1) {
                     slot.primaryFailed = true;
                   }
@@ -4968,31 +4980,49 @@
           if (!calSlot) continue;
           if (calSlot.failed) {
             anyCalendarFailed = true;
+            if (calSlot.errorStatus === 401) {
+              authFailed = true;
+            }
             if (calSlot.errorStatus) {
               lastApiErrorStatus = calSlot.errorStatus;
             }
             if (calSlot.errorMessage) {
               lastApiErrorMessage = calSlot.errorMessage;
             }
+            failedCalendars.push({
+              calendarId: calSlot.calendarId,
+              calendarName: calSlot.calendarName,
+              status: calSlot.errorStatus || 0,
+              error:
+                calSlot.errorMessage ||
+                (calSlot.errorStatus
+                  ? 'Google Calendar API error (HTTP ' + calSlot.errorStatus + ')'
+                  : 'Google Calendar API error'),
+            });
+            failedCalendarIdSet[String(calSlot.calendarId).toLowerCase()] = true;
+          } else {
+            calendarsSucceeded += 1;
+            for (var slotItemIdx = 0; slotItemIdx < calSlot.items.length; slotItemIdx++) {
+              items.push(calSlot.items[slotItemIdx]);
+            }
           }
           if (calSlot.primaryFailed) {
             primaryFailed = true;
           }
-          for (var slotItemIdx = 0; slotItemIdx < calSlot.items.length; slotItemIdx++) {
-            items.push(calSlot.items[slotItemIdx]);
-          }
         }
 
-        if (anyCalendarFailed || primaryFailed) {
+        if (primaryFailed || calendarsSucceeded === 0 || authFailed) {
+          var abortStatus = authFailed ? 401 : lastApiErrorStatus;
           return {
             ok: false,
-            error: lastApiErrorStatus
-              ? 'Google Calendar API error (HTTP ' + lastApiErrorStatus + ')'
+            error: abortStatus
+              ? 'Google Calendar API error (HTTP ' + abortStatus + ')'
               : lastApiErrorMessage
                 ? 'Google Calendar API error: ' + lastApiErrorMessage
                 : 'Google Calendar API error',
           };
         }
+        var partialFailure = anyCalendarFailed && failedCalendars.length > 0;
         var core = getCoreEngine();
         var celebrations = [];
         var seenEventIds = {};
@@ -5409,6 +5439,88 @@
           }
         }
 
+        if (partialFailure) {
+          var existingCachedCelebrations = await getCachedCelebrationsAsync();
+          if (Array.isArray(existingCachedCelebrations) && existingCachedCelebrations.length > 0) {
+            for (var cachedIdx = 0; cachedIdx < existingCachedCelebrations.length; cachedIdx++) {
+              var cachedEntry = existingCachedCelebrations[cachedIdx];
+              if (!cachedEntry || typeof cachedEntry !== 'object') continue;
+              var cachedCalId = cachedEntry.calendarId ? String(cachedEntry.calendarId) : '';
+              if (!cachedCalId || !failedCalendarIdSet[cachedCalId.toLowerCase()]) continue;
+
+              var cachedTitle = String(
+                cachedEntry.rawTitle || cachedEntry.title || cachedEntry.recipientName || ''
+              ).trim();
+              if (isEventIgnoredInIndex(ignoredEventsIndex, cachedEntry.id, cachedTitle)) {
+                continue;
+              }
+
+              var cachedDate =
+                typeof cachedEntry.date === 'string' && cachedEntry.date.trim()
+                  ? cachedEntry.date.trim()
+                  : null;
+              var preservedDaysUntil = cachedDate
+                ? computeDaysUntilLocalDate(cachedDate, now)
+                : typeof cachedEntry.daysUntil === 'number'
+                  ? cachedEntry.daysUntil
+                  : null;
+              if (preservedDaysUntil !== null && preservedDaysUntil < -OVERDUE_LOOKBACK_DAYS) {
+                continue;
+              }
+
+              if (cachedEntry.id && seenEventIds[cachedEntry.id]) continue;
+
+              var cachedRecipient = String(cachedEntry.recipientName || 'Friend').trim();
+              var cachedType = String(cachedEntry.celebrationType || 'birthday').trim();
+              var cachedSemanticKey = cachedDate
+                ? (cachedRecipient || 'friend').toLowerCase() +
+                  '|' +
+                  cachedType.toLowerCase() +
+                  '|' +
+                  cachedDate
+                : '';
+              if (cachedSemanticKey && typeof semanticIndexMap[cachedSemanticKey] === 'number') {
+                continue;
+              }
+
+              var preservedSentRecord = lookupGiftSentRecordInIndex(giftHistoryIndex, {
+                eventId: cachedEntry.id || '',
+                recipientName: cachedRecipient || 'Friend',
+                eventDate: cachedDate || '',
+              });
+              var resolvedGiftSent = Boolean(preservedSentRecord || cachedEntry.giftSent);
+              var resolvedGiftSentRecord =
+                preservedSentRecord || cachedEntry.giftSentRecord || null;
+              var preservedOverdueDays =
+                preservedDaysUntil !== null && preservedDaysUntil < 0
+                  ? Math.abs(preservedDaysUntil)
+                  : 0;
+              var preservedIsOverdue = Boolean(
+                preservedDaysUntil !== null &&
+                preservedDaysUntil < 0 &&
+                preservedDaysUntil >= -OVERDUE_LOOKBACK_DAYS &&
+                !resolvedGiftSent
+              );
+
+              var preservedEntry = Object.assign({}, cachedEntry, {
+                daysUntil: preservedDaysUntil,
+                giftSent: resolvedGiftSent,
+                giftSentRecord: resolvedGiftSentRecord,
+                isOverdue: preservedIsOverdue,
+                overdueDays: preservedOverdueDays,
+              });
+
+              if (cachedEntry.id) {
+                seenEventIds[cachedEntry.id] = true;
+              }
+              if (cachedSemanticKey) {
+                semanticIndexMap[cachedSemanticKey] = celebrations.length;
+              }
+              celebrations.push(preservedEntry);
+            }
+          }
+        }
+
         celebrations.sort(function (a, b) {
           var aVal = typeof a.daysUntil === 'number' ? a.daysUntil : Number.MAX_SAFE_INTEGER;
           var bVal = typeof b.daysUntil === 'number' ? b.daysUntil : Number.MAX_SAFE_INTEGER;
@@ -5458,10 +5570,16 @@
           error: null,
           lastSyncedAt: syncedAt,
           accountEmail: resolvedAccountEmail,
+          partialFailure: partialFailure,
+          failedCalendars: failedCalendars,
+          calendarsSucceeded: calendarsSucceeded,
           data: {
             status: 'ok',
             sync: {
               calendarsScanned: calendarIds.length,
+              calendarsSucceeded: calendarsSucceeded,
+              partialFailure: partialFailure,
+              failedCalendars: failedCalendars,
               syncWindowDays: syncDays,
               scanned: items.length,
               enriched: celebrations.length,
