@@ -132,6 +132,7 @@ function createTempHygieneFixture(options: { includeSyncedCopies?: boolean } = {
     'extension/shared/a11yHelpers.js',
     'extension/shared/ariaCompositeController.js',
     'extension/shared/greetingShareProfileUI.js',
+    'extension/shared/floralControlsUI.js',
     'extension/content/dialogController.js',
     'extension/content/calendarDomAdapter.js',
     'extension/content/content.js',
