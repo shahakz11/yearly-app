@@ -1,168 +1,30 @@
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { test, expect, chromium, BrowserContext } from '@playwright/test';
-
-interface ChromeStorageArea {
-  clear(callback: () => void): void;
-  get(keys: string[], callback: (items: Record<string, unknown>) => void): void;
-  set(items: Record<string, unknown>, callback: () => void): void;
-}
-
-interface ChromeExtensionGlobal {
-  chrome: {
-    storage: {
-      local: ChromeStorageArea;
-      sync: ChromeStorageArea;
-    };
-  };
-}
-
-const EXTENSION_DIR = path.resolve(__dirname, '../../extension');
-const FIXTURE_HTML = fs.readFileSync(
-  path.resolve(__dirname, './fixtures/google-calendar.html'),
-  'utf8'
-);
-
-const PLACEHOLDER_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">' +
-  '<rect width="96" height="96" rx="10" fill="#ffe4e6"/>' +
-  '<text x="48" y="58" font-size="38" text-anchor="middle">💐</text></svg>';
-
-function resolveChromiumExecutable(): string | undefined {
-  if (
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH &&
-    fs.existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
-  ) {
-    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-  }
-  const defaultPath = chromium.executablePath();
-  if (defaultPath && fs.existsSync(defaultPath)) {
-    return defaultPath;
-  }
-  const cacheBase = path.join(os.homedir(), '.cache', 'ms-playwright');
-  if (fs.existsSync(cacheBase)) {
-    for (const entry of fs.readdirSync(cacheBase)) {
-      if (entry.startsWith('chromium-')) {
-        for (const subdir of ['chrome-linux64', 'chrome-linux']) {
-          const candidate = path.join(cacheBase, entry, subdir, 'chrome');
-          if (fs.existsSync(candidate)) {
-            return candidate;
-          }
-        }
-      }
-    }
-  }
-  if (fs.existsSync('/usr/bin/google-chrome')) {
-    return '/usr/bin/google-chrome';
-  }
-  return undefined;
-}
-
-interface MockCalendarResponse {
-  status: number;
-  body: unknown;
-  headers?: Record<string, string>;
-}
-
-type CalendarApiMockHandler = (
-  url: string,
-  headers: Record<string, string>,
-  method?: string,
-  postData?: string | null
-) => MockCalendarResponse | null;
+import { test, expect, BrowserContext } from '@playwright/test';
+import {
+  CalendarApiMockHandler,
+  ChromeExtensionGlobal,
+  ExtensionTestHarness,
+  launchExtensionHarness,
+} from './helpers/extensionHarness';
 
 test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1–F8)', () => {
+  let harness: ExtensionTestHarness;
   let context: BrowserContext;
-  let userDataDir: string;
   let extensionId: string;
   let calendarApiMock: CalendarApiMockHandler | null = null;
 
   test.beforeAll(async () => {
-    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pw-ext-'));
-    const executablePath = resolveChromiumExecutable();
-
-    context = await chromium.launchPersistentContext(userDataDir, {
-      headless: false,
-      executablePath,
-      viewport: { width: 1280, height: 800 },
-      args: [
-        `--disable-extensions-except=${EXTENSION_DIR}`,
-        `--load-extension=${EXTENSION_DIR}`,
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-      ],
+    harness = await launchExtensionHarness({
+      profilePrefix: 'yearly-pw-ext-',
+      getCalendarApiMock: () => calendarApiMock,
     });
-
-    // Offline routing: serve local Calendar fixture and stub all external domains
-    await context.route('**/*', async (route) => {
-      const url = route.request().url();
-      if (
-        url.startsWith('chrome-extension://') ||
-        url.startsWith('data:') ||
-        url.startsWith('about:')
-      ) {
-        return route.continue();
-      }
-      if (url.startsWith('https://calendar.google.com/')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'text/html; charset=utf-8',
-          body: FIXTURE_HTML,
-        });
-      }
-      if (/\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(url) || url.includes('floristone.com/images')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'image/svg+xml',
-          body: PLACEHOLDER_SVG,
-        });
-      }
-      if (url.startsWith('https://www.googleapis.com/calendar/v3/') && calendarApiMock) {
-        const mocked = calendarApiMock(
-          url,
-          route.request().headers(),
-          route.request().method(),
-          route.request().postData()
-        );
-        if (mocked) {
-          return route.fulfill({
-            status: mocked.status,
-            contentType: 'application/json',
-            headers: mocked.headers,
-            body: JSON.stringify(mocked.body),
-          });
-        }
-      }
-      // Block any live network calls (FloristOne, WhatsApp, Google APIs)
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: false, offlineStub: true }),
-      });
-    });
-
-    // Discover real MV3 extension ID from background service worker
-    let [sw] = context.serviceWorkers();
-    if (!sw) {
-      sw = await context.waitForEvent('serviceworker', { timeout: 15000 });
-    }
-    const swUrl = sw.url();
-    const match = swUrl.match(/^chrome-extension:\/\/([^/]+)\//);
-    if (!match) {
-      throw new Error(`Could not determine extension ID from service worker URL: ${swUrl}`);
-    }
-    extensionId = match[1];
+    context = harness.context;
+    extensionId = harness.extensionId;
   });
 
   test.afterAll(async () => {
-    if (context) {
-      await context.close();
-    }
-    if (userDataDir && fs.existsSync(userDataDir)) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+    if (harness) {
+      await harness.close();
     }
   });
 

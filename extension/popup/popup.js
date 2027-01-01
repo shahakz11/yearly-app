@@ -5588,6 +5588,10 @@
                   });
                   if (restoreRes && restoreRes.ok && restoreRes.celebration) {
                     if (!Array.isArray(loadedCelebrations)) loadedCelebrations = [];
+                    var restoredId = restoreRes.celebration.id;
+                    loadedCelebrations = loadedCelebrations.filter(function (ev) {
+                      return ev && (!restoredId || ev.id !== restoredId);
+                    });
                     loadedCelebrations.push(restoreRes.celebration);
                     loadedCelebrations.sort(function (a, b) {
                       return (a.daysUntil || 0) - (b.daysUntil || 0);
