@@ -5119,13 +5119,40 @@ function onCalendarHomepage(_e, renderOptions) {
     var fallbackCard = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Assistant')
     );
-    var fallbackSec = CardService.newCardSection().setHeader('Calendar Assistant Status');
+    var fallbackSec = CardService.newCardSection().setHeader('Calendar Assistant Unavailable');
     fallbackSec.addWidget(
       CardService.newDecoratedText()
-        .setText('Yearly is ready!')
-        .setBottomLabel('Select any event in Google Calendar to view gift recommendations.')
+        .setText(escapeCardHtml(formatAddonErrorMessage(err)))
+        .setBottomLabel('Your calendar events are safe. Retry reloads your upcoming celebrations.')
         .setWrapText(true)
     );
+    var retryBtn = CardService.newTextButton()
+      .setText('Retry')
+      .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'));
+    if (
+      typeof retryBtn.setTextButtonStyle === 'function' &&
+      CardService.TextButtonStyle &&
+      CardService.TextButtonStyle.FILLED
+    ) {
+      retryBtn.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
+    }
+    var supportLink = CardService.newOpenLink().setUrl(YEARLY_SUPPORT_URL);
+    if (
+      typeof supportLink.setOpenAs === 'function' &&
+      CardService.OpenAs &&
+      CardService.OpenAs.FULL_SIZE
+    ) {
+      supportLink.setOpenAs(CardService.OpenAs.FULL_SIZE);
+    }
+    var supportBtn = CardService.newTextButton().setText('Support & FAQ').setOpenLink(supportLink);
+    if (
+      typeof supportBtn.setTextButtonStyle === 'function' &&
+      CardService.TextButtonStyle &&
+      CardService.TextButtonStyle.OUTLINED
+    ) {
+      supportBtn.setTextButtonStyle(CardService.TextButtonStyle.OUTLINED);
+    }
+    fallbackSec.addWidget(CardService.newButtonSet().addButton(retryBtn).addButton(supportBtn));
     fallbackCard.addSection(fallbackSec);
     return fallbackCard.build();
   }
@@ -16186,6 +16213,7 @@ function buildGiftTrackerEditCard(entry, navState) {
               .setParameters({
                 query: String(state.query || ''),
                 statusFilter: String(state.statusFilter || 'all'),
+                replaceCard: 'true',
               })
           )
       )
@@ -16197,14 +16225,21 @@ function buildGiftTrackerEditCard(entry, navState) {
 
 function onOpenGiftTracker(e) {
   var params = (e && e.parameters) || {};
+  var replaceCard = String(params.replaceCard) === 'true';
   var trackerCard = buildGiftTrackerCard({
     query: params.query || '',
     statusFilter: params.statusFilter || 'all',
   });
   var nav = CardService.newNavigation();
-  if (typeof nav.pushCard === 'function') {
+  if (replaceCard) {
+    if (typeof nav.updateCard === 'function') {
+      nav.updateCard(trackerCard);
+    } else if (typeof nav.pushCard === 'function') {
+      nav.pushCard(trackerCard);
+    }
+  } else if (typeof nav.pushCard === 'function') {
     nav.pushCard(trackerCard);
-  } else {
+  } else if (typeof nav.updateCard === 'function') {
     nav.updateCard(trackerCard);
   }
   return CardService.newActionResponseBuilder().setNavigation(nav).build();
@@ -17358,12 +17393,14 @@ function buildSyncResultsCard(syncState, filterState, options) {
       .trim() || 'all';
   var pageOffset = parseInt(String(fState.pageOffset || '0'), 10);
   if (isNaN(pageOffset) || pageOffset < 0) pageOffset = 0;
+  var isPagination = Boolean(fState.isPagination);
 
   var windowDays = syncState.windowDays || 365;
   var autoEnrichEnabled = Boolean(syncState.autoEnrichEnabled);
   var pendingCount = syncState.pendingCount || 0;
   var newlyEnrichedCount = syncState.newlyEnrichedCount || 0;
   var alreadyActiveCount = syncState.alreadyActiveCount || 0;
+  var totalActiveCount = alreadyActiveCount + newlyEnrichedCount;
   var readOnlyCount = syncState.readOnlyCount || 0;
   var failedCount = syncState.failedCount || 0;
   var scannedCount = syncState.scannedCount || 0;
@@ -17394,7 +17431,9 @@ function buildSyncResultsCard(syncState, filterState, options) {
         'Already enriched: ' + alreadyActiveCount,
         'Read-only scan (0 edits)',
       ]
-    : ['Newly enriched: ' + newlyEnrichedCount, 'Already active: ' + alreadyActiveCount];
+    : isPagination
+      ? ['Active: ' + totalActiveCount, 'Found: ' + allItems.length]
+      : ['Newly enriched: ' + newlyEnrichedCount, 'Already active: ' + alreadyActiveCount];
   if (pendingCount > 0) {
     summaryParts.push('Pending: ' + pendingCount);
   }
@@ -17411,7 +17450,9 @@ function buildSyncResultsCard(syncState, filterState, options) {
       .setText(
         !autoEnrichEnabled
           ? '<b>' + allItems.length + ' Celebrations Found (Read-Only)</b>'
-          : '<b>' + newlyEnrichedCount + ' Celebrations Enriched</b>'
+          : isPagination
+            ? '<b>' + totalActiveCount + ' Active Celebrations</b>'
+            : '<b>' + newlyEnrichedCount + ' Celebrations Enriched</b>'
       )
       .setBottomLabel(
         summaryParts.join(' • ') +
@@ -17840,13 +17881,16 @@ function onSyncAllCelebrations(e) {
       .build();
   }
 
-  var paramsEarly = (e && e.parameters) || {};
+  var paramsEarly =
+    (e && ((e.commonEventObject && e.commonEventObject.parameters) || e.parameters)) || {};
   if (String(paramsEarly.isPagination) === 'true') {
     var cachedForPage = readSyncResultsCache();
     var reqWindowDays = parseSyncWindowDays(e);
+    var currentAutoEnrich = getAutoEnrichOnSyncEnabled();
     if (
       cachedForPage &&
-      (!cachedForPage.windowDays || cachedForPage.windowDays === reqWindowDays)
+      (!cachedForPage.windowDays || cachedForPage.windowDays === reqWindowDays) &&
+      Boolean(cachedForPage.autoEnrichEnabled) === Boolean(currentAutoEnrich)
     ) {
       var cachedPageOffset = parseInt(String(paramsEarly.pageOffset || '0'), 10);
       if (isNaN(cachedPageOffset) || cachedPageOffset < 0) cachedPageOffset = 0;
@@ -17857,6 +17901,7 @@ function onSyncAllCelebrations(e) {
           statusFilter: String(paramsEarly.syncStatusFilter || 'all'),
           occasionFilter: String(paramsEarly.syncOccasionFilter || 'all'),
           pageOffset: cachedPageOffset,
+          isPagination: true,
         },
         { core: core }
       );
@@ -18298,6 +18343,7 @@ function onSyncAllCelebrations(e) {
         statusFilter: String(params.syncStatusFilter || 'all'),
         occasionFilter: String(params.syncOccasionFilter || 'all'),
         pageOffset: pageOffset,
+        isPagination: isPagination,
       },
       { core: core, userProps: syncUserProps }
     );
@@ -18316,8 +18362,8 @@ function onSyncAllCelebrations(e) {
     }
     return actionRespBuilder.build();
   } catch (err) {
+    logAddOnError('AddOn:onSyncAllCelebrations', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
-      logAddOnError('AddOn:onSyncAllCelebrations', (err && err.message) || String(err), {}, err);
       var reauthCard = handleAuthorizationError('Sync Celebrations');
       var authNav = CardService.newNavigation();
       if (typeof authNav.updateCard === 'function') {
@@ -18325,7 +18371,13 @@ function onSyncAllCelebrations(e) {
       }
       return CardService.newActionResponseBuilder().setNavigation(authNav).build();
     }
-    throw err;
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not sync celebrations: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
   } finally {
     releaseUserLock(lock);
   }
