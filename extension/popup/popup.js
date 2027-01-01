@@ -274,6 +274,49 @@
       } catch (_) {}
     }
 
+    async function runPopupWorkflow(action, fn, options) {
+      var opts = options || {};
+      var resolveMeta = function (resultOrErr) {
+        if (typeof opts.meta === 'function') {
+          try {
+            return opts.meta(resultOrErr) || {};
+          } catch (_) {
+            return {};
+          }
+        }
+        return opts.meta && typeof opts.meta === 'object' ? opts.meta : {};
+      };
+      try {
+        var result = await fn();
+        var failed =
+          typeof opts.isFailure === 'function'
+            ? Boolean(opts.isFailure(result))
+            : Boolean(result && typeof result === 'object' && result.ok === false);
+        if (failed) {
+          var errMsg =
+            typeof opts.getErrorMessage === 'function'
+              ? opts.getErrorMessage(result)
+              : (result && result.error) || action + ' failed';
+          capturePopupError(action, errMsg, resolveMeta(result));
+          if (typeof opts.onFailure === 'function') {
+            opts.onFailure(result, errMsg);
+          }
+        }
+        return result;
+      } catch (err) {
+        capturePopupError(action, err, resolveMeta(err));
+        var caughtMsg = (err && err.message) || String(err || action + ' failed');
+        if (typeof opts.onError === 'function') {
+          var handled = opts.onError(err, caughtMsg);
+          if (handled !== undefined) return handled;
+        }
+        if ('fallbackValue' in opts) {
+          return opts.fallbackValue;
+        }
+        return { ok: false, error: caughtMsg };
+      }
+    }
+
     function getConfiguredAffiliateId(core) {
       if (
         currentSettings &&
@@ -418,7 +461,9 @@
             isActionPopupMode = true;
             applyPopupViewModeUI();
           }
-        } catch (_) {}
+        } catch (err) {
+          capturePopupError('detectPopupViewMode', err, { step: 'extension.getViews' });
+        }
       }
 
       if (
@@ -442,14 +487,23 @@
           }
           try {
             var maybePromise = chrome.tabs.getCurrent(function (tab) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                capturePopupError(
+                  'detectPopupViewMode',
+                  chrome.runtime.lastError.message || 'tabs.getCurrent failed',
+                  { step: 'tabs.getCurrent' }
+                );
+              }
               finish(tab);
             });
             if (maybePromise && typeof maybePromise.then === 'function') {
-              maybePromise.then(finish, function () {
+              maybePromise.then(finish, function (err) {
+                capturePopupError('detectPopupViewMode', err, { step: 'tabs.getCurrent' });
                 finish(null);
               });
             }
-          } catch (_) {
+          } catch (err) {
+            capturePopupError('detectPopupViewMode', err, { step: 'tabs.getCurrent' });
             finish(null);
           }
         });
@@ -497,6 +551,10 @@
       function createNewUploadTab() {
         return new Promise(function (resolve) {
           if (typeof chrome.tabs.create !== 'function') {
+            capturePopupError('openUploadTab', 'chrome.tabs.create unavailable', {
+              step: 'tabs.create',
+              view: normalizedView,
+            });
             resolve({ ok: false, url: targetUrl });
             return;
           }
@@ -512,13 +570,30 @@
             });
           }
           try {
-            var res = chrome.tabs.create({ url: targetUrl, active: true }, done);
+            var res = chrome.tabs.create({ url: targetUrl, active: true }, function (tab) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                capturePopupError(
+                  'openUploadTab',
+                  chrome.runtime.lastError.message || 'tabs.create failed',
+                  { step: 'tabs.create', view: normalizedView }
+                );
+              }
+              done(tab);
+            });
             if (res && typeof res.then === 'function') {
-              res.then(done, function () {
+              res.then(done, function (err) {
+                capturePopupError('openUploadTab', err, {
+                  step: 'tabs.create',
+                  view: normalizedView,
+                });
                 done(null);
               });
             }
-          } catch (_) {
+          } catch (err) {
+            capturePopupError('openUploadTab', err, {
+              step: 'tabs.create',
+              view: normalizedView,
+            });
             done(null);
           }
         });
@@ -540,8 +615,21 @@
               typeof chrome.windows.update === 'function'
             ) {
               try {
-                chrome.windows.update(existingTab.windowId, { focused: true });
-              } catch (_) {}
+                var winRes = chrome.windows.update(existingTab.windowId, { focused: true });
+                if (winRes && typeof winRes.then === 'function') {
+                  winRes.catch(function (err) {
+                    capturePopupError('openUploadTab', err, {
+                      step: 'windows.update',
+                      view: normalizedView,
+                    });
+                  });
+                }
+              } catch (err) {
+                capturePopupError('openUploadTab', err, {
+                  step: 'windows.update',
+                  view: normalizedView,
+                });
+              }
             }
             resolve({
               ok: true,
@@ -555,11 +643,30 @@
             return;
           }
           try {
-            var res = chrome.tabs.update(existingTab.id, updateProps, done);
+            var res = chrome.tabs.update(existingTab.id, updateProps, function () {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                capturePopupError(
+                  'openUploadTab',
+                  chrome.runtime.lastError.message || 'tabs.update failed',
+                  { step: 'tabs.update', view: normalizedView }
+                );
+              }
+              done();
+            });
             if (res && typeof res.then === 'function') {
-              res.then(done, done);
+              res.then(done, function (err) {
+                capturePopupError('openUploadTab', err, {
+                  step: 'tabs.update',
+                  view: normalizedView,
+                });
+                done();
+              });
             }
-          } catch (_) {
+          } catch (err) {
+            capturePopupError('openUploadTab', err, {
+              step: 'tabs.update',
+              view: normalizedView,
+            });
             done();
           }
         });
@@ -596,13 +703,30 @@
           }
         }
         try {
-          var res = chrome.tabs.query({ url: popupBaseUrl + '*' }, handleTabs);
+          var res = chrome.tabs.query({ url: popupBaseUrl + '*' }, function (tabs) {
+            if (chrome.runtime && chrome.runtime.lastError) {
+              capturePopupError(
+                'openUploadTab',
+                chrome.runtime.lastError.message || 'tabs.query failed',
+                { step: 'tabs.query', view: normalizedView }
+              );
+            }
+            handleTabs(tabs);
+          });
           if (res && typeof res.then === 'function') {
-            res.then(handleTabs, function () {
+            res.then(handleTabs, function (err) {
+              capturePopupError('openUploadTab', err, {
+                step: 'tabs.query',
+                view: normalizedView,
+              });
               handleTabs([]);
             });
           }
-        } catch (_) {
+        } catch (err) {
+          capturePopupError('openUploadTab', err, {
+            step: 'tabs.query',
+            view: normalizedView,
+          });
           handleTabs([]);
         }
       });
@@ -1604,11 +1728,17 @@
       var storage = null;
       try {
         storage = getStorage();
-      } catch (_) {}
+      } catch (err) {
+        capturePopupError('unsnoozeCelebration', err, { step: 'getStorage' });
+      }
       if (storage && typeof storage.unsnoozeEvent === 'function') {
-        try {
-          await storage.unsnoozeEvent(item);
-        } catch (_) {}
+        await runPopupWorkflow(
+          'unsnoozeCelebration',
+          function () {
+            return storage.unsnoozeEvent(item);
+          },
+          { fallbackValue: null }
+        );
       }
       syncToolbarBadge(currentSettings);
       renderCelebrationsPage();
@@ -2952,31 +3082,46 @@
     }
 
     async function persistGiftTrackerUpdate(entry, entryKey, updates, confirmMsg) {
-      var storage = getStorage();
-      if (!storage || typeof storage.updateGiftHistoryRecord !== 'function') {
-        setGiftTrackerFeedback(entryKey, 'Unable to save right now.', true);
-        renderSentGiftsHistory(loadedGiftHistory);
-        return { ok: false };
-      }
-      var res = await storage.updateGiftHistoryRecord(
-        {
-          id: entry.id,
-          eventId: entry.eventId,
-          recipientName: entry.recipientName,
-          eventDate: entry.eventDate,
-          year: entry.year,
-          timestamp: entry.timestamp,
+      return runPopupWorkflow(
+        'updateGiftTracker',
+        async function () {
+          var storage = getStorage();
+          if (!storage || typeof storage.updateGiftHistoryRecord !== 'function') {
+            setGiftTrackerFeedback(entryKey, 'Unable to save right now.', true);
+            renderSentGiftsHistory(loadedGiftHistory);
+            return { ok: false, error: 'Unable to save right now.' };
+          }
+          var res = await storage.updateGiftHistoryRecord(
+            {
+              id: entry.id,
+              eventId: entry.eventId,
+              recipientName: entry.recipientName,
+              eventDate: entry.eventDate,
+              year: entry.year,
+              timestamp: entry.timestamp,
+            },
+            updates
+          );
+          if (!res || !res.ok) {
+            setGiftTrackerFeedback(entryKey, (res && res.error) || 'Could not save changes.', true);
+            renderSentGiftsHistory(loadedGiftHistory);
+            return res || { ok: false, error: 'Could not save changes.' };
+          }
+          setGiftTrackerFeedback(entryKey, confirmMsg || 'Saved', false);
+          await refreshGiftHistory();
+          return res;
         },
-        updates
+        {
+          meta: {
+            updateKeys: updates && typeof updates === 'object' ? Object.keys(updates).sort() : [],
+          },
+          onError: function (_err, caughtMsg) {
+            setGiftTrackerFeedback(entryKey, caughtMsg || 'Could not save changes.', true);
+            renderSentGiftsHistory(loadedGiftHistory);
+            return { ok: false, error: caughtMsg || 'Could not save changes.' };
+          },
+        }
       );
-      if (!res || !res.ok) {
-        setGiftTrackerFeedback(entryKey, (res && res.error) || 'Could not save changes.', true);
-        renderSentGiftsHistory(loadedGiftHistory);
-        return res || { ok: false };
-      }
-      setGiftTrackerFeedback(entryKey, confirmMsg || 'Saved', false);
-      await refreshGiftHistory();
-      return res;
     }
 
     function renderSentGiftsHistory(historyList) {
@@ -4739,18 +4884,28 @@
                 };
           var storage = getStorage();
           if (storage && typeof storage.saveRecipientProfile === 'function') {
-            try {
-              Promise.resolve(storage.saveRecipientProfile(recipientName, nextProfile))
-                .then(function (saved) {
-                  if (saved) {
-                    loadedRecipientProfiles[recipientProfileKey] = saved;
-                    markRecipientProfilesMutated(true);
-                    syncCardHeaderCustomLeadPill(saved.reminderDays);
-                  }
-                  notifySaved();
-                })
-                .catch(function () {});
-            } catch (_) {}
+            runPopupWorkflow(
+              'saveRecipientProfile',
+              async function () {
+                var saved = await storage.saveRecipientProfile(recipientName, nextProfile);
+                if (saved) {
+                  loadedRecipientProfiles[recipientProfileKey] = saved;
+                  markRecipientProfilesMutated(true);
+                  syncCardHeaderCustomLeadPill(saved.reminderDays);
+                }
+                notifySaved();
+                return saved;
+              },
+              {
+                meta: {
+                  hasNotes: Boolean(nextProfile && nextProfile.notes),
+                  tagCount: Array.isArray(nextProfile && nextProfile.tags)
+                    ? nextProfile.tags.length
+                    : 0,
+                },
+                fallbackValue: null,
+              }
+            );
           } else {
             notifySaved();
           }
@@ -6277,6 +6432,10 @@
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
             var storage = getStorage();
             if (!storage || typeof storage.deleteCelebrationEvent !== 'function') {
+              capturePopupError('deleteCelebration', 'Delete action unavailable.', {
+                isCompanion: isCompanion,
+                isRecurring: recurringFlag,
+              });
               if (typeof opts.onError === 'function') {
                 opts.onError('Delete action unavailable.');
               }
@@ -6284,74 +6443,91 @@
             }
             confirmDeleteBtn.disabled = true;
             confirmDeleteBtn.textContent = 'Deleting...';
-            try {
-              var delRes = await storage.deleteCelebrationEvent(target, { interactive: true });
-              if (delRes && delRes.ok) {
-                if (isCompanion) {
-                  item.hasYearlyLinks = false;
-                  item.companionEventId = null;
-                  closeInlineEditHost();
-                  closeFooterDeleteConfirm();
-                  renderCardCalendarActions();
-                  showCardFeedback('✓ Yearly reminder copy deleted.', false);
-                  return;
-                }
-
-                var deletedTargetId = delRes.targetEventId || target.id;
-                if (Array.isArray(loadedCelebrations)) {
-                  loadedCelebrations = loadedCelebrations.filter(function (ev) {
-                    if (!ev) return false;
-                    if (ev.id === target.id || ev.id === deletedTargetId) return false;
-                    if (
-                      delRes.isRecurring &&
-                      ev.recurringEventId &&
-                      ev.recurringEventId === deletedTargetId
-                    ) {
-                      return false;
-                    }
-                    return true;
-                  });
-                }
-                if (expandedCelebrationId === itemKey) {
-                  expandedCelebrationId = null;
-                }
+            var delRes = await runPopupWorkflow(
+              'deleteCelebration',
+              function () {
+                return storage.deleteCelebrationEvent(target, { interactive: true });
+              },
+              {
+                meta: {
+                  isCompanion: isCompanion,
+                  isRecurring: recurringFlag,
+                },
+                onError: function (_err, caughtMsg) {
+                  return { ok: false, error: caughtMsg || 'Could not delete celebration.' };
+                },
+              }
+            );
+            if (delRes && delRes.ok) {
+              if (isCompanion) {
+                item.hasYearlyLinks = false;
+                item.companionEventId = null;
                 closeInlineEditHost();
                 closeFooterDeleteConfirm();
-                syncToolbarBadge(currentSettings);
-                renderCelebrationsPage();
-
-                var undoSnap = delRes.undoSnapshot;
-                showUndoToast('Deleted ' + displayLabel, async function () {
-                  var undoStorage = getStorage();
-                  if (
-                    !undoStorage ||
-                    typeof undoStorage.restoreDeletedCelebrationEvent !== 'function'
-                  ) {
-                    return;
-                  }
-                  var restoreRes = await undoStorage.restoreDeletedCelebrationEvent(undoSnap, {
-                    interactive: true,
-                  });
-                  if (restoreRes && restoreRes.ok && restoreRes.celebration) {
-                    if (!Array.isArray(loadedCelebrations)) loadedCelebrations = [];
-                    loadedCelebrations.push(restoreRes.celebration);
-                    loadedCelebrations.sort(function (a, b) {
-                      return (a.daysUntil || 0) - (b.daysUntil || 0);
-                    });
-                    syncToolbarBadge(currentSettings);
-                    renderCelebrationsPage();
-                  }
-                });
-              } else {
-                if (typeof opts.onError === 'function') {
-                  opts.onError((delRes && delRes.error) || 'Could not delete celebration.');
-                }
-                confirmDeleteBtn.disabled = false;
-                confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+                renderCardCalendarActions();
+                showCardFeedback('✓ Yearly reminder copy deleted.', false);
+                return;
               }
-            } catch (err) {
+
+              var deletedTargetId = delRes.targetEventId || target.id;
+              if (Array.isArray(loadedCelebrations)) {
+                loadedCelebrations = loadedCelebrations.filter(function (ev) {
+                  if (!ev) return false;
+                  if (ev.id === target.id || ev.id === deletedTargetId) return false;
+                  if (
+                    delRes.isRecurring &&
+                    ev.recurringEventId &&
+                    ev.recurringEventId === deletedTargetId
+                  ) {
+                    return false;
+                  }
+                  return true;
+                });
+              }
+              if (expandedCelebrationId === itemKey) {
+                expandedCelebrationId = null;
+              }
+              closeInlineEditHost();
+              closeFooterDeleteConfirm();
+              syncToolbarBadge(currentSettings);
+              renderCelebrationsPage();
+
+              var undoSnap = delRes.undoSnapshot;
+              showUndoToast('Deleted ' + displayLabel, async function () {
+                var undoStorage = getStorage();
+                if (
+                  !undoStorage ||
+                  typeof undoStorage.restoreDeletedCelebrationEvent !== 'function'
+                ) {
+                  return {
+                    ok: false,
+                    action: 'undoDeleteCelebration',
+                    error: 'Undo delete is unavailable right now.',
+                  };
+                }
+                var restoreRes = await undoStorage.restoreDeletedCelebrationEvent(undoSnap, {
+                  interactive: true,
+                });
+                if (restoreRes && restoreRes.ok && restoreRes.celebration) {
+                  if (!Array.isArray(loadedCelebrations)) loadedCelebrations = [];
+                  loadedCelebrations.push(restoreRes.celebration);
+                  loadedCelebrations.sort(function (a, b) {
+                    return (a.daysUntil || 0) - (b.daysUntil || 0);
+                  });
+                  syncToolbarBadge(currentSettings);
+                  renderCelebrationsPage();
+                  return { ok: true, action: 'undoDeleteCelebration' };
+                }
+                return {
+                  ok: false,
+                  action: 'undoDeleteCelebration',
+                  error:
+                    (restoreRes && restoreRes.error) || 'Could not restore deleted celebration.',
+                };
+              });
+            } else {
               if (typeof opts.onError === 'function') {
-                opts.onError((err && err.message) || 'Could not delete celebration.');
+                opts.onError((delRes && delRes.error) || 'Could not delete celebration.');
               }
               confirmDeleteBtn.disabled = false;
               confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
@@ -6662,6 +6838,9 @@
 
             var storage = getStorage();
             if (!storage || typeof storage.updateCelebrationEvent !== 'function') {
+              capturePopupError('editCelebration', 'Edit action unavailable.', {
+                isCompanion: isCompanionEdit,
+              });
               editFeedback.textContent = 'Edit action unavailable.';
               editFeedback.classList.remove('hidden');
               return;
@@ -6690,83 +6869,101 @@
             saveBtn.disabled = true;
             saveBtn.textContent = 'Saving...';
 
-            try {
-              var updateRes = await storage.updateCelebrationEvent(
-                editTarget,
-                {
-                  recipientName: nextName,
-                  occasion: selectedOccasion,
-                  month: monthVal,
-                  day: dayVal,
+            var updateRes = await runPopupWorkflow(
+              'editCelebration',
+              function () {
+                return storage.updateCelebrationEvent(
+                  editTarget,
+                  {
+                    recipientName: nextName,
+                    occasion: selectedOccasion,
+                    month: monthVal,
+                    day: dayVal,
+                    repeatYearly: Boolean(repeatCheckbox.checked),
+                    notes: nextNotes,
+                    notesModified: notesModified,
+                  },
+                  { interactive: true }
+                );
+              },
+              {
+                meta: {
+                  isCompanion: isCompanionEdit,
                   repeatYearly: Boolean(repeatCheckbox.checked),
-                  notes: nextNotes,
                   notesModified: notesModified,
                 },
-                { interactive: true }
-              );
-
-              if (updateRes && updateRes.ok) {
-                if (isCompanionEdit) {
-                  closeInlineEditHost();
-                  showCardFeedback('✓ Yearly reminder copy updated.', false);
-                  return;
-                }
-
-                var updatedItem = updateRes.celebration;
-                if (updatedItem && Array.isArray(loadedCelebrations)) {
-                  loadedCelebrations = loadedCelebrations.map(function (ev) {
-                    if (ev && (ev.id === editTarget.id || ev.id === updateRes.targetEventId)) {
-                      return Object.assign({}, ev, updatedItem, { id: ev.id });
-                    }
-                    return ev;
-                  });
-                  loadedCelebrations.sort(function (a, b) {
-                    return (a.daysUntil || 0) - (b.daysUntil || 0);
-                  });
-                }
-                closeInlineEditHost();
-                syncToolbarBadge(currentSettings);
-                renderCelebrationsPage();
-
-                var updatedTitle =
-                  (updatedItem && (updatedItem.rawTitle || updatedItem.recipientName)) || nextName;
-                var editUndoSnap = updateRes.undoSnapshot;
-                showUndoToast('Updated ' + updatedTitle, async function () {
-                  var undoStorage = getStorage();
-                  if (!undoStorage || typeof undoStorage.undoCelebrationEdit !== 'function') {
-                    return;
-                  }
-                  var revertRes = await undoStorage.undoCelebrationEdit(editUndoSnap, {
-                    interactive: true,
-                  });
-                  if (revertRes && revertRes.ok && revertRes.celebration) {
-                    if (Array.isArray(loadedCelebrations)) {
-                      loadedCelebrations = loadedCelebrations.map(function (ev) {
-                        if (
-                          ev &&
-                          (ev.id === revertRes.eventId || ev.id === revertRes.targetEventId)
-                        ) {
-                          return Object.assign({}, ev, revertRes.celebration);
-                        }
-                        return ev;
-                      });
-                      loadedCelebrations.sort(function (a, b) {
-                        return (a.daysUntil || 0) - (b.daysUntil || 0);
-                      });
-                    }
-                    syncToolbarBadge(currentSettings);
-                    renderCelebrationsPage();
-                  }
-                });
-              } else {
-                editFeedback.textContent =
-                  (updateRes && updateRes.error) || 'Could not update celebration.';
-                editFeedback.classList.remove('hidden');
-                saveBtn.disabled = false;
-                saveBtn.textContent = 'Save Changes';
+                onError: function (_err, caughtMsg) {
+                  return { ok: false, error: caughtMsg || 'Could not update celebration.' };
+                },
               }
-            } catch (err) {
-              editFeedback.textContent = (err && err.message) || 'Could not update celebration.';
+            );
+
+            if (updateRes && updateRes.ok) {
+              if (isCompanionEdit) {
+                closeInlineEditHost();
+                showCardFeedback('✓ Yearly reminder copy updated.', false);
+                return;
+              }
+
+              var updatedItem = updateRes.celebration;
+              if (updatedItem && Array.isArray(loadedCelebrations)) {
+                loadedCelebrations = loadedCelebrations.map(function (ev) {
+                  if (ev && (ev.id === editTarget.id || ev.id === updateRes.targetEventId)) {
+                    return Object.assign({}, ev, updatedItem, { id: ev.id });
+                  }
+                  return ev;
+                });
+                loadedCelebrations.sort(function (a, b) {
+                  return (a.daysUntil || 0) - (b.daysUntil || 0);
+                });
+              }
+              closeInlineEditHost();
+              syncToolbarBadge(currentSettings);
+              renderCelebrationsPage();
+
+              var updatedTitle =
+                (updatedItem && (updatedItem.rawTitle || updatedItem.recipientName)) || nextName;
+              var editUndoSnap = updateRes.undoSnapshot;
+              showUndoToast('Updated ' + updatedTitle, async function () {
+                var undoStorage = getStorage();
+                if (!undoStorage || typeof undoStorage.undoCelebrationEdit !== 'function') {
+                  return {
+                    ok: false,
+                    action: 'undoEditCelebration',
+                    error: 'Undo edit is unavailable right now.',
+                  };
+                }
+                var revertRes = await undoStorage.undoCelebrationEdit(editUndoSnap, {
+                  interactive: true,
+                });
+                if (revertRes && revertRes.ok && revertRes.celebration) {
+                  if (Array.isArray(loadedCelebrations)) {
+                    loadedCelebrations = loadedCelebrations.map(function (ev) {
+                      if (
+                        ev &&
+                        (ev.id === revertRes.eventId || ev.id === revertRes.targetEventId)
+                      ) {
+                        return Object.assign({}, ev, revertRes.celebration);
+                      }
+                      return ev;
+                    });
+                    loadedCelebrations.sort(function (a, b) {
+                      return (a.daysUntil || 0) - (b.daysUntil || 0);
+                    });
+                  }
+                  syncToolbarBadge(currentSettings);
+                  renderCelebrationsPage();
+                  return { ok: true, action: 'undoEditCelebration' };
+                }
+                return {
+                  ok: false,
+                  action: 'undoEditCelebration',
+                  error: (revertRes && revertRes.error) || 'Could not undo celebration edit.',
+                };
+              });
+            } else {
+              editFeedback.textContent =
+                (updateRes && updateRes.error) || 'Could not update celebration.';
               editFeedback.classList.remove('hidden');
               saveBtn.disabled = false;
               saveBtn.textContent = 'Save Changes';
@@ -8029,9 +8226,21 @@
       if (typeof customUndo === 'function') {
         hideUndoToast();
         try {
-          await customUndo();
-        } catch (_) {}
-        return;
+          var undoRes = await customUndo();
+          if (undoRes && undoRes.ok === false) {
+            var undoErrMsg = undoRes.error || 'Could not undo the last change.';
+            capturePopupError(undoRes.action || 'undoAction', undoErrMsg, { undoType: 'custom' });
+            renderSyncFeedbackBanner('error', '✕ Undo failed: ' + undoErrMsg, false);
+            return undoRes;
+          }
+          return undoRes || { ok: true };
+        } catch (err) {
+          var caughtUndoMsg =
+            (err && err.message) || String(err || 'Could not undo the last change.');
+          capturePopupError('undoAction', err, { undoType: 'custom' });
+          renderSyncFeedbackBanner('error', '✕ Undo failed: ' + caughtUndoMsg, false);
+          return { ok: false, error: caughtUndoMsg };
+        }
       }
 
       var rec = lastDismissedRecord;
@@ -8042,7 +8251,9 @@
       var storage = null;
       try {
         storage = getStorage();
-      } catch (_) {}
+      } catch (err) {
+        capturePopupError('undoDismissCelebration', err, { step: 'getStorage' });
+      }
 
       var exists = loadedCelebrations.some(function (ev) {
         return ev === rec.item || (rec.item.id && ev && ev.id === rec.item.id);
@@ -8054,7 +8265,9 @@
         if (storage && typeof storage.saveCachedCelebrations === 'function') {
           try {
             storage.saveCachedCelebrations(loadedCelebrations);
-          } catch (_) {}
+          } catch (err) {
+            capturePopupError('undoDismissCelebration', err, { step: 'saveCachedCelebrations' });
+          }
         }
       }
 
@@ -8070,16 +8283,21 @@
       renderCelebrationsPage();
 
       if (storage && typeof storage.restoreIgnoredEvent === 'function') {
-        try {
-          var updated = await storage.restoreIgnoredEvent({
-            id: rec.item.id || '',
-            title: rec.title,
-          });
-          if (Array.isArray(updated)) {
-            ignoredEventsList = updated;
-            renderDismissedEventsList();
-          }
-        } catch (_) {}
+        await runPopupWorkflow(
+          'undoDismissCelebration',
+          async function () {
+            var updated = await storage.restoreIgnoredEvent({
+              id: rec.item.id || '',
+              title: rec.title,
+            });
+            if (Array.isArray(updated)) {
+              ignoredEventsList = updated;
+              renderDismissedEventsList();
+            }
+            return { ok: true };
+          },
+          { fallbackValue: null }
+        );
       }
     }
 
@@ -9071,23 +9289,31 @@
       if (btn) btn.disabled = true;
       setDataBackupFeedback('', '');
       try {
-        var storage = getStorage();
-        if (!storage || typeof storage.exportFullBackupJson !== 'function') {
-          setDataBackupFeedback('error', 'Backup export is unavailable.');
-          return;
-        }
-        var backupObj = await storage.exportFullBackupJson({
-          celebrations: loadedCelebrations,
-        });
-        var jsonStr = JSON.stringify(backupObj, null, 2);
-        var filename = 'yearly-backup-' + new Date().toISOString().slice(0, 10) + '.json';
-        triggerLocalFileDownload(jsonStr, filename, 'application/json');
-        setDataBackupFeedback('success', '✓ Full backup exported to ' + filename + '.');
-      } catch (err) {
-        console.warn('JSON backup export error:', err);
-        setDataBackupFeedback(
-          'error',
-          'Failed to export JSON backup: ' + ((err && err.message) || String(err))
+        await runPopupWorkflow(
+          'exportBackupJson',
+          async function () {
+            var storage = getStorage();
+            if (!storage || typeof storage.exportFullBackupJson !== 'function') {
+              setDataBackupFeedback('error', 'Backup export is unavailable.');
+              return { ok: false, error: 'Backup export is unavailable.' };
+            }
+            var backupObj = await storage.exportFullBackupJson({
+              celebrations: loadedCelebrations,
+            });
+            var jsonStr = JSON.stringify(backupObj, null, 2);
+            var filename = 'yearly-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+            triggerLocalFileDownload(jsonStr, filename, 'application/json');
+            setDataBackupFeedback('success', '✓ Full backup exported to ' + filename + '.');
+            return { ok: true };
+          },
+          {
+            meta: { format: 'json' },
+            onError: function (err, caughtMsg) {
+              console.warn('JSON backup export error:', err);
+              setDataBackupFeedback('error', 'Failed to export JSON backup: ' + caughtMsg);
+              return { ok: false, error: caughtMsg };
+            },
+          }
         );
       } finally {
         if (btn) btn.disabled = false;
@@ -9099,22 +9325,30 @@
       if (btn) btn.disabled = true;
       setDataBackupFeedback('', '');
       try {
-        var storage = getStorage();
-        if (!storage || typeof storage.exportCelebrationsCsv !== 'function') {
-          setDataBackupFeedback('error', 'CSV export is unavailable.');
-          return;
-        }
-        var csvStr = await storage.exportCelebrationsCsv({
-          celebrations: loadedCelebrations,
-        });
-        var filename = 'yearly-celebrations-' + new Date().toISOString().slice(0, 10) + '.csv';
-        triggerLocalFileDownload(csvStr, filename, 'text/csv;charset=utf-8');
-        setDataBackupFeedback('success', '✓ Celebrations sheet exported to ' + filename + '.');
-      } catch (err) {
-        console.warn('CSV backup export error:', err);
-        setDataBackupFeedback(
-          'error',
-          'Failed to export CSV: ' + ((err && err.message) || String(err))
+        await runPopupWorkflow(
+          'exportBackupCsv',
+          async function () {
+            var storage = getStorage();
+            if (!storage || typeof storage.exportCelebrationsCsv !== 'function') {
+              setDataBackupFeedback('error', 'CSV export is unavailable.');
+              return { ok: false, error: 'CSV export is unavailable.' };
+            }
+            var csvStr = await storage.exportCelebrationsCsv({
+              celebrations: loadedCelebrations,
+            });
+            var filename = 'yearly-celebrations-' + new Date().toISOString().slice(0, 10) + '.csv';
+            triggerLocalFileDownload(csvStr, filename, 'text/csv;charset=utf-8');
+            setDataBackupFeedback('success', '✓ Celebrations sheet exported to ' + filename + '.');
+            return { ok: true };
+          },
+          {
+            meta: { format: 'csv' },
+            onError: function (err, caughtMsg) {
+              console.warn('CSV backup export error:', err);
+              setDataBackupFeedback('error', 'Failed to export CSV: ' + caughtMsg);
+              return { ok: false, error: caughtMsg };
+            },
+          }
         );
       } finally {
         if (btn) btn.disabled = false;
@@ -9126,28 +9360,36 @@
       if (btn) btn.disabled = true;
       setDataBackupFeedback('', '');
       try {
-        var storage = getStorage();
-        if (!storage || typeof storage.exportCelebrationsIcs !== 'function') {
-          setDataBackupFeedback('error', 'ICS export is unavailable.');
-          return;
-        }
-        var icsStr = await storage.exportCelebrationsIcs({
-          celebrations: loadedCelebrations,
-        });
-        var filename = 'yearly-celebrations-' + new Date().toISOString().slice(0, 10) + '.ics';
-        triggerLocalFileDownload(icsStr, filename, 'text/calendar;charset=utf-8');
-        var eventCount = (String(icsStr || '').match(/BEGIN:VEVENT/g) || []).length;
-        setDataBackupFeedback(
-          'success',
-          eventCount > 0
-            ? '✓ Celebrations calendar exported to ' + filename + '.'
-            : '✓ Celebrations calendar exported to ' + filename + ' (0 events).'
-        );
-      } catch (err) {
-        console.warn('ICS backup export error:', err);
-        setDataBackupFeedback(
-          'error',
-          'Failed to export ICS: ' + ((err && err.message) || String(err))
+        await runPopupWorkflow(
+          'exportBackupIcs',
+          async function () {
+            var storage = getStorage();
+            if (!storage || typeof storage.exportCelebrationsIcs !== 'function') {
+              setDataBackupFeedback('error', 'ICS export is unavailable.');
+              return { ok: false, error: 'ICS export is unavailable.' };
+            }
+            var icsStr = await storage.exportCelebrationsIcs({
+              celebrations: loadedCelebrations,
+            });
+            var filename = 'yearly-celebrations-' + new Date().toISOString().slice(0, 10) + '.ics';
+            triggerLocalFileDownload(icsStr, filename, 'text/calendar;charset=utf-8');
+            var eventCount = (String(icsStr || '').match(/BEGIN:VEVENT/g) || []).length;
+            setDataBackupFeedback(
+              'success',
+              eventCount > 0
+                ? '✓ Celebrations calendar exported to ' + filename + '.'
+                : '✓ Celebrations calendar exported to ' + filename + ' (0 events).'
+            );
+            return { ok: true };
+          },
+          {
+            meta: { format: 'ics' },
+            onError: function (err, caughtMsg) {
+              console.warn('ICS backup export error:', err);
+              setDataBackupFeedback('error', 'Failed to export ICS: ' + caughtMsg);
+              return { ok: false, error: caughtMsg };
+            },
+          }
         );
       } finally {
         if (btn) btn.disabled = false;
@@ -9166,6 +9408,7 @@
       setDataBackupFeedback('', '');
       var storage = getStorage();
       if (!storage || typeof storage.parseAndValidateBackupJson !== 'function') {
+        capturePopupError('validateBackupRestore', 'Backup restore is unavailable.');
         setDataBackupFeedback('error', 'Backup restore is unavailable.');
         return { ok: false, error: 'Backup restore is unavailable.' };
       }
@@ -9174,6 +9417,7 @@
       if (!result || !result.ok) {
         handleCancelRestoreBackup();
         var errMsg = (result && result.error) || 'Invalid backup file.';
+        capturePopupError('validateBackupRestore', errMsg);
         setDataBackupFeedback('error', errMsg);
         return { ok: false, error: errMsg };
       }
@@ -9215,50 +9459,58 @@
       var confirmBtn = document.getElementById('confirmRestoreBackupBtn');
       if (confirmBtn) confirmBtn.disabled = true;
       try {
-        var storage = getStorage();
-        if (!storage || typeof storage.restoreBackupData !== 'function') {
-          setDataBackupFeedback('error', 'Backup restore is unavailable.');
-          return { ok: false, error: 'Backup restore is unavailable.' };
-        }
-        var res = await storage.restoreBackupData(pendingRestoreBackupRaw);
-        if (!res || !res.ok) {
-          setDataBackupFeedback('error', (res && res.error) || 'Failed to restore backup.');
-          return res || { ok: false, error: 'Failed to restore backup.' };
-        }
+        return await runPopupWorkflow(
+          'restoreBackup',
+          async function () {
+            var storage = getStorage();
+            if (!storage || typeof storage.restoreBackupData !== 'function') {
+              setDataBackupFeedback('error', 'Backup restore is unavailable.');
+              return { ok: false, error: 'Backup restore is unavailable.' };
+            }
+            var res = await storage.restoreBackupData(pendingRestoreBackupRaw);
+            if (!res || !res.ok) {
+              setDataBackupFeedback('error', (res && res.error) || 'Failed to restore backup.');
+              return res || { ok: false, error: 'Failed to restore backup.' };
+            }
 
-        handleCancelRestoreBackup();
+            handleCancelRestoreBackup();
 
-        // Reload popup state from restored storage
-        await refreshRecipientProfiles();
-        await refreshGiftHistory();
-        await loadDismissedEvents();
-        if (typeof storage.getCachedCelebrationsAsync === 'function') {
-          var cached = await storage.getCachedCelebrationsAsync();
-          if (Array.isArray(cached) && cached.length > 0) {
-            loadedCelebrations =
-              typeof storage.filterIgnoredCelebrations === 'function'
-                ? storage.filterIgnoredCelebrations(cached, ignoredEventsList)
-                : cached;
-            renderCelebrationsPage();
+            // Reload popup state from restored storage
+            await refreshRecipientProfiles();
+            await refreshGiftHistory();
+            await loadDismissedEvents();
+            if (typeof storage.getCachedCelebrationsAsync === 'function') {
+              var cached = await storage.getCachedCelebrationsAsync();
+              if (Array.isArray(cached) && cached.length > 0) {
+                loadedCelebrations =
+                  typeof storage.filterIgnoredCelebrations === 'function'
+                    ? storage.filterIgnoredCelebrations(cached, ignoredEventsList)
+                    : cached;
+                renderCelebrationsPage();
+              }
+            }
+            refreshDataBackupSection();
+
+            var summaryMsg =
+              '✓ Backup merged: ' +
+              res.counts.celebrations +
+              ' celebrations, ' +
+              res.counts.profiles +
+              ' profiles, ' +
+              res.counts.giftHistory +
+              ' sent gifts.';
+            setDataBackupFeedback('success', summaryMsg);
+            return res;
+          },
+          {
+            onError: function (err, caughtMsg) {
+              console.warn('Restore backup error:', err);
+              var msg = 'Restore failed: ' + caughtMsg;
+              setDataBackupFeedback('error', msg);
+              return { ok: false, error: msg };
+            },
           }
-        }
-        refreshDataBackupSection();
-
-        var summaryMsg =
-          '✓ Backup merged: ' +
-          res.counts.celebrations +
-          ' celebrations, ' +
-          res.counts.profiles +
-          ' profiles, ' +
-          res.counts.giftHistory +
-          ' sent gifts.';
-        setDataBackupFeedback('success', summaryMsg);
-        return res;
-      } catch (err) {
-        console.warn('Restore backup error:', err);
-        var msg = 'Restore failed: ' + ((err && err.message) || String(err));
-        setDataBackupFeedback('error', msg);
-        return { ok: false, error: msg };
+        );
       } finally {
         if (confirmBtn) confirmBtn.disabled = false;
       }
@@ -11265,42 +11517,58 @@
       setCreatorFeedback('quickAddFeedback', '', 'success');
 
       try {
-        var eventInput = {
-          recipientName: recipientName,
-          occasion: selectedQuickAddOccasion,
-          month: month,
-          day: day,
-          repeatYearly: repeatYearly,
-          includeGiftLinks: true,
-        };
-        if (yearCheck.originYear !== null) {
-          eventInput.originYear = yearCheck.originYear;
-        }
-        var res = await storage.createCelebrationEvent(eventInput, { interactive: true });
+        return await runPopupWorkflow(
+          'quickAddCelebration',
+          async function () {
+            var eventInput = {
+              recipientName: recipientName,
+              occasion: selectedQuickAddOccasion,
+              month: month,
+              day: day,
+              repeatYearly: repeatYearly,
+              includeGiftLinks: true,
+            };
+            if (yearCheck.originYear !== null) {
+              eventInput.originYear = yearCheck.originYear;
+            }
+            var res = await storage.createCelebrationEvent(eventInput, { interactive: true });
 
-        if (!res || !res.ok) {
-          var errMsg = (res && res.error) || 'Could not save celebration to Google Calendar.';
-          setCreatorFeedback('quickAddFeedback', errMsg, 'error');
-          return { ok: false, error: errMsg };
-        }
+            if (!res || !res.ok) {
+              var errMsg = (res && res.error) || 'Could not save celebration to Google Calendar.';
+              setCreatorFeedback('quickAddFeedback', errMsg, 'error');
+              return { ok: false, error: errMsg };
+            }
 
-        isGoogleAuthorized = true;
-        if (res.celebration) {
-          mergeCreatedCelebrationsIntoState([res.celebration]);
-        }
-        if (nameInput) nameInput.value = '';
-        if (yearInput) yearInput.value = '';
-        updateQuickAddYearPreview();
-        setQuickAddPanelOpen(false);
-        renderCelebrationsPage();
-        renderSyncFeedbackBanner(
-          'success',
-          'Added "' +
-            ((res.celebration && res.celebration.rawTitle) || recipientName) +
-            '" to your primary calendar.',
-          false
+            isGoogleAuthorized = true;
+            if (res.celebration) {
+              mergeCreatedCelebrationsIntoState([res.celebration]);
+            }
+            if (nameInput) nameInput.value = '';
+            if (yearInput) yearInput.value = '';
+            updateQuickAddYearPreview();
+            setQuickAddPanelOpen(false);
+            renderCelebrationsPage();
+            renderSyncFeedbackBanner(
+              'success',
+              'Added "' +
+                ((res.celebration && res.celebration.rawTitle) || recipientName) +
+                '" to your primary calendar.',
+              false
+            );
+            return res;
+          },
+          {
+            meta: {
+              occasion: selectedQuickAddOccasion,
+              repeatYearly: repeatYearly,
+            },
+            onError: function (_err, caughtMsg) {
+              var errMsg = caughtMsg || 'Could not save celebration to Google Calendar.';
+              setCreatorFeedback('quickAddFeedback', errMsg, 'error');
+              return { ok: false, error: errMsg };
+            },
+          }
         );
-        return res;
       } finally {
         if (saveBtn) {
           saveBtn.disabled = false;
@@ -11950,185 +12218,242 @@
       var createdCelebrations = [];
       var failedRows = [];
       var failedCount = 0;
+      var batchAuthFailed = false;
+      var batchFailureSummaryError = '';
 
       try {
-        if (progressEl) {
-          progressEl.textContent = 'Importing 0 of ' + selectedRows.length + '...';
-        }
+        return await runPopupWorkflow(
+          'bulkImportCelebrations',
+          async function () {
+            if (progressEl) {
+              progressEl.textContent = 'Importing 0 of ' + selectedRows.length + '...';
+            }
 
-        var rowInputs = selectedRows.map(function (row) {
-          var itemInput = {
-            recipientName: row.recipientName,
-            occasion: row.occasion,
-            month: row.month,
-            day: row.day,
-            repeatYearly: row.repeatYearly,
-            includeGiftLinks: true,
-          };
-          var rowOriginYear = row.originYear || row.year || null;
-          if (rowOriginYear) {
-            itemInput.originYear = rowOriginYear;
-          }
-          return itemInput;
-        });
-
-        if (typeof storage.createCelebrationEventsBatch === 'function') {
-          var batchRes = await storage.createCelebrationEventsBatch(rowInputs, {
-            interactive: true,
-            recipientProfiles: loadedRecipientProfiles,
-            skipCacheUpdate: true,
-            onProgress: function (progress) {
-              if (progressEl && progress) {
-                progressEl.textContent =
-                  'Importing ' + progress.completed + ' of ' + progress.total + '...';
+            var rowInputs = selectedRows.map(function (row) {
+              var itemInput = {
+                recipientName: row.recipientName,
+                occasion: row.occasion,
+                month: row.month,
+                day: row.day,
+                repeatYearly: row.repeatYearly,
+                includeGiftLinks: true,
+              };
+              var rowOriginYear = row.originYear || row.year || null;
+              if (rowOriginYear) {
+                itemInput.originYear = rowOriginYear;
               }
-            },
-          });
-          createdCelebrations =
-            batchRes && Array.isArray(batchRes.createdCelebrations)
-              ? batchRes.createdCelebrations
-              : [];
-          if (
-            batchRes &&
-            Array.isArray(batchRes.results) &&
-            batchRes.results.length === selectedRows.length
-          ) {
-            for (var rIdx = 0; rIdx < selectedRows.length; rIdx++) {
-              var rowRes = batchRes.results[rIdx];
-              if (!(rowRes && rowRes.ok)) {
-                failedRows.push(
-                  buildFailedImportRow(
-                    selectedRows[rIdx],
-                    (rowRes && rowRes.error) || (batchRes && batchRes.error)
-                  )
+              return itemInput;
+            });
+
+            if (typeof storage.createCelebrationEventsBatch === 'function') {
+              var batchRes = await storage.createCelebrationEventsBatch(rowInputs, {
+                interactive: true,
+                recipientProfiles: loadedRecipientProfiles,
+                skipCacheUpdate: true,
+                onProgress: function (progress) {
+                  if (progressEl && progress) {
+                    progressEl.textContent =
+                      'Importing ' + progress.completed + ' of ' + progress.total + '...';
+                  }
+                },
+              });
+              batchAuthFailed = Boolean(batchRes && batchRes.authFailed);
+              batchFailureSummaryError = (batchRes && batchRes.error) || '';
+              createdCelebrations =
+                batchRes && Array.isArray(batchRes.createdCelebrations)
+                  ? batchRes.createdCelebrations
+                  : [];
+              if (
+                batchRes &&
+                Array.isArray(batchRes.results) &&
+                batchRes.results.length === selectedRows.length
+              ) {
+                for (var rIdx = 0; rIdx < selectedRows.length; rIdx++) {
+                  var rowRes = batchRes.results[rIdx];
+                  if (!(rowRes && rowRes.ok)) {
+                    failedRows.push(
+                      buildFailedImportRow(
+                        selectedRows[rIdx],
+                        (rowRes && rowRes.error) || (batchRes && batchRes.error)
+                      )
+                    );
+                  }
+                }
+              } else {
+                var batchReportedFailed =
+                  batchRes && typeof batchRes.failedCount === 'number'
+                    ? batchRes.failedCount
+                    : selectedRows.length - createdCelebrations.length;
+                if (batchReportedFailed > 0 || (batchRes && batchRes.authFailed)) {
+                  var batchError =
+                    (batchRes && batchRes.error) ||
+                    (batchRes && batchRes.authFailed
+                      ? 'Google authorization was not completed.'
+                      : 'Failed to create celebration.');
+                  for (var fIdx = 0; fIdx < selectedRows.length; fIdx++) {
+                    if (createdCelebrations.length === 0 || (batchRes && batchRes.authFailed)) {
+                      failedRows.push(buildFailedImportRow(selectedRows[fIdx], batchError));
+                    }
+                  }
+                }
+              }
+              failedCount =
+                failedRows.length > 0
+                  ? failedRows.length
+                  : batchRes && typeof batchRes.failedCount === 'number'
+                    ? batchRes.failedCount
+                    : selectedRows.length - createdCelebrations.length;
+            } else {
+              var sharedAuthState = null;
+              var preloadedSettings =
+                typeof storage.getSettings === 'function' ? await storage.getSettings() : undefined;
+              for (var i = 0; i < rowInputs.length; i++) {
+                var res;
+                try {
+                  res = await storage.createCelebrationEvent(rowInputs[i], {
+                    interactive: i === 0,
+                    authState: sharedAuthState,
+                    settings: preloadedSettings,
+                    recipientProfiles: loadedRecipientProfiles,
+                    skipCacheUpdate: true,
+                    suppressTelemetry: true,
+                  });
+                } catch (err) {
+                  res = {
+                    ok: false,
+                    error: err && err.message ? err.message : String(err),
+                  };
+                }
+                if (res && res.ok) {
+                  if (res.authState) sharedAuthState = res.authState;
+                  if (res.celebration) createdCelebrations.push(res.celebration);
+                } else {
+                  failedRows.push(buildFailedImportRow(selectedRows[i], res && res.error));
+                }
+                if (progressEl) {
+                  progressEl.textContent =
+                    'Importing ' + (i + 1) + ' of ' + rowInputs.length + '...';
+                }
+              }
+              failedCount = failedRows.length;
+            }
+
+            if (createdCelebrations.length > 0) {
+              isGoogleAuthorized = true;
+              mergeCreatedCelebrationsIntoState(createdCelebrations);
+              if (typeof storage.saveCachedCelebrations === 'function') {
+                await storage.saveCachedCelebrations(loadedCelebrations);
+              }
+              renderCelebrationsPage();
+            }
+
+            if (failedRows.length === 0) {
+              if (createdCelebrations.length > 0) {
+                clearImportPreview();
+                setQuickAddPanelOpen(false);
+                renderSyncFeedbackBanner(
+                  'success',
+                  'Imported ' +
+                    createdCelebrations.length +
+                    ' celebration' +
+                    (createdCelebrations.length === 1 ? '' : 's') +
+                    ' to Google Calendar.',
+                  false
+                );
+              } else {
+                setCreatorFeedback(
+                  'importFeedback',
+                  'Could not import selected celebrations. Please check your Google Calendar connection.',
+                  'error'
+                );
+              }
+            } else {
+              if (createdCelebrations.length > 0) {
+                setQuickAddPanelOpen(true);
+                renderSyncFeedbackBanner(
+                  'success',
+                  'Imported ' +
+                    createdCelebrations.length +
+                    ' celebration' +
+                    (createdCelebrations.length === 1 ? '' : 's') +
+                    ' to Google Calendar (' +
+                    failedRows.length +
+                    ' failed).',
+                  false
+                );
+              }
+              renderImportPreview({
+                format: currentFormat,
+                rows: failedRows,
+                validCount: failedRows.length,
+                duplicateCount: 0,
+                invalidCount: 0,
+                isRetry: true,
+                importedCount: createdCelebrations.length,
+                failedCount: failedRows.length,
+              });
+              if (createdCelebrations.length === 0) {
+                setCreatorFeedback(
+                  'importFeedback',
+                  'Could not import selected celebrations. Please check your Google Calendar connection.',
+                  'error'
                 );
               }
             }
-          } else {
-            var batchReportedFailed =
-              batchRes && typeof batchRes.failedCount === 'number'
-                ? batchRes.failedCount
-                : selectedRows.length - createdCelebrations.length;
-            if (batchReportedFailed > 0 || (batchRes && batchRes.authFailed)) {
-              var batchError =
-                (batchRes && batchRes.error) ||
-                (batchRes && batchRes.authFailed
-                  ? 'Google authorization was not completed.'
-                  : 'Failed to create celebration.');
-              for (var fIdx = 0; fIdx < selectedRows.length; fIdx++) {
-                if (createdCelebrations.length === 0 || (batchRes && batchRes.authFailed)) {
-                  failedRows.push(buildFailedImportRow(selectedRows[fIdx], batchError));
-                }
-              }
-            }
-          }
-          failedCount =
-            failedRows.length > 0
-              ? failedRows.length
-              : batchRes && typeof batchRes.failedCount === 'number'
-                ? batchRes.failedCount
-                : selectedRows.length - createdCelebrations.length;
-        } else {
-          var sharedAuthState = null;
-          var preloadedSettings =
-            typeof storage.getSettings === 'function' ? await storage.getSettings() : undefined;
-          for (var i = 0; i < rowInputs.length; i++) {
-            var res;
-            try {
-              res = await storage.createCelebrationEvent(rowInputs[i], {
-                interactive: i === 0,
-                authState: sharedAuthState,
-                settings: preloadedSettings,
-                recipientProfiles: loadedRecipientProfiles,
-                skipCacheUpdate: true,
-              });
-            } catch (err) {
-              res = {
-                ok: false,
-                error: err && err.message ? err.message : String(err),
+
+            return {
+              ok: createdCelebrations.length > 0,
+              importedCount: createdCelebrations.length,
+              failedCount: failedCount,
+            };
+          },
+          {
+            isFailure: function (summary) {
+              return Boolean(!summary || !summary.ok || summary.failedCount > 0);
+            },
+            getErrorMessage: function (summary) {
+              if (batchFailureSummaryError) return batchFailureSummaryError;
+              var failedTotal =
+                summary && typeof summary.failedCount === 'number' ? summary.failedCount : 0;
+              return (
+                'Bulk import completed with failures (' +
+                failedTotal +
+                ' of ' +
+                selectedRows.length +
+                ' failed)'
+              );
+            },
+            meta: function (summary) {
+              return {
+                format: currentFormat,
+                totalRows: selectedRows.length,
+                importedCount:
+                  summary && typeof summary.importedCount === 'number'
+                    ? summary.importedCount
+                    : createdCelebrations.length,
+                failedCount:
+                  summary && typeof summary.failedCount === 'number'
+                    ? summary.failedCount
+                    : failedCount,
+                authFailed: batchAuthFailed,
               };
-            }
-            if (res && res.ok) {
-              if (res.authState) sharedAuthState = res.authState;
-              if (res.celebration) createdCelebrations.push(res.celebration);
-            } else {
-              failedRows.push(buildFailedImportRow(selectedRows[i], res && res.error));
-            }
-            if (progressEl) {
-              progressEl.textContent = 'Importing ' + (i + 1) + ' of ' + rowInputs.length + '...';
-            }
+            },
+            onError: function (_err, caughtMsg) {
+              setCreatorFeedback(
+                'importFeedback',
+                caughtMsg ||
+                  'Could not import selected celebrations. Please check your Google Calendar connection.',
+                'error'
+              );
+              return {
+                ok: false,
+                importedCount: createdCelebrations.length,
+                failedCount: selectedRows.length - createdCelebrations.length,
+                error: caughtMsg,
+              };
+            },
           }
-          failedCount = failedRows.length;
-        }
-
-        if (createdCelebrations.length > 0) {
-          isGoogleAuthorized = true;
-          mergeCreatedCelebrationsIntoState(createdCelebrations);
-          if (typeof storage.saveCachedCelebrations === 'function') {
-            await storage.saveCachedCelebrations(loadedCelebrations);
-          }
-          renderCelebrationsPage();
-        }
-
-        if (failedRows.length === 0) {
-          if (createdCelebrations.length > 0) {
-            clearImportPreview();
-            setQuickAddPanelOpen(false);
-            renderSyncFeedbackBanner(
-              'success',
-              'Imported ' +
-                createdCelebrations.length +
-                ' celebration' +
-                (createdCelebrations.length === 1 ? '' : 's') +
-                ' to Google Calendar.',
-              false
-            );
-          } else {
-            setCreatorFeedback(
-              'importFeedback',
-              'Could not import selected celebrations. Please check your Google Calendar connection.',
-              'error'
-            );
-          }
-        } else {
-          if (createdCelebrations.length > 0) {
-            setQuickAddPanelOpen(true);
-            renderSyncFeedbackBanner(
-              'success',
-              'Imported ' +
-                createdCelebrations.length +
-                ' celebration' +
-                (createdCelebrations.length === 1 ? '' : 's') +
-                ' to Google Calendar (' +
-                failedRows.length +
-                ' failed).',
-              false
-            );
-          }
-          renderImportPreview({
-            format: currentFormat,
-            rows: failedRows,
-            validCount: failedRows.length,
-            duplicateCount: 0,
-            invalidCount: 0,
-            isRetry: true,
-            importedCount: createdCelebrations.length,
-            failedCount: failedRows.length,
-          });
-          if (createdCelebrations.length === 0) {
-            setCreatorFeedback(
-              'importFeedback',
-              'Could not import selected celebrations. Please check your Google Calendar connection.',
-              'error'
-            );
-          }
-        }
-
-        return {
-          ok: createdCelebrations.length > 0,
-          importedCount: createdCelebrations.length,
-          failedCount: failedCount,
-        };
+        );
       } finally {
         if (clearBtn) clearBtn.disabled = false;
         if (progressEl) progressEl.classList.add('hidden');
