@@ -5890,4 +5890,231 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(rec.giftName).toBeTruthy();
     });
   });
+
+  describe('Indexed DOM celebration merge & serialization elimination', () => {
+    it('matches exact, bidirectional underscore prefix, recurringEventId, synthetic dom_, and normalized name-type-date while preserving OAuth dates', () => {
+      const existing = [
+        {
+          id: 'oauth_base',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2026-05-12',
+          daysUntil: 8,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+        {
+          id: 'recur_inst_20260601T000000Z',
+          recurringEventId: 'recur_master',
+          recipientName: 'Alex',
+          celebrationType: 'anniversary',
+          date: '2026-06-01',
+          daysUntil: 28,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+        {
+          id: 'dom_100',
+          recipientName: 'Sam',
+          celebrationType: 'birthday',
+          date: '2026-07-10',
+          daysUntil: 67,
+          source: 'dom',
+          dateSource: 'dom_parsed',
+        },
+        {
+          id: 'oauth_norm',
+          recipientName: '  Jordan   Lee ',
+          celebrationType: 'Birthday',
+          date: '2026-08-20',
+          daysUntil: 108,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+      ];
+
+      const incoming = [
+        // candId starts with exId + '_'
+        {
+          id: 'oauth_base_20260512T000000Z',
+          recipientName: 'Sarah K',
+          celebrationType: 'birthday',
+          rawTitle: "Sarah K's Birthday",
+          date: '',
+          dateSource: 'dom_unknown',
+          source: 'dom',
+        },
+        // exRecurring === candId
+        {
+          id: 'recur_master',
+          recipientName: 'Alex M',
+          celebrationType: 'anniversary',
+          rawTitle: "Alex M's Anniversary",
+          date: '2026-12-01',
+          dateSource: 'dom_parsed',
+          source: 'dom',
+        },
+        // Synthetic dom_ exact match preserving parsed date over dom_unknown
+        {
+          id: 'dom_100',
+          recipientName: 'Sam Updated',
+          celebrationType: 'birthday',
+          date: '',
+          dateSource: 'dom_unknown',
+          source: 'dom',
+        },
+        // Normalized name-type-date match
+        {
+          id: 'dom_other_999',
+          recipientName: 'jordan lee',
+          celebrationType: 'birthday',
+          rawTitle: "Jordan Lee's Birthday",
+          date: '2026-08-20',
+          dateSource: 'dom_parsed',
+          source: 'dom',
+        },
+        // Duplicate incoming entries in the same batch
+        {
+          id: 'fresh_dom_1',
+          recipientName: 'Taylor',
+          celebrationType: 'birthday',
+          date: '2026-09-01',
+          source: 'dom',
+          dateSource: 'dom_parsed',
+        },
+        {
+          id: 'fresh_dom_1_20260901T000000Z',
+          recipientName: 'Taylor Updated',
+          celebrationType: 'birthday',
+          date: '',
+          source: 'dom',
+          dateSource: 'dom_unknown',
+        },
+      ];
+
+      const merged = content.mergeDomCelebrationsWithCacheForTest(existing, incoming);
+      expect(merged).toHaveLength(5);
+      expect(merged[0]).toMatchObject({
+        id: 'oauth_base',
+        recipientName: 'Sarah K',
+        date: '2026-05-12',
+        daysUntil: 8,
+        source: 'oauth',
+        dateSource: 'oauth',
+      });
+      expect(merged[1]).toMatchObject({
+        id: 'recur_inst_20260601T000000Z',
+        recipientName: 'Alex M',
+        date: '2026-06-01',
+        daysUntil: 28,
+        source: 'oauth',
+      });
+      expect(merged[2]).toMatchObject({
+        id: 'dom_100',
+        recipientName: 'Sam Updated',
+        date: '2026-07-10',
+        dateSource: 'dom_parsed',
+      });
+      expect(merged[3]).toMatchObject({
+        id: 'oauth_norm',
+        rawTitle: "Jordan Lee's Birthday",
+        date: '2026-08-20',
+        daysUntil: 108,
+      });
+      expect(merged[4]).toMatchObject({
+        recipientName: 'Taylor Updated',
+        date: '2026-09-01',
+        dateSource: 'dom_parsed',
+      });
+    });
+
+    it('skips chrome.storage.local.set and full-array JSON.stringify when OAuth merge produces no changes', () => {
+      const datedOAuth = [
+        {
+          id: 'oauth_same_1',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah's Birthday",
+          date: '2026-05-12',
+          daysUntil: 8,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+      ];
+      env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuth;
+      content.resetOAuthCacheStateForTest('oauth_dated');
+
+      const setSpy = jest.spyOn(env.chrome.storage.local, 'set');
+      const stringifySpy = jest.spyOn(JSON, 'stringify');
+
+      try {
+        content.persistCelebrationsCacheForTest([
+          {
+            id: 'oauth_same_1',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            occasionCategory: 'birthday',
+            rawTitle: "Sarah's Birthday",
+            date: '',
+            dateSource: 'dom_unknown',
+            source: 'dom',
+          },
+        ]);
+
+        expect(setSpy).not.toHaveBeenCalled();
+        expect(stringifySpy).not.toHaveBeenCalled();
+      } finally {
+        setSpy.mockRestore();
+        stringifySpy.mockRestore();
+      }
+    });
+
+    it('runs at most one full-array JSON.stringify across persistCelebrationsCache and self-triggered chrome.storage.onChanged', () => {
+      const datedOAuth = [
+        {
+          id: 'oauth_existing_1',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          rawTitle: "Sarah's Birthday",
+          date: '2026-05-12',
+          daysUntil: 8,
+          source: 'oauth',
+          dateSource: 'oauth',
+        },
+      ];
+      env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuth;
+      content.resetOAuthCacheStateForTest('oauth_dated');
+
+      const setSpy = jest.spyOn(env.chrome.storage.local, 'set');
+      const stringifySpy = jest.spyOn(JSON, 'stringify');
+
+      try {
+        content.persistCelebrationsCacheForTest([
+          {
+            id: 'dom_brand_new_1',
+            recipientName: 'New Person',
+            celebrationType: 'birthday',
+            occasionCategory: 'birthday',
+            rawTitle: "New Person's Birthday",
+            date: '2026-06-15',
+            daysUntil: 42,
+            dateSource: 'dom_parsed',
+            source: 'dom',
+          },
+        ]);
+
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        const arrayStringifyCalls = stringifySpy.mock.calls.filter((call) =>
+          Array.isArray(call[0])
+        );
+        expect(arrayStringifyCalls.length).toBeLessThanOrEqual(1);
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(2);
+      } finally {
+        setSpy.mockRestore();
+        stringifySpy.mockRestore();
+      }
+    });
+  });
 });

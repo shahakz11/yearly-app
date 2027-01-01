@@ -180,6 +180,7 @@
     var cacheRefreshTimer = null;
     var activeObserverScheduleRefresh = null;
     var lastCachedCelebrationsSignature = null;
+    var pendingLocalCacheWriteList = null;
     var OAUTH_CACHE_STATUS_UNKNOWN = 'unknown';
     var OAUTH_CACHE_STATUS_DATED = 'oauth_dated';
     var OAUTH_CACHE_STATUS_DOM_FALLBACK = 'dom_fallback';
@@ -1507,9 +1508,19 @@
             ? OAUTH_CACHE_STATUS_DATED
             : OAUTH_CACHE_STATUS_DOM_FALLBACK;
           var prevStatus = setOAuthCacheStatus(nextStatus);
-          var nextSignature = serializeCelebrationsSignature(nextCached);
-          if (nextSignature !== lastCachedCelebrationsSignature) {
-            lastCachedCelebrationsSignature = null;
+          var matchedSelfWrite = false;
+          if (pendingLocalCacheWriteList !== null) {
+            matchedSelfWrite = arraysShallowEqualCelebrations(
+              cachedCelebrationsList,
+              pendingLocalCacheWriteList
+            );
+            pendingLocalCacheWriteList = null;
+          }
+          if (!matchedSelfWrite && lastCachedCelebrationsSignature !== null) {
+            var nextSignature = serializeCelebrationsSignature(nextCached);
+            if (nextSignature !== lastCachedCelebrationsSignature) {
+              lastCachedCelebrationsSignature = null;
+            }
           }
           if (
             prevStatus === OAUTH_CACHE_STATUS_DATED &&
@@ -2776,77 +2787,244 @@
         .replace(/\s+/g, ' ');
     }
 
-    function findMatchingCacheIndex(list, candidate) {
-      if (!Array.isArray(list) || list.length === 0 || !candidate) return -1;
+    function shallowEqualCelebration(a, b) {
+      if (a === b) return true;
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+      var aKeys = Object.keys(a);
+      var bKeys = Object.keys(b);
+      var aDefinedCount = 0;
+      for (var i = 0; i < aKeys.length; i++) {
+        var key = aKeys[i];
+        var aVal = a[key];
+        if (aVal === undefined) continue;
+        aDefinedCount += 1;
+        var bVal = b[key];
+        if (aVal === bVal) continue;
+        if (
+          aVal !== null &&
+          bVal !== null &&
+          typeof aVal === 'object' &&
+          typeof bVal === 'object'
+        ) {
+          if (JSON.stringify(aVal) === JSON.stringify(bVal)) continue;
+        }
+        return false;
+      }
+      var bDefinedCount = 0;
+      for (var j = 0; j < bKeys.length; j++) {
+        if (b[bKeys[j]] !== undefined) {
+          bDefinedCount += 1;
+        }
+      }
+      return aDefinedCount === bDefinedCount;
+    }
+
+    function arraysShallowEqualCelebrations(a, b) {
+      if (a === b) return true;
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!shallowEqualCelebration(a[i], b[i])) return false;
+      }
+      return true;
+    }
+
+    function getMergeNameTypeDateKey(item) {
+      if (!item) return '';
+      var name = normalizeMergeRecipient(item.recipientName);
+      var date = String(item.date || '').trim();
+      if (!name || !date) return '';
+      var type = String(item.celebrationType || '')
+        .trim()
+        .toLowerCase();
+      return name + '\x00' + type + '\x00' + date;
+    }
+
+    function setLowestCacheIndex(map, key, idx) {
+      if (!key) return;
+      var existingIdx = map.get(key);
+      if (existingIdx === undefined || idx < existingIdx) {
+        map.set(key, idx);
+      }
+    }
+
+    function indexCacheCelebrationEntry(index, item, idx) {
+      if (!item) return;
+      var exId = String(item.id || '').trim();
+      if (exId) {
+        setLowestCacheIndex(index.byId, exId, idx);
+        var pos = exId.indexOf('_', 1);
+        while (pos !== -1) {
+          setLowestCacheIndex(index.byIdPrefix, exId.slice(0, pos), idx);
+          pos = exId.indexOf('_', pos + 1);
+        }
+      }
+      var exRecurring = String(item.recurringEventId || '').trim();
+      if (exRecurring) {
+        setLowestCacheIndex(index.byRecurringId, exRecurring, idx);
+      }
+      var ntdKey = getMergeNameTypeDateKey(item);
+      if (ntdKey) {
+        setLowestCacheIndex(index.byNameTypeDate, ntdKey, idx);
+      }
+    }
+
+    function createCacheMergeIndex(list) {
+      var index = {
+        byId: new Map(),
+        byIdPrefix: new Map(),
+        byRecurringId: new Map(),
+        byNameTypeDate: new Map(),
+      };
+      if (!Array.isArray(list)) return index;
+      for (var i = 0; i < list.length; i++) {
+        indexCacheCelebrationEntry(index, list[i], i);
+      }
+      return index;
+    }
+
+    function updateCacheMergeIndexOnReplace(index, list, idx, prev, next) {
+      if (
+        prev &&
+        next &&
+        prev.id === next.id &&
+        prev.recurringEventId === next.recurringEventId &&
+        prev.recipientName === next.recipientName &&
+        prev.celebrationType === next.celebrationType &&
+        prev.date === next.date
+      ) {
+        return index;
+      }
+      var prevId = prev ? String(prev.id || '').trim() : '';
+      var nextId = next ? String(next.id || '').trim() : '';
+      var prevRecurring = prev ? String(prev.recurringEventId || '').trim() : '';
+      var nextRecurring = next ? String(next.recurringEventId || '').trim() : '';
+      var prevNtdKey = getMergeNameTypeDateKey(prev);
+      var nextNtdKey = getMergeNameTypeDateKey(next);
+
+      if (prevId === nextId && prevRecurring === nextRecurring && prevNtdKey === nextNtdKey) {
+        return index;
+      }
+
+      var stale = false;
+      if (prevId && prevId !== nextId) {
+        if (index.byId.get(prevId) === idx) {
+          stale = true;
+        } else {
+          var pos = prevId.indexOf('_', 1);
+          while (pos !== -1) {
+            if (index.byIdPrefix.get(prevId.slice(0, pos)) === idx) {
+              stale = true;
+              break;
+            }
+            pos = prevId.indexOf('_', pos + 1);
+          }
+        }
+      }
+      if (!stale && prevRecurring && prevRecurring !== nextRecurring) {
+        if (index.byRecurringId.get(prevRecurring) === idx) {
+          stale = true;
+        }
+      }
+      if (!stale && prevNtdKey && prevNtdKey !== nextNtdKey) {
+        if (index.byNameTypeDate.get(prevNtdKey) === idx) {
+          stale = true;
+        }
+      }
+
+      if (stale) {
+        return createCacheMergeIndex(list);
+      }
+
+      indexCacheCelebrationEntry(index, next, idx);
+      return index;
+    }
+
+    function findMatchingCacheIndexInIndex(index, candidate) {
+      if (!index || !candidate) return -1;
       var candId = String(candidate.id || '').trim();
       var candRecurring = String(candidate.recurringEventId || '').trim();
       var candIsSynthetic = candId.indexOf('dom_') === 0;
 
       if (candId && !candIsSynthetic) {
-        for (var i = 0; i < list.length; i++) {
-          var existing = list[i];
-          if (!existing) continue;
-          var exId = String(existing.id || '').trim();
-          var exRecurring = String(existing.recurringEventId || '').trim();
-          if (
-            (exId &&
-              (exId === candId ||
-                candId.indexOf(exId + '_') === 0 ||
-                exId.indexOf(candId + '_') === 0)) ||
-            (exRecurring && exRecurring === candId) ||
-            (candRecurring && exId && candRecurring === exId)
-          ) {
-            return i;
+        var bestIdx = -1;
+        var idx = index.byId.get(candId);
+        if (idx !== undefined) {
+          bestIdx = idx;
+        }
+
+        var pos = candId.indexOf('_', 1);
+        while (pos !== -1) {
+          var prefixIdx = index.byId.get(candId.slice(0, pos));
+          if (prefixIdx !== undefined && (bestIdx === -1 || prefixIdx < bestIdx)) {
+            bestIdx = prefixIdx;
+          }
+          pos = candId.indexOf('_', pos + 1);
+        }
+
+        var revPrefixIdx = index.byIdPrefix.get(candId);
+        if (revPrefixIdx !== undefined && (bestIdx === -1 || revPrefixIdx < bestIdx)) {
+          bestIdx = revPrefixIdx;
+        }
+
+        var recMatchIdx = index.byRecurringId.get(candId);
+        if (recMatchIdx !== undefined && (bestIdx === -1 || recMatchIdx < bestIdx)) {
+          bestIdx = recMatchIdx;
+        }
+
+        if (candRecurring) {
+          var candRecIdx = index.byId.get(candRecurring);
+          if (candRecIdx !== undefined && (bestIdx === -1 || candRecIdx < bestIdx)) {
+            bestIdx = candRecIdx;
           }
         }
+
+        if (bestIdx !== -1) {
+          return bestIdx;
+        }
       } else if (candId) {
-        for (var j = 0; j < list.length; j++) {
-          if (list[j] && String(list[j].id || '').trim() === candId) {
-            return j;
-          }
+        var syntheticIdx = index.byId.get(candId);
+        if (syntheticIdx !== undefined) {
+          return syntheticIdx;
         }
       }
 
-      var candName = normalizeMergeRecipient(candidate.recipientName);
-      var candType = String(candidate.celebrationType || '')
-        .trim()
-        .toLowerCase();
-      var candDate = String(candidate.date || '').trim();
-      if (candName && candDate) {
-        for (var k = 0; k < list.length; k++) {
-          var item = list[k];
-          if (!item) continue;
-          if (
-            normalizeMergeRecipient(item.recipientName) === candName &&
-            String(item.celebrationType || '')
-              .trim()
-              .toLowerCase() === candType &&
-            String(item.date || '').trim() === candDate
-          ) {
-            return k;
-          }
+      var candNtdKey = getMergeNameTypeDateKey(candidate);
+      if (candNtdKey) {
+        var ntdIdx = index.byNameTypeDate.get(candNtdKey);
+        if (ntdIdx !== undefined) {
+          return ntdIdx;
         }
       }
 
       return -1;
     }
 
-    function mergeDomCelebrationsWithCache(existingList, domList) {
-      var merged = Array.isArray(existingList)
-        ? existingList.filter(Boolean).map(function (item) {
-            return Object.assign({}, item);
-          })
-        : [];
+    function mergeDomCelebrationsWithCacheDetailed(existingList, domList) {
+      var merged = [];
+      if (Array.isArray(existingList)) {
+        for (var e = 0; e < existingList.length; e++) {
+          if (existingList[e]) {
+            merged.push(Object.assign({}, existingList[e]));
+          }
+        }
+      }
       var incoming = Array.isArray(domList) ? domList.filter(Boolean) : [];
+      var mergeIndex = createCacheMergeIndex(merged);
+      var changed = Array.isArray(existingList) && merged.length !== existingList.length;
 
       for (var i = 0; i < incoming.length; i++) {
         var domEv = incoming[i];
-        var matchIdx = findMatchingCacheIndex(merged, domEv);
+        var matchIdx = findMatchingCacheIndexInIndex(mergeIndex, domEv);
         if (matchIdx === -1) {
-          merged.push(Object.assign({}, domEv));
+          var newItem = Object.assign({}, domEv);
+          var newIdx = merged.length;
+          merged.push(newItem);
+          indexCacheCelebrationEntry(mergeIndex, newItem, newIdx);
+          changed = true;
           continue;
         }
         var existing = merged[matchIdx];
+        var nextItem;
         if (isDatedOAuthCelebration(existing)) {
           var mergedOAuth = Object.assign({}, existing);
           if (domEv.rawTitle && String(domEv.rawTitle).trim()) {
@@ -2871,7 +3049,7 @@
           if (existing.source !== undefined) {
             mergedOAuth.source = existing.source;
           }
-          merged[matchIdx] = mergedOAuth;
+          nextItem = mergedOAuth;
         } else {
           var mergedDom = Object.assign({}, existing, domEv);
           var incomingUndated = !domEv.date || domEv.dateSource === 'dom_unknown';
@@ -2880,11 +3058,29 @@
             mergedDom.daysUntil = existing.daysUntil;
             mergedDom.dateSource = existing.dateSource;
           }
-          merged[matchIdx] = mergedDom;
+          nextItem = mergedDom;
+        }
+        if (!shallowEqualCelebration(nextItem, existing)) {
+          changed = true;
+          merged[matchIdx] = nextItem;
+          mergeIndex = updateCacheMergeIndexOnReplace(
+            mergeIndex,
+            merged,
+            matchIdx,
+            existing,
+            nextItem
+          );
         }
       }
 
-      return merged;
+      return {
+        events: merged,
+        changed: changed,
+      };
+    }
+
+    function mergeDomCelebrationsWithCache(existingList, domList) {
+      return mergeDomCelebrationsWithCacheDetailed(existingList, domList).events;
     }
 
     function persistCelebrationsCache(celebrations, options) {
@@ -2907,14 +3103,16 @@
         return false;
       }
 
-      var rawSignature = serializeCelebrationsSignature(celebrations);
+      var rawSignature = null;
       if (
         !hasKnownDatedOAuthCache &&
         oauthCacheStatus !== OAUTH_CACHE_STATUS_DATED &&
-        rawSignature &&
-        rawSignature === lastCachedCelebrationsSignature
+        lastCachedCelebrationsSignature !== null
       ) {
-        return false;
+        rawSignature = serializeCelebrationsSignature(celebrations);
+        if (rawSignature && rawSignature === lastCachedCelebrationsSignature) {
+          return false;
+        }
       }
 
       if (chromeStorage.isAvailable('local', 'get')) {
@@ -2927,27 +3125,53 @@
           var existingHasDatedOAuth = hasDatedOAuthCache(existing);
           if (existingHasDatedOAuth && !allowMergeWithOAuth) {
             setOAuthCacheStatus(OAUTH_CACHE_STATUS_DATED);
-            lastCachedCelebrationsSignature = rawSignature;
+            lastCachedCelebrationsSignature =
+              rawSignature !== null ? rawSignature : serializeCelebrationsSignature(celebrations);
             return;
           }
-          var nextList = existingHasDatedOAuth
-            ? mergeDomCelebrationsWithCache(existing, celebrations)
-            : celebrations;
-          var nextStatus = hasDatedOAuthCache(nextList)
-            ? OAUTH_CACHE_STATUS_DATED
-            : OAUTH_CACHE_STATUS_DOM_FALLBACK;
-          setOAuthCacheStatus(nextStatus);
 
-          var nextSignature = serializeCelebrationsSignature(nextList);
-          var existingSignature = serializeCelebrationsSignature(existing);
-          if (nextSignature && nextSignature === existingSignature) {
-            cachedCelebrationsList = existing;
-            lastCachedCelebrationsSignature = nextSignature;
-            return;
+          var nextList;
+          if (existingHasDatedOAuth) {
+            var mergeResult = mergeDomCelebrationsWithCacheDetailed(existing, celebrations);
+            nextList = mergeResult.events;
+            var mergedStatus = hasDatedOAuthCache(nextList)
+              ? OAUTH_CACHE_STATUS_DATED
+              : OAUTH_CACHE_STATUS_DOM_FALLBACK;
+            setOAuthCacheStatus(mergedStatus);
+            if (!mergeResult.changed) {
+              cachedCelebrationsList = existing;
+              return;
+            }
+          } else {
+            nextList = celebrations;
+            var fallbackStatus = hasDatedOAuthCache(nextList)
+              ? OAUTH_CACHE_STATUS_DATED
+              : OAUTH_CACHE_STATUS_DOM_FALLBACK;
+            setOAuthCacheStatus(fallbackStatus);
+            if (arraysShallowEqualCelebrations(nextList, existing)) {
+              cachedCelebrationsList = existing;
+              lastCachedCelebrationsSignature =
+                rawSignature !== null ? rawSignature : serializeCelebrationsSignature(nextList);
+              return;
+            }
           }
+
+          var nextSignature =
+            nextList === celebrations && rawSignature !== null
+              ? rawSignature
+              : serializeCelebrationsSignature(nextList);
           cachedCelebrationsList = nextList;
           lastCachedCelebrationsSignature = nextSignature;
-          chromeStorage.set('local', { autogifter_cached_celebrations: nextList }, function () {});
+          pendingLocalCacheWriteList = nextList;
+          chromeStorage.set(
+            'local',
+            { autogifter_cached_celebrations: nextList },
+            function (writeRes) {
+              if (writeRes && !writeRes.ok && pendingLocalCacheWriteList === nextList) {
+                pendingLocalCacheWriteList = null;
+              }
+            }
+          );
         });
       }
 
@@ -2955,10 +3179,22 @@
         allowMergeWithOAuth && hasDatedOAuthCache(cachedCelebrationsList)
           ? mergeDomCelebrationsWithCache(cachedCelebrationsList, celebrations)
           : celebrations;
-      var fallbackSignature = serializeCelebrationsSignature(fallbackList);
+      var fallbackSignature =
+        fallbackList === celebrations && rawSignature !== null
+          ? rawSignature
+          : serializeCelebrationsSignature(fallbackList);
       cachedCelebrationsList = fallbackList;
       lastCachedCelebrationsSignature = fallbackSignature;
-      chromeStorage.set('local', { autogifter_cached_celebrations: fallbackList }, function () {});
+      pendingLocalCacheWriteList = fallbackList;
+      chromeStorage.set(
+        'local',
+        { autogifter_cached_celebrations: fallbackList },
+        function (writeRes) {
+          if (writeRes && !writeRes.ok && pendingLocalCacheWriteList === fallbackList) {
+            pendingLocalCacheWriteList = null;
+          }
+        }
+      );
       return true;
     }
 
@@ -7200,6 +7436,7 @@
     function initCalendarObserver(targetNode) {
       disconnectCalendarObservers();
       lastCachedCelebrationsSignature = null;
+      pendingLocalCacheWriteList = null;
 
       var adapter = getCalendarDomAdapter();
       var doc = typeof document !== 'undefined' ? document : null;
@@ -7735,6 +7972,7 @@
         oauthCacheStateVersion += 1;
         cachedCelebrationsList = [];
         lastCachedCelebrationsSignature = null;
+        pendingLocalCacheWriteList = null;
         var status =
           initialStatus === OAUTH_CACHE_STATUS_DATED ||
           initialStatus === OAUTH_CACHE_STATUS_DOM_FALLBACK ||
@@ -7752,6 +7990,8 @@
         };
       };
       exportedApi.loadCachedCelebrationsCacheForTest = loadCachedCelebrationsCache;
+      exportedApi.mergeDomCelebrationsWithCacheForTest = mergeDomCelebrationsWithCache;
+      exportedApi.persistCelebrationsCacheForTest = persistCelebrationsCache;
     }
 
     return exportedApi;
