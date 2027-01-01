@@ -143,6 +143,18 @@
       }
     }
 
+    function formatLabelInName(visibleLabel, contextSuffix) {
+      var a11y = getA11yHelpers();
+      if (a11y && typeof a11y.buildLabelInName === 'function') {
+        return a11y.buildLabelInName(visibleLabel, contextSuffix);
+      }
+      var cleanLabel = String(visibleLabel || '').trim();
+      var cleanSuffix = String(contextSuffix || '').trim();
+      if (!cleanLabel) return cleanSuffix;
+      if (!cleanSuffix) return cleanLabel;
+      return cleanLabel.replace(/:+$/, '').trim() + ': ' + cleanSuffix;
+    }
+
     function getAriaCompositeController() {
       if (typeof AutoGifterAriaCompositeController !== 'undefined')
         return AutoGifterAriaCompositeController;
@@ -5314,8 +5326,12 @@
           confirmDeleteBtn.type = 'button';
           confirmDeleteBtn.className = 'btn-confirm-delete';
           confirmDeleteBtn.dataset.action = 'confirm-delete';
-          confirmDeleteBtn.textContent = recurringFlag ? 'Delete Series' : 'Confirm Delete';
-          confirmDeleteBtn.setAttribute('aria-label', 'Confirm delete ' + displayLabel);
+          var confirmDeleteLabel = recurringFlag ? 'Delete Series' : 'Confirm Delete';
+          confirmDeleteBtn.textContent = confirmDeleteLabel;
+          confirmDeleteBtn.setAttribute(
+            'aria-label',
+            formatLabelInName(confirmDeleteLabel, displayLabel)
+          );
 
           var cancelDeleteBtn = document.createElement('button');
           cancelDeleteBtn.type = 'button';
@@ -5690,11 +5706,9 @@
           deleteBtn.type = 'button';
           deleteBtn.className = 'btn-inline-delete';
           deleteBtn.dataset.action = 'delete-event';
-          deleteBtn.textContent = isCompanionEdit ? 'Delete Copy' : 'Delete Event';
-          deleteBtn.setAttribute(
-            'aria-label',
-            (isCompanionEdit ? 'Delete reminder copy for ' : 'Delete ') + displayLabel
-          );
+          var deleteBtnLabel = isCompanionEdit ? 'Delete Copy' : 'Delete Event';
+          deleteBtn.textContent = deleteBtnLabel;
+          deleteBtn.setAttribute('aria-label', formatLabelInName(deleteBtnLabel, displayLabel));
           actionRow.appendChild(deleteBtn);
           form.appendChild(actionRow);
 
@@ -5975,7 +5989,7 @@
                 openCalLinkComp.textContent = '↗ Open in Calendar';
                 openCalLinkComp.setAttribute(
                   'aria-label',
-                  'Open ' + dismissTitle + ' in Google Calendar'
+                  formatLabelInName('Open in Calendar', dismissTitle + ' (Google Calendar)')
                 );
                 roCopyActions.appendChild(openCalLinkComp);
                 actionsRow.appendChild(roCopyActions);
@@ -6036,7 +6050,7 @@
               openCalLink.textContent = '↗ Open in Calendar';
               openCalLink.setAttribute(
                 'aria-label',
-                'Open ' + dismissTitle + ' in Google Calendar'
+                formatLabelInName('Open in Calendar', dismissTitle + ' (Google Calendar)')
               );
 
               var openContactsLink = document.createElement('a');

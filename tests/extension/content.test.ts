@@ -4770,6 +4770,159 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     });
   });
 
+  describe('Base64 DOM event ID decoding, reminder suppression, and legacy sent-state matching', () => {
+    it('decodes standard, URL-safe, unpadded, and plain-text event IDs via decodeDomEventId', () => {
+      const primaryB64 = Buffer.from('evt-prim-1 alice@gmail.com').toString('base64');
+      expect(content.decodeDomEventId(primaryB64)).toEqual({
+        eventId: 'evt-prim-1',
+        calendarId: 'alice@gmail.com',
+        rawDomEventId: primaryB64,
+      });
+
+      const secondaryUrlSafe = Buffer.from('evt-sec-2 team@group.calendar.google.com')
+        .toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+      expect(content.decodeDomEventId(secondaryUrlSafe)).toEqual({
+        eventId: 'evt-sec-2',
+        calendarId: 'team@group.calendar.google.com',
+        rawDomEventId: secondaryUrlSafe,
+      });
+
+      const contactsB64 = Buffer.from(
+        'evt-bday-3 addressbook#contacts@group.v.calendar.google.com'
+      ).toString('base64');
+      expect(content.decodeDomEventId(contactsB64)).toEqual({
+        eventId: 'evt-bday-3',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        rawDomEventId: contactsB64,
+      });
+
+      expect(content.decodeDomEventId('plain-event-id')).toEqual({
+        eventId: 'plain-event-id',
+        calendarId: '',
+        rawDomEventId: 'plain-event-id',
+      });
+    });
+
+    it('sends decoded eventId, real calendarId, and isReadOnly to SUPPRESS_EVENT_REMINDERS and RESTORE_EVENT_REMINDERS', async () => {
+      const b64Id = Buffer.from('evt-rem-99 family@group.calendar.google.com').toString('base64');
+      const sentMessages: any[] = [];
+      const origSendMessage = env.chrome.runtime.sendMessage;
+
+      env.chrome.runtime.sendMessage = jest.fn((msg: any, cb?: any) => {
+        sentMessages.push(msg);
+        if (msg.type === 'RESOLVE_CELEBRATION_EVENT') {
+          if (cb) {
+            cb({
+              ok: true,
+              source: 'api',
+              celebration: {
+                id: 'evt-rem-99',
+                calendarId: 'family@group.calendar.google.com',
+                isReadOnly: false,
+              },
+            });
+          }
+          return;
+        }
+        if (cb) cb({ ok: true });
+      });
+
+      try {
+        const container = env.document.createElement('div');
+        const chip = env.document.createElement('div');
+        chip.setAttribute('data-eventid', b64Id);
+        chip.setAttribute('aria-label', "Nora's Birthday, May 18, 2026");
+        container.appendChild(chip);
+        env.document.body.appendChild(container);
+
+        const badge = content.injectBadge(
+          chip,
+          { recipientName: 'Nora', celebrationType: 'birthday', confidenceScore: 95 },
+          "Nora's Birthday",
+          { extracted: true, date: '2026-05-18', daysUntil: 4 }
+        );
+        badge.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 15));
+
+        const modal = getModalFromShadow();
+        const markSentBtn = modal?.querySelector('.autogifter-btn-mark-sent') as any;
+        expect(markSentBtn).toBeTruthy();
+        markSentBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+
+        const suppressMsg = sentMessages.find((m) => m.type === 'SUPPRESS_EVENT_REMINDERS');
+        expect(suppressMsg).toBeTruthy();
+        expect(suppressMsg.event.id).toBe('evt-rem-99');
+        expect(suppressMsg.event.calendarId).toBe('family@group.calendar.google.com');
+        expect(suppressMsg.event.isReadOnly).toBe(false);
+
+        const undoBtn = modal?.querySelector('.autogifter-btn-undo-sent') as any;
+        expect(undoBtn).toBeTruthy();
+        undoBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+
+        const restoreMsg = sentMessages.find((m) => m.type === 'RESTORE_EVENT_REMINDERS');
+        expect(restoreMsg).toBeTruthy();
+        expect(restoreMsg.event.id).toBe('evt-rem-99');
+        expect(restoreMsg.event.calendarId).toBe('family@group.calendar.google.com');
+        expect(restoreMsg.event.isReadOnly).toBe(false);
+      } finally {
+        env.chrome.runtime.sendMessage = origSendMessage;
+      }
+    });
+
+    it('matches badge sent state against gift history entries using either decoded eventId or legacy raw base64 IDs', () => {
+      const legacyRawId = Buffer.from('evt-legacy-1 user@gmail.com').toString('base64');
+      const decodedRawId = Buffer.from('evt-decoded-2 user@gmail.com').toString('base64');
+
+      const giftHistory = [
+        {
+          eventId: legacyRawId,
+          recipientName: 'Different Name',
+          eventDate: '2026-07-01',
+          year: 2026,
+          status: 'sent',
+        },
+        {
+          eventId: 'evt-decoded-2',
+          recipientName: 'Other Name',
+          eventDate: '2026-07-02',
+          year: 2026,
+          status: 'sent',
+        },
+      ];
+      env.chrome.storage.local.set({ autogifter_gift_history: giftHistory });
+
+      const container = env.document.createElement('div');
+      const chipLegacy = env.document.createElement('div');
+      chipLegacy.setAttribute('data-eventid', legacyRawId);
+      const chipDecoded = env.document.createElement('div');
+      chipDecoded.setAttribute('data-eventid', decodedRawId);
+      container.appendChild(chipLegacy);
+      container.appendChild(chipDecoded);
+      env.document.body.appendChild(container);
+
+      const badgeLegacy = content.injectBadge(
+        chipLegacy,
+        { recipientName: 'Legacy Person', celebrationType: 'birthday', confidenceScore: 90 },
+        "Legacy Person's Birthday",
+        { extracted: true, date: '2026-07-01', daysUntil: 10 }
+      );
+      const badgeDecoded = content.injectBadge(
+        chipDecoded,
+        { recipientName: 'Decoded Person', celebrationType: 'birthday', confidenceScore: 90 },
+        "Decoded Person's Birthday",
+        { extracted: true, date: '2026-07-02', daysUntil: 11 }
+      );
+
+      expect(badgeLegacy.getAttribute('data-gift-sent')).toBe('true');
+      expect(badgeDecoded.getAttribute('data-gift-sent')).toBe('true');
+    });
+  });
+
   describe('Live Calendar DOM theme MutationObserver', () => {
     it('watches class, style, and data-theme on documentElement, body, and [role="main"] with subtree:false and updates tracked badges and open modal on rAF', () => {
       const origMutationObserver = (global as any).MutationObserver;

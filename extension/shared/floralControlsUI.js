@@ -116,6 +116,38 @@
       };
     }
 
+    function getA11yHelpers() {
+      if (typeof window !== 'undefined' && window.AutoGifterA11yHelpers) {
+        return window.AutoGifterA11yHelpers;
+      }
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterA11yHelpers) {
+        return globalThis.AutoGifterA11yHelpers;
+      }
+      try {
+        return require('./a11yHelpers.js');
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    function formatLabelInName(visibleLabel, contextSuffix) {
+      var a11y = getA11yHelpers();
+      if (a11y && typeof a11y.buildLabelInName === 'function') {
+        return a11y.buildLabelInName(visibleLabel, contextSuffix);
+      }
+      var cleanLabel = String(visibleLabel || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/:+$/, '')
+        .trim();
+      var cleanSuffix = String(contextSuffix || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!cleanLabel) return cleanSuffix;
+      if (!cleanSuffix) return cleanLabel;
+      return cleanLabel + ': ' + cleanSuffix;
+    }
+
     function createFloralControlsController(options) {
       var opts = options && typeof options === 'object' ? options : {};
       var core = opts.core || null;
@@ -226,6 +258,7 @@
       var zipInput = document.createElement('input');
       if (zipInputId) {
         zipInput.id = zipInputId;
+        zipLabel.htmlFor = zipInputId;
       }
       zipInput.type = 'text';
       zipInput.className = clsZipInput;
@@ -234,7 +267,10 @@
       zipInput.value = getDeliveryZip();
       zipInput.setAttribute(
         'aria-label',
-        'Recipient delivery ZIP or postal code for ' + recipientName
+        formatLabelInName(
+          zipLabelText,
+          'recipient delivery ZIP or postal code for ' + recipientName
+        )
       );
 
       var zipSaveBtn = document.createElement('button');

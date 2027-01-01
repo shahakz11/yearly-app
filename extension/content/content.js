@@ -120,6 +120,18 @@
       }
     }
 
+    function formatLabelInName(visibleLabel, contextSuffix) {
+      var a11y = getA11yHelpers();
+      if (a11y && typeof a11y.buildLabelInName === 'function') {
+        return a11y.buildLabelInName(visibleLabel, contextSuffix);
+      }
+      var cleanLabel = String(visibleLabel || '').trim();
+      var cleanSuffix = String(contextSuffix || '').trim();
+      if (!cleanLabel) return cleanSuffix;
+      if (!cleanSuffix) return cleanLabel;
+      return cleanLabel.replace(/:+$/, '').trim() + ': ' + cleanSuffix;
+    }
+
     function getAriaCompositeController() {
       if (typeof AutoGifterAriaCompositeController !== 'undefined')
         return AutoGifterAriaCompositeController;
@@ -322,6 +334,126 @@
 
     var GIFT_HISTORY_KEY = 'autogifter_gift_history';
     var cachedGiftHistory = [];
+    var CACHED_CELEBRATIONS_KEY = 'autogifter_cached_celebrations';
+    var cachedCelebrationsList = [];
+
+    function decodeDomEventId(rawValue) {
+      var adapter = null;
+      try {
+        adapter = getCalendarDomAdapter();
+      } catch (_) {}
+      if (adapter && typeof adapter.decodeCalendarDomEventId === 'function') {
+        return adapter.decodeCalendarDomEventId(rawValue);
+      }
+      var raw = rawValue === null || rawValue === undefined ? '' : String(rawValue).trim();
+      return { eventId: raw, calendarId: '', rawDomEventId: raw };
+    }
+
+    function readLocalCachedCelebrationsSync() {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          var raw = localStorage.getItem(CACHED_CELEBRATIONS_KEY);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function loadCachedCelebrationsCache() {
+      var local = readLocalCachedCelebrationsSync();
+      if (Array.isArray(local)) {
+        cachedCelebrationsList = local;
+        hasKnownDatedOAuthCache = hasDatedOAuthCache(local);
+      }
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        chromeStorage.get('local', [CACHED_CELEBRATIONS_KEY], function (res) {
+          if (!res.ok) return;
+          if (res.data && Array.isArray(res.data[CACHED_CELEBRATIONS_KEY])) {
+            cachedCelebrationsList = res.data[CACHED_CELEBRATIONS_KEY];
+            hasKnownDatedOAuthCache = hasDatedOAuthCache(cachedCelebrationsList);
+          }
+        });
+      }
+    }
+
+    function getActiveCachedCelebrationsList() {
+      var syncFromChrome = null;
+      var chromeStorage = getChromeStorage();
+      if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        chromeStorage.get('local', [CACHED_CELEBRATIONS_KEY], function (res) {
+          if (!res.ok) return;
+          if (res.data && Array.isArray(res.data[CACHED_CELEBRATIONS_KEY])) {
+            syncFromChrome = res.data[CACHED_CELEBRATIONS_KEY];
+            cachedCelebrationsList = syncFromChrome;
+          }
+        });
+      }
+      if (Array.isArray(syncFromChrome) && syncFromChrome.length > 0) {
+        return syncFromChrome;
+      }
+      if (Array.isArray(cachedCelebrationsList) && cachedCelebrationsList.length > 0) {
+        return cachedCelebrationsList;
+      }
+      var storage = getStorageHelper();
+      if (storage && typeof storage.getCachedCelebrations === 'function') {
+        var fromStorage = storage.getCachedCelebrations();
+        if (Array.isArray(fromStorage) && fromStorage.length > 0) {
+          return fromStorage;
+        }
+      }
+      var local = readLocalCachedCelebrationsSync();
+      if (Array.isArray(local) && local.length > 0) {
+        cachedCelebrationsList = local;
+        return local;
+      }
+      return cachedCelebrationsList;
+    }
+
+    function findCachedCelebrationForEvent(eventId, calendarId, rawDomEventId) {
+      var list = getActiveCachedCelebrationsList();
+      if (!Array.isArray(list) || list.length === 0) return null;
+      var targetId = String(eventId || '').trim();
+      var targetRawId = String(rawDomEventId || '').trim();
+      var targetCal = String(calendarId || '')
+        .trim()
+        .toLowerCase();
+      if (!targetId && !targetRawId) return null;
+
+      var fallbackMatch = null;
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        if (!item) continue;
+        var itemId = String(item.id || '').trim();
+        var itemMasterId = String(item.recurringEventId || '').trim();
+        var idMatches =
+          (targetId &&
+            (itemId === targetId ||
+              (itemMasterId && itemMasterId === targetId) ||
+              (itemId && targetId.indexOf(itemId + '_') === 0) ||
+              (itemId && itemId.indexOf(targetId + '_') === 0))) ||
+          (targetRawId && itemId === targetRawId);
+        if (!idMatches) continue;
+        var itemCal = String(item.calendarId || '')
+          .trim()
+          .toLowerCase();
+        if (
+          !targetCal ||
+          targetCal === 'primary' ||
+          itemCal === targetCal ||
+          itemCal === 'primary'
+        ) {
+          return item;
+        }
+        if (!fallbackMatch) {
+          fallbackMatch = item;
+        }
+      }
+      return fallbackMatch;
+    }
 
     function getStorageHelper() {
       if (typeof AutoGifterStorage !== 'undefined') return AutoGifterStorage;
@@ -363,7 +495,13 @@
 
       var recId = String(record.eventId || '').trim();
       var targetId = String(target.eventId || target.id || '').trim();
+      var targetRawId = String(target.rawEventId || target.rawDomEventId || '').trim();
       if (recId && targetId && recId === targetId) return true;
+      if (recId && targetRawId && recId === targetRawId) return true;
+      if (recId && targetId) {
+        var decodedRec = decodeDomEventId(recId);
+        if (decodedRec && decodedRec.eventId && decodedRec.eventId === targetId) return true;
+      }
 
       var recName = String(record.recipientName || '')
         .trim()
@@ -769,6 +907,16 @@
         if (foundViaStorage) return foundViaStorage;
         var foundDefault = storage.getGiftSentRecord(query);
         if (foundDefault) return foundDefault;
+        if (query.rawEventId && query.rawEventId !== query.eventId) {
+          var legacyQuery = Object.assign({}, query, { eventId: query.rawEventId });
+          var foundLegacyViaStorage = storage.getGiftSentRecord(
+            legacyQuery,
+            getActiveGiftHistoryList()
+          );
+          if (foundLegacyViaStorage) return foundLegacyViaStorage;
+          var foundLegacyDefault = storage.getGiftSentRecord(legacyQuery);
+          if (foundLegacyDefault) return foundLegacyDefault;
+        }
       }
       var list = getActiveGiftHistoryList();
       for (var i = 0; i < list.length; i++) {
@@ -860,9 +1008,14 @@
 
     async function markGiftSentFromModal(payload) {
       var storage = getStorageHelper();
+      var decoded = decodeDomEventId(payload.eventId || '');
+      var resolvedEventId = decoded.eventId || String(payload.eventId || '').trim();
+      var resolvedCalendarId =
+        String(payload.calendarId || decoded.calendarId || 'primary').trim() || 'primary';
+      var isReadOnly = Boolean(payload.isReadOnly);
       var entry = {
-        eventId: String(payload.eventId || '').trim(),
-        calendarId: String(payload.calendarId || 'primary').trim(),
+        eventId: resolvedEventId,
+        calendarId: resolvedCalendarId,
         recipientName: String(payload.recipientName || 'Friend').trim(),
         celebrationType: String(payload.celebrationType || 'birthday').trim(),
         eventDate: String(payload.eventDate || '').trim(),
@@ -878,6 +1031,7 @@
           {
             id: entry.eventId,
             calendarId: entry.calendarId,
+            isReadOnly: isReadOnly,
             recipientName: entry.recipientName,
             celebrationType: entry.celebrationType,
             date: entry.eventDate,
@@ -892,13 +1046,17 @@
       }
 
       var filtered = getActiveGiftHistoryList().filter(function (rec) {
-        return !matchesGiftRecord(rec, entry);
+        return !matchesGiftRecord(
+          rec,
+          Object.assign({}, entry, { rawEventId: payload.rawEventId || decoded.rawDomEventId })
+        );
       });
       filtered.unshift(entry);
       await persistGiftHistoryFromContent(filtered);
       notifyBackgroundReminderUpdate('SUPPRESS_EVENT_REMINDERS', {
         id: entry.eventId,
         calendarId: entry.calendarId,
+        isReadOnly: isReadOnly,
         recipientName: entry.recipientName,
         date: entry.eventDate,
       });
@@ -908,9 +1066,15 @@
 
     async function undoGiftSentFromModal(payload) {
       var storage = getStorageHelper();
+      var decoded = decodeDomEventId(payload.eventId || '');
+      var resolvedEventId = decoded.eventId || String(payload.eventId || '').trim();
+      var resolvedCalendarId =
+        String(payload.calendarId || decoded.calendarId || 'primary').trim() || 'primary';
+      var isReadOnly = Boolean(payload.isReadOnly);
       var query = {
-        eventId: String(payload.eventId || '').trim(),
-        calendarId: String(payload.calendarId || 'primary').trim(),
+        eventId: resolvedEventId,
+        rawEventId: payload.rawEventId || decoded.rawDomEventId || '',
+        calendarId: resolvedCalendarId,
         recipientName: String(payload.recipientName || 'Friend').trim(),
         eventDate: String(payload.eventDate || '').trim(),
         year: resolveEventYear(payload),
@@ -921,6 +1085,7 @@
           {
             id: query.eventId,
             calendarId: query.calendarId,
+            isReadOnly: isReadOnly,
             recipientName: query.recipientName,
             date: query.eventDate,
           },
@@ -940,6 +1105,7 @@
       notifyBackgroundReminderUpdate('RESTORE_EVENT_REMINDERS', {
         id: query.eventId,
         calendarId: query.calendarId,
+        isReadOnly: isReadOnly,
         recipientName: query.recipientName,
         date: query.eventDate,
       });
@@ -978,6 +1144,7 @@
         if (!badge || !badge.dataset) continue;
         var sentRecord = findGiftSentRecordForEvent({
           eventId: badge.dataset.eventId || '',
+          rawEventId: badge.dataset.rawEventId || '',
           recipientName: badge.dataset.recipientName || '',
           eventDate: badge.dataset.eventDate || '',
         });
@@ -1299,6 +1466,7 @@
         }
         if (changes && changes.autogifter_cached_celebrations) {
           var nextCached = changes.autogifter_cached_celebrations.newValue;
+          cachedCelebrationsList = Array.isArray(nextCached) ? nextCached : [];
           hasKnownDatedOAuthCache = hasDatedOAuthCache(nextCached);
           var nextSignature = serializeCelebrationsSignature(nextCached);
           if (nextSignature !== lastCachedCelebrationsSignature) {
@@ -1312,6 +1480,7 @@
     loadConfiguredReminders();
     loadIgnoredEvents();
     loadGiftHistoryCache();
+    loadCachedCelebrationsCache();
     loadRecipientProfilesCache();
 
     var WEEKDAY_NAMES_PATTERN =
@@ -2202,10 +2371,12 @@
 
       var existingBadge = findBadgeForChip(chip);
       if (existingBadge) {
-        var existingEventId =
+        var existingRawEventId =
           typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') || '' : '';
+        var decodedExisting = decodeDomEventId(existingRawEventId);
         var existingSentRecord = findGiftSentRecordForEvent({
-          eventId: existingEventId,
+          eventId: decodedExisting.eventId,
+          rawEventId: decodedExisting.rawDomEventId,
           recipientName: classification.recipientName || '',
           eventDate:
             eventDateInfo && eventDateInfo.extracted
@@ -2224,10 +2395,12 @@
 
       var chipKey = getChipBadgeKey(chip);
       var dateInfo = eventDateInfo || extractEventDateFromChip(chip);
-      var chipEventId =
+      var rawChipEventId =
         typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') || '' : '';
+      var decodedChipEvent = decodeDomEventId(rawChipEventId);
       var sentRecord = findGiftSentRecordForEvent({
-        eventId: chipEventId,
+        eventId: decodedChipEvent.eventId,
+        rawEventId: decodedChipEvent.rawDomEventId,
         recipientName: classification.recipientName || '',
         eventDate: dateInfo && dateInfo.extracted ? dateInfo.date : '',
       });
@@ -2244,7 +2417,11 @@
       iconSpan.textContent = '🎁';
       badge.appendChild(iconSpan);
 
-      badge.dataset.eventId = chipEventId;
+      badge.dataset.eventId = decodedChipEvent.eventId;
+      badge.dataset.rawEventId = decodedChipEvent.rawDomEventId;
+      if (decodedChipEvent.calendarId) {
+        badge.dataset.calendarId = decodedChipEvent.calendarId;
+      }
       badge.dataset.recipientName = classification.recipientName || '';
       badge.dataset.celebrationType = classification.celebrationType || '';
       badge.dataset.occasionCategory = classification.occasionCategory || '';
@@ -2268,10 +2445,19 @@
       badge.addEventListener('click', function (e) {
         e.stopPropagation();
         e.preventDefault();
-        var chipEventId =
+        var clickRawEventId =
           typeof chip.getAttribute === 'function' ? chip.getAttribute('data-eventid') || '' : '';
-        openGiftModal({
-          eventId: chipEventId,
+        var decodedClick = decodeDomEventId(clickRawEventId);
+        var cachedMatch = findCachedCelebrationForEvent(
+          decodedClick.eventId,
+          decodedClick.calendarId,
+          decodedClick.rawDomEventId
+        );
+        var modalParams = {
+          eventId: (cachedMatch && cachedMatch.id) || decodedClick.eventId,
+          rawEventId: decodedClick.rawDomEventId,
+          calendarId:
+            (cachedMatch && cachedMatch.calendarId) || decodedClick.calendarId || undefined,
           chipElement: chip,
           recipientName: classification.recipientName || 'Friend',
           celebrationType: classification.celebrationType || 'birthday',
@@ -2283,10 +2469,41 @@
           milestoneLabel: classification.milestoneLabel,
           isMilestone: classification.isMilestone,
           rawTitle: rawTitle,
-          eventDate: dateInfo && dateInfo.extracted ? dateInfo.date : undefined,
-          daysUntil: dateInfo && dateInfo.extracted ? dateInfo.daysUntil : undefined,
+          eventDate:
+            dateInfo && dateInfo.extracted
+              ? dateInfo.date
+              : cachedMatch && cachedMatch.date
+                ? cachedMatch.date
+                : undefined,
+          daysUntil:
+            dateInfo && dateInfo.extracted
+              ? dateInfo.daysUntil
+              : cachedMatch && typeof cachedMatch.daysUntil === 'number'
+                ? cachedMatch.daysUntil
+                : undefined,
           triggerElement: badge,
-        });
+        };
+        if (cachedMatch) {
+          modalParams.isReadOnly = Boolean(cachedMatch.isReadOnly);
+          modalParams.recurringEventId = cachedMatch.recurringEventId || null;
+          modalParams.recurrence = Array.isArray(cachedMatch.recurrence)
+            ? cachedMatch.recurrence.slice()
+            : null;
+          modalParams.description =
+            typeof cachedMatch.description === 'string' ? cachedMatch.description : '';
+          modalParams.hasYearlyLinks = Boolean(cachedMatch.hasYearlyLinks);
+          if (cachedMatch.htmlLink) {
+            modalParams.htmlLink = cachedMatch.htmlLink;
+          }
+          if (cachedMatch.start) {
+            modalParams.start = cachedMatch.start;
+          }
+          if (cachedMatch.end) {
+            modalParams.end = cachedMatch.end;
+          }
+          modalParams._hydratedFromCache = true;
+        }
+        openGiftModal(modalParams);
       });
 
       chip.parentNode.insertBefore(badge, getNextSiblingNode(chip));
@@ -3515,9 +3732,28 @@
       var standardAmounts =
         core && Array.isArray(core.STANDARD_AMOUNTS) ? core.STANDARD_AMOUNTS : [15, 25, 50, 100];
       var affiliateId = getConfiguredAffiliateId(core, params.affiliateId);
-      var eventIdParam = params.eventId || params.id || '';
-      var calendarIdParam = params.calendarId || 'primary';
-      var eventDateParam = params.eventDate || params.date || '';
+      var rawEventIdInput = params.eventId || params.id || '';
+      var decodedEventInput = decodeDomEventId(rawEventIdInput);
+      var rawDomEventIdParam = params.rawEventId || decodedEventInput.rawDomEventId || '';
+      var cachedCelebration = params._hydratedFromCache
+        ? null
+        : findCachedCelebrationForEvent(
+            decodedEventInput.eventId,
+            params.calendarId || decodedEventInput.calendarId,
+            rawDomEventIdParam
+          );
+      var eventIdParam = (cachedCelebration && cachedCelebration.id) || decodedEventInput.eventId;
+      var calendarIdParam =
+        params.calendarId ||
+        (cachedCelebration && cachedCelebration.calendarId) ||
+        decodedEventInput.calendarId ||
+        'primary';
+      var eventDateParam =
+        params.eventDate || params.date || (cachedCelebration && cachedCelebration.date) || '';
+      var hasResolvedMetadata = Boolean(
+        params._hydratedFromCache || cachedCelebration || typeof params.isReadOnly === 'boolean'
+      );
+      var metadataResolvePromise = null;
       var fallbackModalMeta =
         params.milestoneNumber === undefined &&
         params.milestoneLabel === undefined &&
@@ -3549,6 +3785,7 @@
       var nowParam = params.now;
       var modalSentRecord = findGiftSentRecordForEvent({
         eventId: eventIdParam,
+        rawEventId: rawDomEventIdParam,
         recipientName: recipientName,
         eventDate: eventDateParam,
       });
@@ -3717,12 +3954,17 @@
           ev.stopPropagation();
           quickLogBtn.disabled = true;
           quickLogBtn.textContent = 'Saving...';
+          if (metadataResolvePromise) {
+            await metadataResolvePromise;
+          }
           modalSentRecord = await markGiftSentFromModal({
-            eventId: eventIdParam,
-            calendarId: calendarIdParam,
+            eventId: modalEventState.id,
+            rawEventId: rawDomEventIdParam,
+            calendarId: modalEventState.calendarId,
+            isReadOnly: modalEventState.isReadOnly,
             recipientName: recipientName,
             celebrationType: celebrationType,
-            eventDate: eventDateParam,
+            eventDate: modalEventState.date || eventDateParam,
             giftName: bouquetName || '',
             brand: 'FloristOne',
           });
@@ -3755,11 +3997,16 @@
             ev.stopPropagation();
             undoBtn.disabled = true;
             undoBtn.textContent = 'Undoing...';
+            if (metadataResolvePromise) {
+              await metadataResolvePromise;
+            }
             await undoGiftSentFromModal({
-              eventId: eventIdParam,
-              calendarId: calendarIdParam,
+              eventId: modalEventState.id,
+              rawEventId: rawDomEventIdParam,
+              calendarId: modalEventState.calendarId,
+              isReadOnly: modalEventState.isReadOnly,
               recipientName: recipientName,
-              eventDate: eventDateParam,
+              eventDate: modalEventState.date || eventDateParam,
             });
             modalSentRecord = null;
             renderGiftStatusBar();
@@ -3785,12 +4032,17 @@
             ev.stopPropagation();
             markBtn.disabled = true;
             markBtn.textContent = 'Saving...';
+            if (metadataResolvePromise) {
+              await metadataResolvePromise;
+            }
             modalSentRecord = await markGiftSentFromModal({
-              eventId: eventIdParam,
-              calendarId: calendarIdParam,
+              eventId: modalEventState.id,
+              rawEventId: rawDomEventIdParam,
+              calendarId: modalEventState.calendarId,
+              isReadOnly: modalEventState.isReadOnly,
               recipientName: recipientName,
               celebrationType: celebrationType,
-              eventDate: eventDateParam,
+              eventDate: modalEventState.date || eventDateParam,
               giftName: selectedItem && selectedItem.name ? selectedItem.name : '',
               brand: 'FloristOne',
             });
@@ -5575,12 +5827,35 @@
         celebrationType: celebrationType,
         occasionCategory: occasionCategory,
         date: eventDateParam,
-        description: typeof params.description === 'string' ? params.description : '',
-        recurringEventId: params.recurringEventId || null,
-        recurrence: Array.isArray(params.recurrence) ? params.recurrence.slice() : null,
-        isReadOnly: Boolean(params.isReadOnly),
-        hasYearlyLinks: Boolean(params.hasYearlyLinks),
-        htmlLink: params.htmlLink || 'https://calendar.google.com/',
+        start: params.start || (cachedCelebration && cachedCelebration.start) || null,
+        end: params.end || (cachedCelebration && cachedCelebration.end) || null,
+        description:
+          typeof params.description === 'string'
+            ? params.description
+            : cachedCelebration && typeof cachedCelebration.description === 'string'
+              ? cachedCelebration.description
+              : '',
+        recurringEventId:
+          params.recurringEventId !== undefined
+            ? params.recurringEventId
+            : (cachedCelebration && cachedCelebration.recurringEventId) || null,
+        recurrence: Array.isArray(params.recurrence)
+          ? params.recurrence.slice()
+          : cachedCelebration && Array.isArray(cachedCelebration.recurrence)
+            ? cachedCelebration.recurrence.slice()
+            : null,
+        isReadOnly:
+          typeof params.isReadOnly === 'boolean'
+            ? params.isReadOnly
+            : Boolean(cachedCelebration && cachedCelebration.isReadOnly),
+        hasYearlyLinks:
+          params.hasYearlyLinks !== undefined
+            ? Boolean(params.hasYearlyLinks)
+            : Boolean(cachedCelebration && cachedCelebration.hasYearlyLinks),
+        htmlLink:
+          params.htmlLink ||
+          (cachedCelebration && cachedCelebration.htmlLink) ||
+          'https://calendar.google.com/',
       };
 
       var modalUndoBanner = document.createElement('div');
@@ -5852,7 +6127,10 @@
         delTriggerBtn.className = 'autogifter-btn-modal-delete';
         delTriggerBtn.dataset.action = 'modal-delete-event';
         delTriggerBtn.textContent = 'Delete Event';
-        delTriggerBtn.setAttribute('aria-label', 'Delete ' + modalEventState.rawTitle);
+        delTriggerBtn.setAttribute(
+          'aria-label',
+          formatLabelInName('Delete Event', modalEventState.rawTitle)
+        );
         btnRow.appendChild(delTriggerBtn);
         form.appendChild(btnRow);
 
@@ -6015,64 +6293,128 @@
 
       modalBody.appendChild(columnsContainer);
 
-      if (modalEventState.isReadOnly) {
-        var roLabel = document.createElement('span');
-        roLabel.className = 'autogifter-modal-readonly-label';
-        roLabel.textContent = '🔒 Read-only calendar · Edit in source calendar or Google Contacts';
-        var roLinks = document.createElement('div');
-        roLinks.className = 'autogifter-event-actions-group';
-        var contactsLink = document.createElement('a');
-        contactsLink.className = 'autogifter-btn-modal-link';
-        contactsLink.href = 'https://contacts.google.com/';
-        contactsLink.target = '_blank';
-        contactsLink.rel = 'noopener noreferrer';
-        contactsLink.textContent = '↗ Google Contacts';
-        roLinks.appendChild(contactsLink);
-        eventActionsBar.appendChild(roLabel);
-        eventActionsBar.appendChild(roLinks);
-        modalBody.appendChild(eventActionsBar);
-      } else if (eventIdParam) {
-        var manageLabel = document.createElement('span');
-        manageLabel.className = 'autogifter-modal-readonly-label';
-        manageLabel.textContent = 'Calendar Event';
-        var manageBtns = document.createElement('div');
-        manageBtns.className = 'autogifter-event-actions-group';
+      function renderEventActionsBar() {
+        eventActionsBar.innerHTML = '';
+        if (modalEventState.isReadOnly) {
+          modalEditHost.classList.add('autogifter-panel-hidden');
+          modalEditHost.innerHTML = '';
+          var roLabel = document.createElement('span');
+          roLabel.className = 'autogifter-modal-readonly-label';
+          roLabel.textContent =
+            '🔒 Read-only calendar · Edit in source calendar or Google Contacts';
+          var roLinks = document.createElement('div');
+          roLinks.className = 'autogifter-event-actions-group';
+          var contactsLink = document.createElement('a');
+          contactsLink.className = 'autogifter-btn-modal-link';
+          contactsLink.href = 'https://contacts.google.com/';
+          contactsLink.target = '_blank';
+          contactsLink.rel = 'noopener noreferrer';
+          contactsLink.textContent = '↗ Google Contacts';
+          roLinks.appendChild(contactsLink);
+          eventActionsBar.appendChild(roLabel);
+          eventActionsBar.appendChild(roLinks);
+        } else if (modalEventState.id) {
+          var manageLabel = document.createElement('span');
+          manageLabel.className = 'autogifter-modal-readonly-label';
+          manageLabel.textContent = 'Calendar Event';
+          var manageBtns = document.createElement('div');
+          manageBtns.className = 'autogifter-event-actions-group';
 
-        var modalEditBtn = document.createElement('button');
-        modalEditBtn.type = 'button';
-        modalEditBtn.className = 'autogifter-btn-modal-edit';
-        modalEditBtn.dataset.action = 'modal-edit-event';
-        modalEditBtn.textContent = '✎ Edit Event';
-        modalEditBtn.setAttribute('aria-label', 'Edit ' + cleanTitle);
-        modalEditBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          openModalEditForm(false);
-          if (typeof modalEditHost.scrollIntoView === 'function') {
-            modalEditHost.scrollIntoView({ block: 'nearest' });
-          }
-        });
+          var modalEditBtn = document.createElement('button');
+          modalEditBtn.type = 'button';
+          modalEditBtn.className = 'autogifter-btn-modal-edit';
+          modalEditBtn.dataset.action = 'modal-edit-event';
+          modalEditBtn.textContent = '✎ Edit Event';
+          modalEditBtn.setAttribute('aria-label', formatLabelInName('Edit Event', cleanTitle));
+          modalEditBtn.addEventListener('click', async function (ev) {
+            ev.stopPropagation();
+            if (metadataResolvePromise) {
+              await metadataResolvePromise;
+            }
+            if (modalEventState.isReadOnly) return;
+            openModalEditForm(false);
+            if (typeof modalEditHost.scrollIntoView === 'function') {
+              modalEditHost.scrollIntoView({ block: 'nearest' });
+            }
+          });
 
-        var modalDeleteBtn = document.createElement('button');
-        modalDeleteBtn.type = 'button';
-        modalDeleteBtn.className = 'autogifter-btn-modal-delete';
-        modalDeleteBtn.dataset.action = 'modal-delete-event';
-        modalDeleteBtn.textContent = '🗑 Delete Event';
-        modalDeleteBtn.setAttribute('aria-label', 'Delete ' + cleanTitle);
-        modalDeleteBtn.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          openModalEditForm(true);
-          if (typeof modalEditHost.scrollIntoView === 'function') {
-            modalEditHost.scrollIntoView({ block: 'nearest' });
-          }
-        });
+          var modalDeleteBtn = document.createElement('button');
+          modalDeleteBtn.type = 'button';
+          modalDeleteBtn.className = 'autogifter-btn-modal-delete';
+          modalDeleteBtn.dataset.action = 'modal-delete-event';
+          modalDeleteBtn.textContent = '🗑 Delete Event';
+          modalDeleteBtn.setAttribute('aria-label', formatLabelInName('Delete Event', cleanTitle));
+          modalDeleteBtn.addEventListener('click', async function (ev) {
+            ev.stopPropagation();
+            if (metadataResolvePromise) {
+              await metadataResolvePromise;
+            }
+            if (modalEventState.isReadOnly) return;
+            openModalEditForm(true);
+            if (typeof modalEditHost.scrollIntoView === 'function') {
+              modalEditHost.scrollIntoView({ block: 'nearest' });
+            }
+          });
 
-        manageBtns.appendChild(modalEditBtn);
-        manageBtns.appendChild(modalDeleteBtn);
-        eventActionsBar.appendChild(manageLabel);
-        eventActionsBar.appendChild(manageBtns);
+          manageBtns.appendChild(modalEditBtn);
+          manageBtns.appendChild(modalDeleteBtn);
+          eventActionsBar.appendChild(manageLabel);
+          eventActionsBar.appendChild(manageBtns);
+        }
+      }
+
+      if (modalEventState.isReadOnly || modalEventState.id) {
+        renderEventActionsBar();
         modalBody.appendChild(eventActionsBar);
         modalBody.appendChild(modalEditHost);
         modalBody.appendChild(modalUndoBanner);
+      }
+
+      if (!hasResolvedMetadata && modalEventState.id) {
+        metadataResolvePromise = sendBackgroundCelebrationMessage('RESOLVE_CELEBRATION_EVENT', {
+          eventId: modalEventState.id,
+          calendarId: modalEventState.calendarId,
+          interactive: false,
+        })
+          .then(function (resolveRes) {
+            if (resolveRes && resolveRes.ok && resolveRes.celebration) {
+              var resolved = resolveRes.celebration;
+              if (resolved.id) modalEventState.id = resolved.id;
+              if (resolved.calendarId) modalEventState.calendarId = resolved.calendarId;
+              if (typeof resolved.isReadOnly === 'boolean') {
+                modalEventState.isReadOnly = resolved.isReadOnly;
+              }
+              if (resolved.recurringEventId !== undefined) {
+                modalEventState.recurringEventId = resolved.recurringEventId || null;
+              }
+              if (Array.isArray(resolved.recurrence)) {
+                modalEventState.recurrence = resolved.recurrence.slice();
+              }
+              if (typeof resolved.description === 'string') {
+                modalEventState.description = resolved.description;
+              }
+              if (typeof resolved.hasYearlyLinks === 'boolean') {
+                modalEventState.hasYearlyLinks = resolved.hasYearlyLinks;
+              }
+              if (resolved.htmlLink) {
+                modalEventState.htmlLink = resolved.htmlLink;
+              }
+              if (resolved.start) {
+                modalEventState.start = resolved.start;
+              }
+              if (resolved.end) {
+                modalEventState.end = resolved.end;
+              }
+              if (resolved.date && !modalEventState.date) {
+                modalEventState.date = resolved.date;
+              }
+              renderEventActionsBar();
+            }
+          })
+          .catch(function () {})
+          .finally(function () {
+            metadataResolvePromise = null;
+          });
       }
 
       card.appendChild(closeBtn);
@@ -6705,6 +7047,8 @@
     }
 
     return {
+      decodeDomEventId: decodeDomEventId,
+      findCachedCelebrationForEvent: findCachedCelebrationForEvent,
       extractTitleFromChip: extractTitleFromChip,
       extractDateFromChip: extractDateFromChip,
       extractEventDateFromChip: extractEventDateFromChip,

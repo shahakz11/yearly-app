@@ -376,6 +376,67 @@
       return false;
     }
 
+    function decodeBase64Ascii(normalized) {
+      if (typeof atob === 'function') {
+        return atob(normalized);
+      }
+      var bufCtor = typeof globalThis !== 'undefined' ? globalThis.Buffer : null;
+      if (bufCtor && typeof bufCtor.from === 'function') {
+        return bufCtor.from(normalized, 'base64').toString('latin1');
+      }
+      return null;
+    }
+
+    function decodeCalendarDomEventId(rawValue) {
+      var raw = rawValue === null || rawValue === undefined ? '' : String(rawValue).trim();
+      var fallback = {
+        eventId: raw,
+        calendarId: '',
+        rawDomEventId: raw,
+      };
+      if (!raw || raw.length < 4 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(raw)) {
+        return fallback;
+      }
+
+      var unpadded = raw.replace(/=+$/, '');
+      if (unpadded.length % 4 === 1) {
+        return fallback;
+      }
+
+      var normalized = unpadded.replace(/-/g, '+').replace(/_/g, '/');
+      var padLen = (4 - (normalized.length % 4)) % 4;
+      if (padLen > 0) {
+        normalized += padLen === 1 ? '=' : padLen === 2 ? '==' : '===';
+      }
+
+      try {
+        var decoded = decodeBase64Ascii(normalized);
+        if (!decoded) {
+          return fallback;
+        }
+        var match = decoded.match(/^([\x21-\x7E]+) ([\x21-\x7E]+)$/);
+        if (!match) {
+          return fallback;
+        }
+        var decodedEventId = match[1];
+        var decodedCalendarId = match[2];
+        if (
+          decodedCalendarId !== 'primary' &&
+          decodedCalendarId.indexOf('@') === -1 &&
+          !/^[A-Za-z0-9._#+-]{3,}$/.test(decodedCalendarId)
+        ) {
+          return fallback;
+        }
+        return {
+          eventId: decodedEventId,
+          calendarId: decodedCalendarId,
+          rawDomEventId: raw,
+        };
+      } catch (_) {
+        return fallback;
+      }
+    }
+
     return {
       EVENT_CHIP_SELECTORS: EVENT_CHIP_SELECTORS,
       EVENT_CHIP_SELECTOR: EVENT_CHIP_SELECTOR,
@@ -389,6 +450,7 @@
       findCalendarMain: findCalendarMain,
       resolveObserverTarget: resolveObserverTarget,
       isNodeConnected: isNodeConnected,
+      decodeCalendarDomEventId: decodeCalendarDomEventId,
     };
   }
 );

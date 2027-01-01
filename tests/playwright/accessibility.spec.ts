@@ -587,6 +587,31 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
 
       const modalAddTagBtn = page.locator('.autogifter-add-tag-btn');
       await expect(modalAddTagBtn).toHaveAttribute('aria-label', 'Add tag for Sarah');
+
+      // Verify Sending to: ZIP label/input programmatic association and click-focus
+      const zipLabel = page.locator('.autogifter-zip-label');
+      const zipInput = page.locator('#autogifter-zip-input');
+      await expect(zipLabel).toBeVisible();
+      await expect(zipInput).toBeVisible();
+      await expect(zipLabel).toHaveAttribute('for', 'autogifter-zip-input');
+      await expect(zipInput).toHaveAttribute(
+        'aria-label',
+        'Sending to: recipient delivery ZIP or postal code for Sarah'
+      );
+      await zipLabel.click();
+      await expect(zipInput).toBeFocused();
+
+      // Verify header Edit Event and Delete Event buttons satisfy Label in Name
+      await expect(page.locator('.autogifter-btn-modal-edit')).toHaveAttribute(
+        'aria-label',
+        "Edit Event: Sarah's Birthday 🎂"
+      );
+      await expect(page.locator('.autogifter-btn-modal-delete')).toHaveAttribute(
+        'aria-label',
+        "Delete Event: Sarah's Birthday 🎂"
+      );
+
+      await expectZeroWcagViolations(page, 'Google Calendar modal default state');
     } finally {
       await page.close();
     }
@@ -605,10 +630,17 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
 
         const deleteBtn = form.locator('.btn-inline-delete').first();
         await expect(deleteBtn).toBeVisible();
+        await expect(deleteBtn).toHaveAttribute('aria-label', "Delete Event: Sarah's Birthday");
+        await expectZeroWcagViolations(popup, `Popup inline edit view (${theme} theme)`);
+
         await deleteBtn.click();
 
         const confirmBox = form.locator('.inline-delete-confirm').first();
         await expect(confirmBox).toBeVisible();
+        await expect(confirmBox.locator('.btn-confirm-delete')).toHaveAttribute(
+          'aria-label',
+          "Confirm Delete: Sarah's Birthday"
+        );
 
         const colors = await popup.evaluate(() => {
           const parseRgb = (str: string) => {
@@ -692,13 +724,10 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
         expect(colors.confirmTextContrast).toBeGreaterThanOrEqual(4.5);
         expect(colors.confirmDeleteContrast).toBeGreaterThanOrEqual(4.5);
 
-        const contrastResults = await new AxeBuilder({ page: popup })
-          .withRules(['color-contrast'])
-          .analyze();
-        expect(
-          contrastResults.violations,
-          `Expected 0 color-contrast violations in Popup inline edit & delete confirmation (${theme} theme)`
-        ).toEqual([]);
+        await expectZeroWcagViolations(
+          popup,
+          `Popup inline edit & delete confirmation (${theme} theme)`
+        );
       } finally {
         await popup.close();
       }
@@ -751,11 +780,18 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
 
         await page.locator('.autogifter-btn-modal-edit').first().click();
         await expect(page.locator('.autogifter-modal-edit-form').first()).toBeVisible();
-        await page
+        const inlineDeleteBtn = page
           .locator('.autogifter-modal-edit-form .autogifter-btn-modal-delete')
-          .first()
-          .click();
+          .first();
+        await expect(inlineDeleteBtn).toHaveAttribute(
+          'aria-label',
+          "Delete Event: Sarah's Birthday 🎂"
+        );
+        await expectZeroWcagViolations(page, `Google Calendar modal edit state (${mode})`);
+
+        await inlineDeleteBtn.click();
         await expect(page.locator('.autogifter-modal-delete-confirm').first()).toBeVisible();
+        await expectZeroWcagViolations(page, `Google Calendar modal delete state (${mode})`);
 
         const metrics = await page.evaluate(() => {
           const parseRgb = (str: string) => {
@@ -824,34 +860,121 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
   });
 
   test('SEO guide pages pass WCAG 2.2 AA and expose compliant FloristOne bouquet CTA labels', async () => {
-    const flowerGuidePage = await context.newPage();
+    const seoGuidePages: Array<{ path: string; expectedLabels: string[] }> = [
+      {
+        path: 'send-flowers-from-google-calendar/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Best Day Bouquet (opens in a new tab)',
+          'Order on FloristOne: Pink Posh Bouquet (opens in a new tab)',
+          'Order on FloristOne: High Style Bouquet (opens in a new tab)',
+          'Order on FloristOne: French Garden (opens in a new tab)',
+        ],
+      },
+      {
+        path: 'google-calendar-birthday-reminders/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Happy Birthday Balloon Bouquet (opens in a new tab)',
+          'Order on FloristOne: The Bright Lights Bouquet (opens in a new tab)',
+          'Order on FloristOne: Emerald Garden Basket (opens in a new tab)',
+          'Order on FloristOne: The Graceful Grandeur Rose Bouquet (opens in a new tab)',
+        ],
+      },
+      {
+        path: 'how-to-never-forget-birthdays/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Happy Anniversary Balloon Bouquet (opens in a new tab)',
+          'Order on FloristOne: Pure Perfection Bouquet (opens in a new tab)',
+          'Order on FloristOne: The Tranquil Bouquet (opens in a new tab)',
+          'Order on FloristOne: Dazzling Day Bouquet (opens in a new tab)',
+        ],
+      },
+      {
+        path: 'yearly-vs-calendar-reminders-and-florists/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Happy Birthday Balloon Bouquet (opens in a new tab)',
+          'Order on FloristOne: Fresh (opens in a new tab)',
+          'Order on FloristOne: Lively Flower Arrangement (opens in a new tab)',
+          'Order on FloristOne: The Blushing Beauty Bouquet (opens in a new tab)',
+        ],
+      },
+    ];
+
+    for (const { path: guidePath, expectedLabels } of seoGuidePages) {
+      const guidePage = await context.newPage();
+      try {
+        await guidePage.goto(`http://127.0.0.1:${docsPort}/${guidePath}`, {
+          waitUntil: 'domcontentloaded',
+        });
+        const declineBtn = guidePage.locator('#yearly-consent-decline');
+        if (await declineBtn.isVisible().catch(() => false)) {
+          await declineBtn.click();
+        }
+
+        const actualLabels = await guidePage
+          .locator('a[href*="floristone.com/cart.cfm"]')
+          .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+        expect(actualLabels).toEqual(expectedLabels);
+
+        await expectZeroWcagViolations(guidePage, `docs/${guidePath}`);
+      } finally {
+        await guidePage.close();
+      }
+    }
+  });
+
+  test('Quiz intro, results FloristOne bouquet CTAs, and homepage pass WCAG 2.2 AA', async () => {
+    const quizPage = await context.newPage();
     try {
-      await flowerGuidePage.goto(
-        `http://127.0.0.1:${docsPort}/send-flowers-from-google-calendar/index.html`,
-        { waitUntil: 'domcontentloaded' }
-      );
-      const declineBtn = flowerGuidePage.locator('#yearly-consent-decline');
+      await quizPage.emulateMedia({ reducedMotion: 'reduce' });
+      await quizPage.goto(`http://127.0.0.1:${docsPort}/quiz/index.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const declineBtn = quizPage.locator('#yearly-consent-decline');
       if (await declineBtn.isVisible().catch(() => false)) {
         await declineBtn.click();
       }
 
-      const expectedLabels = [
-        'Order on FloristOne: Best Day Bouquet (opens in a new tab)',
-        'Order on FloristOne: Pink Posh Bouquet (opens in a new tab)',
-        'Order on FloristOne: High Style Bouquet (opens in a new tab)',
-        'Order on FloristOne: French Garden (opens in a new tab)',
-      ];
-      const actualLabels = await flowerGuidePage
-        .locator('#curated-bouquets a[href*="floristone.com/cart.cfm"]')
-        .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-      expect(actualLabels).toEqual(expectedLabels);
+      await expectZeroWcagViolations(quizPage, 'docs/quiz/index.html (intro screen)');
 
-      await expectZeroWcagViolations(
-        flowerGuidePage,
-        'docs/send-flowers-from-google-calendar/index.html'
-      );
+      await quizPage.locator('#btn-start-quiz').click();
+      for (let q = 0; q < 6; q += 1) {
+        await expect(quizPage.locator('#screen-questions')).toContainText(
+          `Question ${q + 1} of 6`,
+          { timeout: 5000 }
+        );
+        const firstOptionLabel = quizPage.locator('label[data-option-index="0"]').first();
+        await expect(firstOptionLabel).toBeVisible({ timeout: 5000 });
+        await firstOptionLabel.click();
+        await expect(firstOptionLabel.locator('input')).toBeChecked({ timeout: 5000 });
+        await expect(quizPage.locator('#btn-next-question')).toBeEnabled({ timeout: 5000 });
+        await expect(async () => {
+          await quizPage.locator('#btn-next-question').click();
+          if (q < 5) {
+            await expect(quizPage.locator('#screen-questions')).toContainText(
+              `Question ${q + 2} of 6`,
+              { timeout: 500 }
+            );
+          } else {
+            await expect(quizPage.locator('#screen-results')).toBeVisible({ timeout: 500 });
+          }
+        }).toPass({ timeout: 5000 });
+      }
+
+      await expect(quizPage.locator('#screen-results')).toBeVisible({ timeout: 5000 });
+      await expect(quizPage.locator('#screen-results')).toHaveCSS('opacity', '1', {
+        timeout: 5000,
+      });
+      const quizBouquetLabels = await quizPage
+        .locator('#result-gifting-bouquet-strip a[href*="floristone.com/cart.cfm"]')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+      expect(quizBouquetLabels).toHaveLength(3);
+      for (const label of quizBouquetLabels) {
+        expect(label).toMatch(/^Order on FloristOne: .+ \(opens in a new tab\)$/);
+      }
+
+      await expectZeroWcagViolations(quizPage, 'docs/quiz/index.html (results screen)');
     } finally {
-      await flowerGuidePage.close();
+      await quizPage.close();
     }
 
     const homePage = await context.newPage();
