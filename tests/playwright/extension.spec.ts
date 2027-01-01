@@ -805,7 +805,8 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(countBadge).toHaveText('4', { timeout: 5000 });
 
     // 1. Simulate Google Calendar replacing [role="main"] during month navigation
-    await calPage.evaluate(() => {
+    const futureYear = new Date().getFullYear() + 1;
+    await calPage.evaluate((yr) => {
       const oldMain = document.querySelector('[role="main"]');
       const nextMain = document.createElement('main');
       nextMain.setAttribute('role', 'main');
@@ -819,7 +820,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       const liamChip = document.createElement('div');
       liamChip.setAttribute('role', 'button');
       liamChip.setAttribute('data-eventid', 'evt-nov-liam');
-      liamChip.setAttribute('aria-label', "Liam's Birthday 🎂, All day, November 8, 2026");
+      liamChip.setAttribute('aria-label', `Liam's Birthday 🎂, All day, November 8, ${yr}`);
       const liamSpan = document.createElement('span');
       liamSpan.textContent = "Liam's Birthday 🎂";
       liamChip.appendChild(liamSpan);
@@ -827,7 +828,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       const chloeChip = document.createElement('div');
       chloeChip.setAttribute('jsname', 'eventChip');
       chloeChip.setAttribute('data-eventid', 'evt-nov-chloe');
-      chloeChip.setAttribute('aria-label', "Chloe's Anniversary 💍, All day, November 14, 2026");
+      chloeChip.setAttribute('aria-label', `Chloe's Anniversary 💍, All day, November 14, ${yr}`);
       const chloeSpan = document.createElement('span');
       chloeSpan.textContent = "Chloe's Anniversary 💍";
       chloeChip.appendChild(chloeSpan);
@@ -839,7 +840,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       if (oldMain && oldMain.parentNode) {
         oldMain.parentNode.replaceChild(nextMain, oldMain);
       }
-    });
+    }, futureYear);
 
     await expect(calPage.locator('[data-eventid="evt-nov-liam"]')).toHaveAttribute(
       'data-yearly-badge',
@@ -856,19 +857,19 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await expect(countBadge).toHaveText('2', { timeout: 5000 });
 
     // 2. Dynamic chip insertion inside the replaced [role="main"] refreshes count to 3
-    await calPage.evaluate(() => {
+    await calPage.evaluate((yr) => {
       const cell = document.getElementById('novCell');
       if (!cell) return;
       const miaChip = document.createElement('div');
       miaChip.setAttribute('role', 'button');
       miaChip.setAttribute('data-eventchip', 'true');
       miaChip.setAttribute('data-eventid', 'evt-nov-mia');
-      miaChip.setAttribute('aria-label', "Mia's Birthday 🎂, All day, November 20, 2026");
+      miaChip.setAttribute('aria-label', `Mia's Birthday 🎂, All day, November 20, ${yr}`);
       const miaSpan = document.createElement('span');
       miaSpan.textContent = "Mia's Birthday 🎂";
       miaChip.appendChild(miaSpan);
       cell.appendChild(miaChip);
-    });
+    }, futureYear);
 
     await expect(
       calPage.locator(
@@ -3977,6 +3978,7 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     } finally {
       calendarApiMock = null;
       await stubServiceWorkerAuthToken(null);
+      await harness.clearStorage(importPage);
       await importPage.close();
     }
   });

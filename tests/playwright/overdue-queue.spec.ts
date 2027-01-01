@@ -29,7 +29,7 @@ test.describe('Overdue Queue, Belated Actions, Snooze & Dismiss Persistence E2E'
     }
   });
 
-  test('Renders overdue queue above upcoming events, filters overdue, and completes belated Mark as Sent action', async () => {
+  test('Excludes overdue events from default Upcoming view, isolates them under Overdue filter, and completes belated Mark as Sent action', async () => {
     const overdueDate = formatIsoDate(-2);
     const upcomingDate = formatIsoDate(10);
 
@@ -64,22 +64,29 @@ test.describe('Overdue Queue, Belated Actions, Snooze & Dismiss Persistence E2E'
     });
 
     try {
+      // Default Upcoming view excludes past events (daysUntil < 0) and shows only upcoming celebrations
+      await expect(popup.locator('.celebration-card', { hasText: 'Clara' })).toBeVisible({
+        timeout: 8000,
+      });
+      await expect(popup.locator('.overdue-queue-section')).toHaveCount(0);
+      await expect(popup.locator('.celebration-card', { hasText: 'Daniel' })).toHaveCount(0);
+
+      await popup.screenshot({ path: '/tmp/after-popup-open.png' });
+
+      // Filter to Overdue status only -> shows overdue queue section with Daniel
+      await popup.locator('#filterDrawerToggleBtn').click();
+      await popup.locator('.status-filter-chip[data-status="overdue"]').click();
       const overdueSection = popup.locator('.overdue-queue-section');
-      await expect(overdueSection).toBeVisible({ timeout: 8000 });
+      await expect(overdueSection).toBeVisible({ timeout: 5000 });
       await expect(overdueSection.locator('.overdue-queue-count')).toHaveText('1');
 
       const overdueCard = overdueSection.locator('.celebration-card--overdue');
       await expect(overdueCard).toHaveCount(1);
       await expect(overdueCard).toContainText('Daniel');
       await expect(overdueCard.locator('.overdue-pill')).toContainText('2 days ago');
+      await expect(popup.locator('.celebration-card', { hasText: 'Clara' })).toHaveCount(0);
 
       await popup.screenshot({ path: '/tmp/playwright-overdue-queue.png' });
-
-      // Filter to Overdue status only
-      await popup.locator('#filterDrawerToggleBtn').click();
-      await popup.locator('.status-filter-chip[data-status="overdue"]').click();
-      await expect(popup.locator('.celebration-card', { hasText: 'Daniel' })).toHaveCount(1);
-      await expect(popup.locator('.celebration-card', { hasText: 'Clara' })).toHaveCount(0);
 
       // Run belated action: open greeting subtab (verify personalized greeting renders) then Mark as Sent
       const filteredOverdueCard = popup.locator('.celebration-card--overdue', {
@@ -142,6 +149,10 @@ test.describe('Overdue Queue, Belated Actions, Snooze & Dismiss Persistence E2E'
     });
 
     try {
+      // Past events are excluded from default Upcoming view; switch to Overdue filter
+      await expect(popup.locator('.overdue-queue-section')).toHaveCount(0);
+      await popup.locator('#filterDrawerToggleBtn').click();
+      await popup.locator('.status-filter-chip[data-status="overdue"]').click();
       await expect(popup.locator('.overdue-queue-count')).toHaveText('2', { timeout: 8000 });
 
       // 1. Snooze Owen until Tomorrow
@@ -194,6 +205,91 @@ test.describe('Overdue Queue, Belated Actions, Snooze & Dismiss Persistence E2E'
       await expect(popup.locator('.celebration-card--dismissed', { hasText: 'Priya' })).toBeVisible(
         { timeout: 5000 }
       );
+    } finally {
+      await popup.close();
+    }
+  });
+
+  test('Auto-sync on popup open queries Calendar API from start of today and displays only today and future celebrations', async () => {
+    const pastDate = formatIsoDate(-2);
+    const todayDate = formatIsoDate(0);
+    const tomorrowDate = formatIsoDate(1);
+    const futureDate = formatIsoDate(5);
+    const now = new Date();
+    const expectedStartOfToday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      0,
+      0,
+      0
+    );
+    const capturedEventsUrls: string[] = [];
+
+    await harness.stubServiceWorkerAuthToken('pw-startup-sync-token');
+    harness.setCalendarApiMock((url) => {
+      if (url.includes('/users/me/calendarList')) {
+        return {
+          status: 200,
+          body: {
+            items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+          },
+        };
+      }
+      if (url.includes('/calendars/primary/events?')) {
+        capturedEventsUrls.push(url);
+        return {
+          status: 200,
+          body: {
+            items: [
+              {
+                id: 'evt-past-sync',
+                summary: "Daniel's Birthday",
+                start: { date: pastDate },
+                end: { date: formatIsoDate(-1) },
+              },
+              {
+                id: 'evt-today-sync',
+                summary: "Maya's Birthday",
+                start: { date: todayDate },
+                end: { date: tomorrowDate },
+              },
+              {
+                id: 'evt-future-sync',
+                summary: "Clara's Anniversary",
+                start: { date: futureDate },
+                end: { date: formatIsoDate(6) },
+              },
+            ],
+          },
+        };
+      }
+      return null;
+    });
+
+    const popup = await harness.openPopup({
+      authToken: 'pw-startup-sync-token',
+      seedSync: { hasConnectedCalendar: true },
+      seedLocal: {
+        autogifter_cached_celebrations: [],
+      },
+    });
+
+    try {
+      await expect(popup.locator('.celebration-card', { hasText: 'Maya' })).toBeVisible({
+        timeout: 10000,
+      });
+      await expect(popup.locator('.celebration-card', { hasText: 'Clara' })).toBeVisible();
+      await expect(popup.locator('.celebration-card', { hasText: 'Daniel' })).toHaveCount(0);
+      await expect(popup.locator('.overdue-queue-section')).toHaveCount(0);
+
+      expect(capturedEventsUrls.length).toBeGreaterThanOrEqual(1);
+      const parsed = new URL(capturedEventsUrls[0]);
+      const timeMinStr = parsed.searchParams.get('timeMin');
+      expect(timeMinStr).toBeTruthy();
+      const timeMinMs = new Date(timeMinStr!).getTime();
+      // Must be at today's local start (00:00:00), not 7 days ago
+      expect(Math.abs(timeMinMs - expectedStartOfToday.getTime())).toBeLessThan(60 * 1000);
     } finally {
       await popup.close();
     }

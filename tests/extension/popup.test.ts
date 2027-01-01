@@ -6693,22 +6693,92 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
 
       const listEl = env.document.getElementById('celebrationsList')!;
+      // Default Upcoming view excludes past overdue events (daysUntil < 0)
+      expect(listEl.querySelector('.overdue-queue-section')).toBeNull();
+      const upcomingCards = listEl.querySelectorAll('.celebration-card');
+      expect(upcomingCards).toHaveLength(1);
+      expect(upcomingCards[0].textContent).toContain('Sarah');
+      // Badge includes 2 overdue + 1 upcoming = 3
+      expect(env.chrome.action._badgeText).toBe('3');
+
+      // Click Overdue chip -> shows overdue section and only overdue cards
+      const overdueChip = chipsWrap.querySelector('[data-status="overdue"]')!;
+      overdueChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
       const overdueSection = listEl.querySelector('.overdue-queue-section');
       expect(overdueSection).toBeTruthy();
       expect(overdueSection!.textContent).toContain('Overdue');
       expect(overdueSection!.textContent).toContain('2 days ago');
       expect(overdueSection!.textContent).toContain('1 day ago');
-      // Badge includes 2 overdue + 1 upcoming = 3
-      expect(env.chrome.action._badgeText).toBe('3');
-
-      // Click Overdue chip -> shows only overdue cards
-      const overdueChip = chipsWrap.querySelector('[data-status="overdue"]')!;
-      overdueChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
       const overdueCards = listEl.querySelectorAll('.celebration-card');
       expect(overdueCards).toHaveLength(2);
       expect(overdueCards[0].classList.contains('celebration-card--overdue')).toBe(true);
 
       // Reset filter back to Upcoming so shared module state stays clean for subsequent tests
+      const upcomingChip = chipsWrap.querySelector('[data-status="upcoming"]')!;
+      upcomingChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+    });
+
+    it('getFilteredCelebrations excludes past events (daysUntil < 0) from default upcoming view while retaining today (daysUntil === 0) and future events', async () => {
+      const chipsWrap = mountStatusFilterChips();
+      const now = Date.now();
+      const mockEvents = [
+        {
+          id: 'evt-past-2',
+          calendarId: 'primary',
+          recipientName: 'Daniel',
+          celebrationType: 'birthday',
+          date: new Date(now - 2 * 86400000).toISOString(),
+          daysUntil: -2,
+          isOverdue: true,
+          overdueDays: 2,
+        },
+        {
+          id: 'evt-past-1',
+          calendarId: 'primary',
+          recipientName: 'Jordan',
+          celebrationType: 'anniversary',
+          date: new Date(now - 1 * 86400000).toISOString(),
+          daysUntil: -1,
+          isOverdue: true,
+          overdueDays: 1,
+        },
+        {
+          id: 'evt-today-0',
+          calendarId: 'primary',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          date: storage.formatLocalDateString(new Date(now)),
+          daysUntil: 0,
+          isAllDay: true,
+        },
+        {
+          id: 'evt-future-5',
+          calendarId: 'primary',
+          recipientName: 'Clara',
+          celebrationType: 'anniversary',
+          date: new Date(now + 5 * 86400000).toISOString(),
+          daysUntil: 5,
+        },
+      ];
+
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+      // Default upcoming filter includes only daysUntil >= 0
+      expect(popup.getFilteredCelebrations(mockEvents).map((e: any) => e.id)).toEqual([
+        'evt-today-0',
+        'evt-future-5',
+      ]);
+
+      // Dedicated overdue filter isolates daysUntil < 0 sorted most-recent first
+      const overdueChip = chipsWrap.querySelector('[data-status="overdue"]')!;
+      overdueChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(popup.getFilteredCelebrations(mockEvents).map((e: any) => e.id)).toEqual([
+        'evt-past-1',
+        'evt-past-2',
+      ]);
+
+      // Reset filter back to Upcoming
       const upcomingChip = chipsWrap.querySelector('[data-status="upcoming"]')!;
       upcomingChip.dispatchEvent(new MockEvent('click', { bubbles: true }));
     });
@@ -6722,10 +6792,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
           calendarId: 'primary',
           recipientName: 'Maya',
           celebrationType: 'birthday',
-          date: new Date(now - 2 * 86400000).toISOString(),
-          daysUntil: -2,
-          isOverdue: true,
-          overdueDays: 2,
+          date: new Date(now + 1 * 86400000).toISOString(),
+          daysUntil: 1,
         },
         {
           id: 'evt-snooze-ui-2',

@@ -80,10 +80,10 @@ export interface ExtensionTestHarness {
 }
 
 export const EXTENSION_DIR = path.resolve(__dirname, '../../../extension');
-export const FIXTURE_HTML = fs.readFileSync(
-  path.resolve(__dirname, '../fixtures/google-calendar.html'),
-  'utf8'
-);
+export const FIXTURE_YEAR = new Date().getFullYear() + 1;
+export const FIXTURE_HTML = fs
+  .readFileSync(path.resolve(__dirname, '../fixtures/google-calendar.html'), 'utf8')
+  .replace(/\b2026\b/g, String(FIXTURE_YEAR));
 
 export const PLACEHOLDER_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">' +
