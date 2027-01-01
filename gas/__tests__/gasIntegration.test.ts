@@ -4658,6 +4658,377 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
 
+    it('caches Sync Results snapshot under resultsToken and serves cached Next/Previous pages with 0 Calendar RPCs, 0 classifyEvent, 0 locks, 0 triggers, and 0 UserProperties.getProperty reads', () => {
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
+      AddOn.saveWeeklyAutoSyncEnabled(true);
+      for (let i = 1; i <= 60; i++) {
+        const d = makeFutureDate(i);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_cached_page_${i}`,
+          summary: `Celebrant ${i}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      const resp1 = AddOn.onSyncAllCelebrations({});
+      const card1 = resp1.navigation.pushCard;
+      expect(card1).toBeDefined();
+      const listSec1 = card1.sections[1];
+      expect(listSec1.header).toBe('📋 Celebrations Found (1–25 of 60)');
+      const pageBtnSet1 = listSec1.widgets.find((w: any) => w.type === 'ButtonSet');
+      const nextBtn1 = pageBtnSet1.buttons.find((b: any) => b.text === 'Next');
+      expect(nextBtn1).toBeDefined();
+      expect(nextBtn1.onClickAction.parameters.isPagination).toBe('true');
+      expect(nextBtn1.onClickAction.parameters.isContinuation).toBe('true');
+      expect(nextBtn1.onClickAction.parameters.resultsToken).toMatch(/^sr_/);
+
+      const syncNextBtn1 = card1.sections[0].widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .find((b: any) => String(b.text || '').startsWith('Sync Next Batch'));
+      expect(syncNextBtn1).toBeDefined();
+
+      const calListSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
+      const eventsListSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
+      const classifySpy = jest.spyOn(AutoGifterCore, 'classifyEvent');
+      const lockSpy = jest.spyOn(MockLockService, 'getUserLock');
+      const triggersSpy = jest.spyOn(MockScriptApp, 'getProjectTriggers');
+      const getPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'getProperty');
+
+      try {
+        // Page 2 via Next button (cache hit)
+        const resp2 = AddOn.onSyncAllCelebrations({
+          parameters: nextBtn1.onClickAction.parameters,
+        });
+        expect(resp2.navigation.updateCard).toBeDefined();
+        expect(resp2.navigation.pushCard).toBeNull();
+        expect(calListSpy).not.toHaveBeenCalled();
+        expect(eventsListSpy).not.toHaveBeenCalled();
+        expect(classifySpy).not.toHaveBeenCalled();
+        expect(lockSpy).not.toHaveBeenCalled();
+        expect(triggersSpy).not.toHaveBeenCalled();
+        expect(getPropSpy).not.toHaveBeenCalled();
+
+        const card2 = resp2.navigation.updateCard;
+        const listSec2 = card2.sections[1];
+        expect(listSec2.header).toBe('📋 Celebrations Found (26–50 of 60)');
+        expect(listSec2.widgets.filter((w: any) => w.type === 'DecoratedText')).toHaveLength(25);
+
+        // Sync Next Batch preserves saved cursor parameters from cached snapshot
+        const syncNextBtn2 = card2.sections[0].widgets
+          .filter((w: any) => w.type === 'ButtonSet')
+          .flatMap((w: any) => w.buttons)
+          .find((b: any) => String(b.text || '').startsWith('Sync Next Batch'));
+        expect(syncNextBtn2).toBeDefined();
+        expect(syncNextBtn2.onClickAction.parameters.cursorCalendarIndex).toBe(
+          syncNextBtn1.onClickAction.parameters.cursorCalendarIndex
+        );
+        expect(syncNextBtn2.onClickAction.parameters.cursorEventOffset).toBe(
+          syncNextBtn1.onClickAction.parameters.cursorEventOffset
+        );
+
+        // Previous button returns to Page 1 from cache with 0 RPCs
+        const pageBtnSet2 = listSec2.widgets.find((w: any) => w.type === 'ButtonSet');
+        const prevBtn2 = pageBtnSet2.buttons.find((b: any) => b.text === 'Previous');
+        expect(prevBtn2).toBeDefined();
+        expect(prevBtn2.onClickAction.parameters.resultsToken).toBe(
+          nextBtn1.onClickAction.parameters.resultsToken
+        );
+
+        const respBack = AddOn.onSyncAllCelebrations({
+          parameters: prevBtn2.onClickAction.parameters,
+        });
+        expect(respBack.navigation.updateCard.sections[1].header).toBe(
+          '📋 Celebrations Found (1–25 of 60)'
+        );
+        expect(calListSpy).not.toHaveBeenCalled();
+        expect(eventsListSpy).not.toHaveBeenCalled();
+        expect(classifySpy).not.toHaveBeenCalled();
+        expect(lockSpy).not.toHaveBeenCalled();
+        expect(triggersSpy).not.toHaveBeenCalled();
+        expect(getPropSpy).not.toHaveBeenCalled();
+
+        // Out-of-range pageOffset clamps cleanly on cache hit (999 -> last page, -5 -> first page)
+        const respHigh = AddOn.onSyncAllCelebrations({
+          parameters: {
+            ...nextBtn1.onClickAction.parameters,
+            pageOffset: '999',
+          },
+        });
+        expect(respHigh.navigation.updateCard.sections[1].header).toBe(
+          '📋 Celebrations Found (51–60 of 60)'
+        );
+        const respNeg = AddOn.onSyncAllCelebrations({
+          parameters: {
+            ...nextBtn1.onClickAction.parameters,
+            pageOffset: '-5',
+          },
+        });
+        expect(respNeg.navigation.updateCard.sections[1].header).toBe(
+          '📋 Celebrations Found (1–25 of 60)'
+        );
+        expect(calListSpy).not.toHaveBeenCalled();
+        expect(eventsListSpy).not.toHaveBeenCalled();
+      } finally {
+        calListSpy.mockRestore();
+        eventsListSpy.mockRestore();
+        classifySpy.mockRestore();
+        lockSpy.mockRestore();
+        triggersSpy.mockRestore();
+        getPropSpy.mockRestore();
+      }
+    });
+
+    it('falls back transparently to live scan when CacheService throws or token is missing, skipping trigger check and health-log persistence', () => {
+      AddOn.saveWeeklyAutoSyncEnabled(true);
+      for (let i = 1; i <= 35; i++) {
+        const d = makeFutureDate(i);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_fallback_${i}`,
+          summary: `Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: d.startDate },
+          end: { date: d.endDate },
+        });
+      }
+
+      const origCacheService = (global as any).CacheService;
+      const triggersSpy = jest.spyOn(MockScriptApp, 'getProjectTriggers');
+      const healthLogKey = 'AUTOGIFTER_HEALTH_LOGS';
+
+      try {
+        (global as any).CacheService = {
+          getUserCache: () => {
+            throw new Error('CacheService quota exceeded');
+          },
+        };
+        MockPropertiesService.getUserProperties().deleteProperty(healthLogKey);
+
+        const respFallback = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isContinuation: 'true',
+            isPagination: 'true',
+            syncWindowDays: '365',
+            pageOffset: '25',
+            resultsToken: 'sr_expired_token',
+          },
+        });
+        expect(respFallback.navigation.updateCard).toBeDefined();
+        expect(respFallback.navigation.updateCard.sections[1].header).toBe(
+          '📋 Celebrations Found (26–35 of 35)'
+        );
+        expect(triggersSpy).not.toHaveBeenCalled();
+        expect(MockPropertiesService.getUserProperties().getProperty(healthLogKey)).toBeNull();
+
+        // Out-of-range pageOffset on cache-miss fallback clamps cleanly
+        const respFallbackNeg = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isContinuation: 'true',
+            isPagination: 'true',
+            syncWindowDays: '365',
+            pageOffset: '-5',
+            resultsToken: 'sr_expired_token',
+          },
+        });
+        expect(respFallbackNeg.navigation.updateCard.sections[1].header).toBe(
+          '📋 Celebrations Found (1–25 of 35)'
+        );
+      } finally {
+        (global as any).CacheService = origCacheService;
+        triggersSpy.mockRestore();
+      }
+    });
+
+    it('chunks oversized (>100 KB) Sync Results snapshots across <=80 KB UserCache keys via putAll/getAll and returns null on missing chunk', () => {
+      const store = new Map<string, string>();
+      const putAllSpy = jest.fn((entries: Record<string, string>, _ttl?: number) => {
+        for (const [k, v] of Object.entries(entries)) {
+          store.set(k, v);
+        }
+      });
+      const getAllSpy = jest.fn((keys: string[]) => {
+        const result: Record<string, string> = {};
+        for (const k of keys) {
+          if (store.has(k)) {
+            result[k] = store.get(k)!;
+          }
+        }
+        return result;
+      });
+      const mockChunkedCache = {
+        get: (k: string) => (store.has(k) ? store.get(k)! : null),
+        put: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        putAll: putAllSpy,
+        getAll: getAllSpy,
+        remove: (k: string) => {
+          store.delete(k);
+        },
+      };
+
+      const origCacheService = (global as any).CacheService;
+      try {
+        (global as any).CacheService = {
+          getUserCache: () => mockChunkedCache,
+        };
+
+        const largeItems = [];
+        for (let i = 1; i <= 500; i++) {
+          largeItems.push({
+            title: `Celebration Event With Long Display Title Number ${i} — Annual Family Gathering`,
+            recipient: `Recipient Name ${i}`,
+            type: 'birthday',
+            occasionCategory: 'birthday',
+            isMilestone: i % 10 === 0,
+            date: '2027-06-15',
+            dateIso: '2027-06-15',
+            status: 'Active',
+            calendarId: 'primary',
+            eventId: `evt_large_${i}`,
+            isReadOnly: false,
+            description: 'SENSITIVE_RAW_DESCRIPTION_MUST_NOT_BE_CACHED',
+          });
+        }
+
+        const token = AddOn.storeSyncResultsSnapshot({
+          windowDays: 365,
+          calendarCount: 4,
+          autoEnrichEnabled: false,
+          weeklyAutoSyncEnabled: true,
+          pendingCount: 0,
+          newlyEnrichedCount: 0,
+          alreadyActiveCount: 500,
+          readOnlyCount: 0,
+          failedCount: 0,
+          scannedCount: 1500,
+          buttonCursorCalIndex: 1,
+          buttonCursorEventOffset: 42,
+          items: largeItems,
+        });
+
+        expect(token).toMatch(/^sr_/);
+        expect(putAllSpy).toHaveBeenCalledTimes(1);
+        expect(putAllSpy.mock.calls[0][1]).toBe(900);
+        const writtenEntries = putAllSpy.mock.calls[0][0];
+        const writtenKeys = Object.keys(writtenEntries);
+        expect(writtenKeys.length).toBeGreaterThan(2);
+        for (const key of writtenKeys) {
+          expect(Buffer.byteLength(writtenEntries[key], 'utf8')).toBeLessThanOrEqual(80000);
+          expect(writtenEntries[key]).not.toContain('SENSITIVE_RAW_DESCRIPTION_MUST_NOT_BE_CACHED');
+        }
+
+        const loaded = AddOn.loadSyncResultsSnapshot(token);
+        expect(getAllSpy).toHaveBeenCalledTimes(1);
+        expect(loaded).not.toBeNull();
+        expect(loaded.items).toHaveLength(500);
+        expect(loaded.items[0].eventId).toBe('evt_large_1');
+        expect(loaded.items[499].eventId).toBe('evt_large_500');
+        expect(loaded.items[0].description).toBeUndefined();
+        expect(loaded.buttonCursorCalIndex).toBe(1);
+        expect(loaded.buttonCursorEventOffset).toBe(42);
+
+        // Partial chunk eviction returns null cleanly
+        const chunkKey = writtenKeys.find((k) => k.includes('_c_0'))!;
+        store.delete(chunkKey);
+        expect(AddOn.loadSyncResultsSnapshot(token)).toBeNull();
+      } finally {
+        (global as any).CacheService = origCacheService;
+      }
+    });
+
+    it('benchmark: 4-page Sync Results browse (4 calendars, 1,500 events, 100 celebrations) keeps 0 additional locks, CalendarList.list, Events.list, classifyEvent, getProjectTriggers, and UserProperties.getProperty reads across Pages 2-4', () => {
+      AddOn.saveWeeklyAutoSyncEnabled(true);
+      const calendarIds = [
+        'primary',
+        'cal_family@group.calendar.google.com',
+        'cal_work@group.calendar.google.com',
+        'cal_friends@group.calendar.google.com',
+      ];
+      for (let c = 1; c < calendarIds.length; c++) {
+        MockCalendarAdvancedService.addCalendar({
+          id: calendarIds[c],
+          summary: `Calendar ${c}`,
+          accessRole: 'owner',
+        });
+      }
+
+      // 4 calendars x 375 events = 1,500 events, including 100 celebrations (25 per calendar)
+      let celebrationIdx = 0;
+      for (let c = 0; c < calendarIds.length; c++) {
+        for (let eIdx = 0; eIdx < 375; eIdx++) {
+          const d = makeFutureDate((eIdx % 300) + 1);
+          const isCelebration = eIdx < 25;
+          if (isCelebration) celebrationIdx++;
+          MockCalendarAdvancedService.addEvent(calendarIds[c], {
+            id: `evt_bench_${c}_${eIdx}`,
+            summary: isCelebration
+              ? `Benchmark Person ${celebrationIdx}'s Birthday`
+              : `Regular Team Standup ${c}-${eIdx}`,
+            description: '',
+            start: { date: d.startDate },
+            end: { date: d.endDate },
+          });
+        }
+      }
+
+      const calListSpy = jest.spyOn(MockCalendarAdvancedService.CalendarList, 'list');
+      const eventsListSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'list');
+      const classifySpy = jest.spyOn(AutoGifterCore, 'classifyEvent');
+      const lockSpy = jest.spyOn(MockLockService, 'getUserLock');
+      const triggersSpy = jest.spyOn(MockScriptApp, 'getProjectTriggers');
+      const getPropSpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'getProperty');
+
+      try {
+        // Page 1 (live scan)
+        const resp1 = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '365' } });
+        const card1 = resp1.navigation.pushCard;
+        expect(card1.sections[1].header).toBe('📋 Celebrations Found (1–25 of 100)');
+
+        const page1LockCalls = lockSpy.mock.calls.length;
+        expect(page1LockCalls).toBeGreaterThanOrEqual(1);
+        expect(calListSpy).toHaveBeenCalledTimes(1);
+        expect(eventsListSpy).toHaveBeenCalledTimes(4);
+        expect(classifySpy).toHaveBeenCalledTimes(1500);
+        expect(triggersSpy).toHaveBeenCalledTimes(1);
+        expect(getPropSpy).toHaveBeenCalledTimes(4);
+
+        const getNextParams = (card: any) => {
+          const btnSet = card.sections[1].widgets.find((w: any) => w.type === 'ButtonSet');
+          return btnSet.buttons.find((b: any) => b.text === 'Next').onClickAction.parameters;
+        };
+
+        // Pages 2, 3, 4 (cached pagination — 0 additional calls to any service)
+        const resp2 = AddOn.onSyncAllCelebrations({ parameters: getNextParams(card1) });
+        const card2 = resp2.navigation.updateCard;
+        expect(card2.sections[1].header).toBe('📋 Celebrations Found (26–50 of 100)');
+
+        const resp3 = AddOn.onSyncAllCelebrations({ parameters: getNextParams(card2) });
+        const card3 = resp3.navigation.updateCard;
+        expect(card3.sections[1].header).toBe('📋 Celebrations Found (51–75 of 100)');
+
+        const resp4 = AddOn.onSyncAllCelebrations({ parameters: getNextParams(card3) });
+        const card4 = resp4.navigation.updateCard;
+        expect(card4.sections[1].header).toBe('📋 Celebrations Found (76–100 of 100)');
+
+        expect(lockSpy).toHaveBeenCalledTimes(page1LockCalls);
+        expect(calListSpy).toHaveBeenCalledTimes(1);
+        expect(eventsListSpy).toHaveBeenCalledTimes(4);
+        expect(classifySpy).toHaveBeenCalledTimes(1500);
+        expect(triggersSpy).toHaveBeenCalledTimes(1);
+        expect(getPropSpy).toHaveBeenCalledTimes(4);
+      } finally {
+        calListSpy.mockRestore();
+        eventsListSpy.mockRestore();
+        classifySpy.mockRestore();
+        lockSpy.mockRestore();
+        triggersSpy.mockRestore();
+        getPropSpy.mockRestore();
+      }
+    });
+
     it('renders shared occasion emojis for Sympathy and Memorial Day via core.getCelebrationEmoji with safe fallback', () => {
       const d1 = makeFutureDate(2);
       const d2 = makeFutureDate(4);
