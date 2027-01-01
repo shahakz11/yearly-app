@@ -948,8 +948,10 @@ function performBackgroundSync(options) {
                   return [];
                 })
               : [];
+          var cachedSnoozedEvents = await getSnoozedEventsFromLocal(storage);
           updateToolbarBadge(cachedEvents, cachedSettings, {
             giftHistory: cachedHistory,
+            snoozedEvents: cachedSnoozedEvents,
             storage: storage,
           });
           return {
@@ -1063,8 +1065,10 @@ function performBackgroundSync(options) {
                 return [];
               })
             : [];
+        var freshSnoozedEvents = await getSnoozedEventsFromLocal(storage);
         updateToolbarBadge(events, savedSettings, {
           giftHistory: freshHistory,
+          snoozedEvents: freshSnoozedEvents,
           storage: storage,
         });
 
