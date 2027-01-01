@@ -380,14 +380,21 @@ describe('Shared semantic contrast tokens & WCAG 2.2 AA CI gate', () => {
       path.join(ROOT_DIR, 'extension', 'content', 'content.css'),
       'utf8'
     );
+    const contentJs = fs.readFileSync(
+      path.join(ROOT_DIR, 'extension', 'content', 'content.js'),
+      'utf8'
+    );
     const popupCss = fs.readFileSync(
       path.join(ROOT_DIR, 'extension', 'popup', 'popup.css'),
       'utf8'
     );
 
-    expect(contentCss).toContain('var(--yearly-text-rose-accent');
-    expect(contentCss).toContain('var(--yearly-whatsapp-bg');
-    expect(contentCss).toContain('var(--yearly-text-muted');
+    expect(contentCss).toContain('var(--yearly-focus-ring');
+    expect(contentCss).not.toContain('--ag-token-');
+    expect(contentJs).toContain('--ag-accent-text:');
+    expect(contentJs).toContain('--ag-whatsapp-bg:');
+    expect(contentJs).toContain('--ag-text-muted:');
+    expect(contentJs).toContain('background: var(--ag-cta-bg); color: var(--ag-cta-text);');
 
     expect(popupCss).toContain('var(--yearly-text-rose-accent');
     expect(popupCss).toContain('var(--yearly-whatsapp-bg');
