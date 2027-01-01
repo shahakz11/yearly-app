@@ -882,6 +882,7 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
         'core/CoreEngine.js',
         'core/partnerConfig.js',
         'shared/chromeStorage.js',
+        'shared/runtimeHelpers.js',
         'storage.js'
       );
     } finally {

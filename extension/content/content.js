@@ -30,24 +30,37 @@
   function (root) {
     'use strict';
 
+    var cachedRuntimeHelpers = null;
+    try {
+      if (typeof require === 'function') {
+        cachedRuntimeHelpers = require('../shared/runtimeHelpers.js');
+      }
+    } catch (_e) {}
+
+    function getRuntimeHelpers() {
+      if (typeof AutoGifterRuntimeHelpers !== 'undefined') return AutoGifterRuntimeHelpers;
+      if (root && root.AutoGifterRuntimeHelpers) return root.AutoGifterRuntimeHelpers;
+      if (typeof window !== 'undefined' && window.AutoGifterRuntimeHelpers) {
+        return window.AutoGifterRuntimeHelpers;
+      }
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterRuntimeHelpers) {
+        return globalThis.AutoGifterRuntimeHelpers;
+      }
+      if (cachedRuntimeHelpers) return cachedRuntimeHelpers;
+      try {
+        cachedRuntimeHelpers = require('../shared/runtimeHelpers.js');
+        return cachedRuntimeHelpers;
+      } catch (_e) {
+        return null;
+      }
+    }
+
     function normalizeHttpsUrl(url) {
-      if (!url) return '';
-      return String(url)
-        .trim()
-        .replace(/^http:\/\//i, 'https://');
+      return getRuntimeHelpers().normalizeHttpsUrl(url);
     }
 
     function getCoreEngine() {
-      if (root && root.AutoGifterCore) return root.AutoGifterCore;
-      try {
-        return require('../core/CoreEngine.js');
-      } catch (_e) {
-        try {
-          return require('../../shared/CoreEngine.js');
-        } catch (_err) {
-          throw new Error('AutoGifterCore not available');
-        }
-      }
+      return getRuntimeHelpers().getCoreEngine({ required: true, root: root });
     }
 
     var settledPartnerConfigPromises = [];
@@ -107,17 +120,7 @@
     }
 
     function getA11yHelpers() {
-      if (typeof AutoGifterA11yHelpers !== 'undefined') return AutoGifterA11yHelpers;
-      if (root && root.AutoGifterA11yHelpers) return root.AutoGifterA11yHelpers;
-      if (typeof window !== 'undefined' && window.AutoGifterA11yHelpers)
-        return window.AutoGifterA11yHelpers;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterA11yHelpers)
-        return globalThis.AutoGifterA11yHelpers;
-      try {
-        return require('../shared/a11yHelpers.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getA11yHelpers({ root: root });
     }
 
     function formatLabelInName(visibleLabel, contextSuffix) {
@@ -133,35 +136,11 @@
     }
 
     function getAriaCompositeController() {
-      if (typeof AutoGifterAriaCompositeController !== 'undefined')
-        return AutoGifterAriaCompositeController;
-      if (root && root.AutoGifterAriaCompositeController)
-        return root.AutoGifterAriaCompositeController;
-      if (typeof window !== 'undefined' && window.AutoGifterAriaCompositeController)
-        return window.AutoGifterAriaCompositeController;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterAriaCompositeController)
-        return globalThis.AutoGifterAriaCompositeController;
-      try {
-        return require('../shared/ariaCompositeController.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getAriaCompositeController({ root: root });
     }
 
     function getGreetingShareProfileUI() {
-      if (typeof AutoGifterGreetingShareProfileUI !== 'undefined')
-        return AutoGifterGreetingShareProfileUI;
-      if (root && root.AutoGifterGreetingShareProfileUI)
-        return root.AutoGifterGreetingShareProfileUI;
-      if (typeof window !== 'undefined' && window.AutoGifterGreetingShareProfileUI)
-        return window.AutoGifterGreetingShareProfileUI;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterGreetingShareProfileUI)
-        return globalThis.AutoGifterGreetingShareProfileUI;
-      try {
-        return require('../shared/greetingShareProfileUI.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getGreetingShareProfileUI({ root: root });
     }
 
     function getChromeStorage() {
@@ -1253,13 +1232,11 @@
     }
 
     function getConfiguredAffiliateId(core, explicitAffiliateId) {
-      if (explicitAffiliateId && String(explicitAffiliateId).trim()) {
-        return String(explicitAffiliateId).trim();
-      }
-      if (cachedAffiliateId) {
-        return cachedAffiliateId;
-      }
-      return (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209';
+      return getRuntimeHelpers().resolveConfiguredAffiliateId({
+        core: core,
+        explicitAffiliateId: explicitAffiliateId,
+        cachedAffiliateId: cachedAffiliateId,
+      });
     }
 
     function normalizeModalRecipientRegion(value) {
@@ -2585,16 +2562,7 @@
     }
 
     function getTelemetry() {
-      if (typeof AutoGifterTelemetry !== 'undefined') return AutoGifterTelemetry;
-      if (typeof window !== 'undefined' && window.AutoGifterTelemetry)
-        return window.AutoGifterTelemetry;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterTelemetry)
-        return globalThis.AutoGifterTelemetry;
-      try {
-        return require('../core/telemetry.js');
-      } catch (_e) {
-        return null;
-      }
+      return getRuntimeHelpers().getTelemetry({ root: root });
     }
 
     function captureContentError(action, errOrMessage, meta) {
@@ -6444,20 +6412,7 @@
         var mSel = document.createElement('select');
         mSel.id = 'autogifter-modal-edit-month';
         mSel.className = 'autogifter-modal-edit-select';
-        var monthList = [
-          'January',
-          'February',
-          'March',
-          'April',
-          'May',
-          'June',
-          'July',
-          'August',
-          'September',
-          'October',
-          'November',
-          'December',
-        ];
+        var monthList = getRuntimeHelpers().MONTH_NAMES;
         for (var mIdx = 1; mIdx <= 12; mIdx++) {
           var mo = document.createElement('option');
           mo.value = String(mIdx);

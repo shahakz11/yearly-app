@@ -85,6 +85,7 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.matches).toContain('https://calendar.google.com/*');
     expect(script.js).toContain('core/CoreEngine.js');
     expect(script.js).toContain('shared/chromeStorage.js');
+    expect(script.js).toContain('shared/runtimeHelpers.js');
     expect(script.js).toContain('shared/a11yHelpers.js');
     expect(script.js).toContain('shared/ariaCompositeController.js');
     expect(script.js).toContain('shared/greetingShareProfileUI.js');
@@ -93,6 +94,9 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.js).toContain('content/calendarDomAdapter.js');
     expect(script.js).toContain('content/content.js');
     expect(script.js.indexOf('shared/chromeStorage.js')).toBeLessThan(
+      script.js.indexOf('content/content.js')
+    );
+    expect(script.js.indexOf('shared/runtimeHelpers.js')).toBeLessThan(
       script.js.indexOf('content/content.js')
     );
     expect(script.js.indexOf('shared/a11yHelpers.js')).toBeLessThan(
@@ -122,7 +126,11 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     const chromeStorageScriptIdx = popupHtml.indexOf(
       '<script src="../shared/chromeStorage.js"></script>'
     );
+    const runtimeHelpersScriptIdx = popupHtml.indexOf(
+      '<script src="../shared/runtimeHelpers.js"></script>'
+    );
     const storageScriptIdx = popupHtml.indexOf('<script src="../storage.js"></script>');
+    const importParserScriptIdx = popupHtml.indexOf('<script src="importParser.js"></script>');
     const a11yScriptIdx = popupHtml.indexOf('<script src="../shared/a11yHelpers.js"></script>');
     const compositeScriptIdx = popupHtml.indexOf(
       '<script src="../shared/ariaCompositeController.js"></script>'
@@ -135,13 +143,18 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     );
     const popupScriptIdx = popupHtml.indexOf('<script src="popup.js"></script>');
     expect(chromeStorageScriptIdx).toBeGreaterThan(-1);
+    expect(runtimeHelpersScriptIdx).toBeGreaterThan(-1);
     expect(storageScriptIdx).toBeGreaterThan(-1);
+    expect(importParserScriptIdx).toBeGreaterThan(-1);
     expect(a11yScriptIdx).toBeGreaterThan(-1);
     expect(compositeScriptIdx).toBeGreaterThan(-1);
     expect(sharedUiScriptIdx).toBeGreaterThan(-1);
     expect(floralUiScriptIdx).toBeGreaterThan(-1);
     expect(popupScriptIdx).toBeGreaterThan(-1);
     expect(chromeStorageScriptIdx).toBeLessThan(storageScriptIdx);
+    expect(runtimeHelpersScriptIdx).toBeLessThan(storageScriptIdx);
+    expect(runtimeHelpersScriptIdx).toBeLessThan(importParserScriptIdx);
+    expect(runtimeHelpersScriptIdx).toBeLessThan(popupScriptIdx);
     expect(storageScriptIdx).toBeLessThan(popupScriptIdx);
     expect(a11yScriptIdx).toBeLessThan(popupScriptIdx);
     expect(compositeScriptIdx).toBeLessThan(popupScriptIdx);
@@ -156,10 +169,13 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(importMatch).not.toBeNull();
     const importArgs = importMatch ? importMatch[1] : '';
     const chromeStorageIdx = importArgs.indexOf("'shared/chromeStorage.js'");
+    const runtimeHelpersIdx = importArgs.indexOf("'shared/runtimeHelpers.js'");
     const storageIdx = importArgs.indexOf("'storage.js'");
     expect(chromeStorageIdx).toBeGreaterThan(-1);
+    expect(runtimeHelpersIdx).toBeGreaterThan(-1);
     expect(storageIdx).toBeGreaterThan(-1);
     expect(chromeStorageIdx).toBeLessThan(storageIdx);
+    expect(runtimeHelpersIdx).toBeLessThan(storageIdx);
   });
 
   it('configures the action default_popup to popup/popup.html', () => {

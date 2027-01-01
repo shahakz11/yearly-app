@@ -52,18 +52,31 @@
     var CALENDAR_LIST_FIELDS =
       'nextPageToken,items(id,summary,summaryOverride,primary,accessRole,selected,deleted,hidden)';
 
-    function getTelemetry() {
-      if (typeof AutoGifterTelemetry !== 'undefined') return AutoGifterTelemetry;
-      if (root && root.AutoGifterTelemetry) return root.AutoGifterTelemetry;
-      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterTelemetry) {
-        return globalThis.AutoGifterTelemetry;
-      }
+    var cachedRuntimeHelpers = null;
+    try {
       if (typeof require === 'function') {
-        try {
-          return require('./core/telemetry.js');
-        } catch (_) {}
+        cachedRuntimeHelpers = require('./shared/runtimeHelpers.js');
       }
-      return null;
+    } catch (_e) {}
+
+    function getRuntimeHelpers() {
+      if (typeof AutoGifterRuntimeHelpers !== 'undefined') return AutoGifterRuntimeHelpers;
+      if (root && root.AutoGifterRuntimeHelpers) return root.AutoGifterRuntimeHelpers;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterRuntimeHelpers) {
+        return globalThis.AutoGifterRuntimeHelpers;
+      }
+      if (cachedRuntimeHelpers) return cachedRuntimeHelpers;
+      try {
+        cachedRuntimeHelpers = require('./shared/runtimeHelpers.js');
+        return cachedRuntimeHelpers;
+      } catch (_e) {
+        return null;
+      }
+    }
+
+    function getTelemetry() {
+      var helpers = getRuntimeHelpers();
+      return helpers ? helpers.getTelemetry({ root: root }) : null;
     }
 
     function getChromeStorage() {
@@ -188,16 +201,7 @@
     }
 
     function getCoreEngine() {
-      if (root && root.AutoGifterCore) return root.AutoGifterCore;
-      try {
-        return require('./core/CoreEngine.js');
-      } catch (_e) {
-        try {
-          return require('../shared/CoreEngine.js');
-        } catch (_err) {
-          return null;
-        }
-      }
+      return getRuntimeHelpers().getCoreEngine({ required: false, root: root });
     }
 
     var DEFAULT_SETTINGS = {
@@ -6982,24 +6986,12 @@
       }
     }
 
-    var MAX_DAYS_PER_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    var MONTH_LABELS = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
+    var runtimeHelpers = getRuntimeHelpers();
+    var MAX_DAYS_PER_MONTH = runtimeHelpers.MAX_DAYS_PER_MONTH;
+    var MONTH_LABELS = runtimeHelpers.MONTH_NAMES;
 
     function isLeapYear(year) {
-      return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+      return runtimeHelpers.isLeapYear(year);
     }
 
     function padTwoDigits(n) {
