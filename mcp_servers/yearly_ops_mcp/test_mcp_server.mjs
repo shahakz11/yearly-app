@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import {
   auditYearlySite,
+  clearGscSiteCache,
   ga4GetPropertySummary,
   gscInspectUrl,
   gscListSites,
@@ -116,6 +117,7 @@ async function withMockedExternalFetch(handler, fn) {
   process.env.CWS_REFRESH_TOKEN = 'test-cws-refresh-token';
   process.env.CWS_EXTENSION_ID = 'testext1234567890';
   clearTokenCache();
+  clearGscSiteCache();
 
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
@@ -130,6 +132,7 @@ async function withMockedExternalFetch(handler, fn) {
   } finally {
     globalThis.fetch = originalFetch;
     clearTokenCache();
+    clearGscSiteCache();
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -1825,7 +1828,7 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       assert.equal(explicitInspect.siteUrl, 'sc-domain:custom.example');
       assert.equal(listSitesCalls, 0);
 
-      // 2. Default resolution prefers yearly.click over earlier entries
+      // 2. Default resolution prefers yearly.click over earlier entries and caches across consecutive calls
       siteEntries = [
         { siteUrl: 'https://other.example/', permissionLevel: 'siteOwner' },
         { siteUrl: 'sc-domain:yearly.click', permissionLevel: 'siteOwner' },
@@ -1834,9 +1837,10 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       const yearlyInspect = await gscInspectUrl({});
       assert.equal(yearlyQuery.siteUrl, 'sc-domain:yearly.click');
       assert.equal(yearlyInspect.siteUrl, 'sc-domain:yearly.click');
-      assert.equal(listSitesCalls, 2);
+      assert.equal(listSitesCalls, 1);
 
       // 3. Falls back to first site when yearly.click is absent
+      clearGscSiteCache();
       siteEntries = [
         { siteUrl: 'https://first.example/', permissionLevel: 'siteFullUser' },
         { siteUrl: 'https://second.example/', permissionLevel: 'siteOwner' },
@@ -1845,8 +1849,10 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       const fallbackInspect = await gscInspectUrl();
       assert.equal(fallbackQuery.siteUrl, 'https://first.example/');
       assert.equal(fallbackInspect.siteUrl, 'https://first.example/');
+      assert.equal(listSitesCalls, 2);
 
-      // 4. Empty site list throws the exact same actionable re-auth error for both functions
+      // 4. Empty site list throws the exact same actionable re-auth error for both functions and is not cached
+      clearGscSiteCache();
       siteEntries = [];
       let queryErr;
       let inspectErr;
@@ -1865,6 +1871,166 @@ test('gscQueryAnalytics and gscInspectUrl share default Search Console site reso
       assert.equal(queryErr.message, inspectErr.message);
       assert.match(queryErr.message, /No verified Google Search Console properties found/);
       assert.match(queryErr.message, /connect_cws\.py --sync/);
+      assert.equal(listSitesCalls, 4);
     },
   );
+});
+
+test('resolveGscSiteUrl coalesces 10 concurrent default calls, respects TTL expiry, bypasses on explicit siteUrl, isolates credentials, and never caches failures', async () => {
+  let siteEntries = [{ siteUrl: 'sc-domain:yearly.click', permissionLevel: 'siteOwner' }];
+  let listSitesCalls = 0;
+  let inFlightListSites = 0;
+  let peakConcurrentListSites = 0;
+  let failListSites = false;
+  let listSitesDelayMs = 20;
+
+  const { privateKey: testRsaPrivateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  });
+
+  const prevSa = process.env.GA_SERVICE_ACCOUNT_JSON;
+  const originalDateNow = Date.now;
+  let fakeNow = 1_700_000_000_000;
+  Date.now = () => fakeNow;
+
+  try {
+    await withMockedExternalFetch(
+      async (url, init) => {
+        if (url === 'https://oauth2.googleapis.com/token') {
+          return new Response(JSON.stringify({ access_token: 'mock-gsc-token', expires_in: 3600 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://www.googleapis.com/webmasters/v3/sites') {
+          listSitesCalls += 1;
+          inFlightListSites += 1;
+          peakConcurrentListSites = Math.max(peakConcurrentListSites, inFlightListSites);
+          if (listSitesDelayMs > 0) {
+            await new Promise((r) => setTimeout(r, listSitesDelayMs));
+          }
+          inFlightListSites -= 1;
+          if (failListSites) {
+            return new Response(
+              JSON.stringify({ error: { message: 'Temporary Search Console outage' } }),
+              { status: 503, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(JSON.stringify({ siteEntry: siteEntries }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/searchAnalytics/query')) {
+          return new Response(JSON.stringify({ rows: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url === 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect') {
+          const body = JSON.parse(init.body);
+          return new Response(
+            JSON.stringify({
+              inspectionResult: {
+                indexStatusResult: {
+                  verdict: 'PASS',
+                  coverageState: `Indexed for ${body.siteUrl}`,
+                },
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        throw new Error(`Unexpected external fetch URL: ${url}`);
+      },
+      async () => {
+        // 1. 10 concurrent default calls coalesce into 1 GET /webmasters/v3/sites request
+        const concurrentResults = await Promise.all(
+          Array.from({ length: 10 }, (_, idx) =>
+            idx % 2 === 0
+              ? gscQueryAnalytics()
+              : gscInspectUrl({ inspectionUrl: `https://yearly.click/page-${idx}` }),
+          ),
+        );
+        assert.equal(listSitesCalls, 1, 'Expected 10 concurrent default calls to issue 1 listSites request');
+        assert.equal(peakConcurrentListSites, 1, 'Expected peak concurrent listSites requests to equal 1');
+        for (const res of concurrentResults) {
+          assert.equal(res.siteUrl, 'sc-domain:yearly.click');
+        }
+
+        // 2. Explicit siteUrl bypasses cache with zero listSites calls and does not overwrite cached default
+        const explicitRes = await gscInspectUrl({ siteUrl: '  https://override.example/  ' });
+        assert.equal(explicitRes.siteUrl, 'https://override.example/');
+        assert.equal(listSitesCalls, 1);
+
+        const stillCachedDefault = await gscQueryAnalytics();
+        assert.equal(stillCachedDefault.siteUrl, 'sc-domain:yearly.click');
+        assert.equal(listSitesCalls, 1);
+
+        // 3. Direct gscListSites() remains uncached
+        const liveSites = await gscListSites();
+        assert.equal(liveSites.sites.length, 1);
+        assert.equal(listSitesCalls, 2);
+
+        // 4. Expired TTL (>10 minutes) triggers a fresh gscListSites lookup
+        siteEntries = [{ siteUrl: 'https://refreshed.yearly.click/', permissionLevel: 'siteOwner' }];
+        fakeNow += 10 * 60 * 1000 + 1;
+        const refreshed = await gscQueryAnalytics();
+        assert.equal(refreshed.siteUrl, 'https://refreshed.yearly.click/');
+        assert.equal(listSitesCalls, 3);
+
+        // Warm hit immediately after refresh
+        const warmAfterRefresh = await gscInspectUrl();
+        assert.equal(warmAfterRefresh.siteUrl, 'https://refreshed.yearly.click/');
+        assert.equal(listSitesCalls, 3);
+
+        // 5. Credential switch from CWS OAuth to service account uses an isolated cache key
+        delete process.env.CWS_CLIENT_ID;
+        delete process.env.CWS_CLIENT_SECRET;
+        delete process.env.CWS_REFRESH_TOKEN;
+        process.env.GA_SERVICE_ACCOUNT_JSON = JSON.stringify({
+          client_email: 'gsc-sa@yearly-app.iam.gserviceaccount.com',
+          private_key: testRsaPrivateKey,
+          token_uri: 'https://oauth2.googleapis.com/token',
+        });
+        siteEntries = [{ siteUrl: 'https://sa-property.yearly.click/', permissionLevel: 'siteOwner' }];
+        const saRes = await gscQueryAnalytics();
+        assert.equal(saRes.siteUrl, 'https://sa-property.yearly.click/');
+        assert.equal(listSitesCalls, 4);
+
+        // Switching back to original CWS credentials still has its own isolated cached entry
+        process.env.CWS_CLIENT_ID = 'test-cws-client-id';
+        process.env.CWS_CLIENT_SECRET = 'test-cws-client-secret';
+        process.env.CWS_REFRESH_TOKEN = 'test-cws-refresh-token';
+        const backToCws = await gscQueryAnalytics();
+        assert.equal(backToCws.siteUrl, 'https://refreshed.yearly.click/');
+        assert.equal(listSitesCalls, 4);
+
+        // 6. Failed lookups are never cached and recover immediately on retry
+        clearGscSiteCache();
+        listSitesDelayMs = 10;
+        failListSites = true;
+        const failedBurst = await Promise.allSettled([gscQueryAnalytics(), gscInspectUrl()]);
+        assert.equal(listSitesCalls, 5);
+        for (const outcome of failedBurst) {
+          assert.equal(outcome.status, 'rejected');
+          assert.match(outcome.reason.message, /HTTP 503.*Temporary Search Console outage/);
+        }
+
+        failListSites = false;
+        siteEntries = [{ siteUrl: 'sc-domain:yearly.click', permissionLevel: 'siteOwner' }];
+        const recovered = await gscQueryAnalytics();
+        assert.equal(recovered.siteUrl, 'sc-domain:yearly.click');
+        assert.equal(listSitesCalls, 6);
+      },
+    );
+  } finally {
+    Date.now = originalDateNow;
+    if (prevSa === undefined) delete process.env.GA_SERVICE_ACCOUNT_JSON;
+    else process.env.GA_SERVICE_ACCOUNT_JSON = prevSa;
+    clearTokenCache();
+    clearGscSiteCache();
+  }
 });
