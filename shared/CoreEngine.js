@@ -466,16 +466,8 @@
         .toLowerCase();
     }
 
-    function cleanAndValidateName(raw) {
-      if (!raw) return null;
-      var cleaned = raw
-        .replace(ZERO_WIDTH_RE, '')
-        .replace(EMOJI_STRIP_RE, ' ')
-        .replace(/[’`]/g, "'")
-        .replace(NON_NAME_CHARS_RE, '')
-        .trim();
-
-      cleaned = cleaned
+    function stripLeadingTimePrefixes(text) {
+      return text
         .replace(
           /^(?:de|from|von|das|du|בין|מ)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s+(?:a|to|bis|às|à|au|ל|עד|–|-)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s*[,:–—-]?\s*/i,
           ''
@@ -485,8 +477,19 @@
           ''
         )
         .replace(/^\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)\s*[,:–—-]?\s*/i, '')
-        .replace(/^\d{1,2}:\d{2}\s*[,:–—-]?\s*/i, '')
+        .replace(/^\d{1,2}:\d{2}\s*[,:–—-]?\s*/i, '');
+    }
+
+    function cleanAndValidateName(raw) {
+      if (!raw) return null;
+      var cleaned = raw
+        .replace(ZERO_WIDTH_RE, '')
+        .replace(EMOJI_STRIP_RE, ' ')
+        .replace(/[’`]/g, "'")
+        .replace(NON_NAME_CHARS_RE, '')
         .trim();
+
+      cleaned = stripLeadingTimePrefixes(cleaned).trim();
 
       cleaned = cleaned
         .replace(/^(and|with|for|celebrating|celebrate|honoring|honor|של|ל)\s+/i, '')
@@ -528,19 +531,9 @@
         .replace(/[’`]/g, "'")
         .trim();
 
-      cleanLine = cleanLine
-        .replace(/^[~*#_!@$%^+=|:;,.?\-\s]+/, '')
-        .replace(/^\[[^\]]*\]\s*/, '')
-        .replace(
-          /^(?:de|from|von|das|du|בין|מ)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s+(?:a|to|bis|às|à|au|ל|עד|–|-)\s+\d{1,2}(?::\d{2})?\s*(?:[a-z]{0,2})?\s*[,:–—-]?\s*/i,
-          ''
-        )
-        .replace(
-          /^\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)?\s*(?:[-–—]|to|a)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)?\s*[,:–—-]?\s*/i,
-          ''
-        )
-        .replace(/^\d{1,2}(?::\d{2})?\s*(?:am|pm|AM|PM)\s*[,:–—-]?\s*/i, '')
-        .replace(/^\d{1,2}:\d{2}\s*[,:–—-]?\s*/i, '')
+      cleanLine = stripLeadingTimePrefixes(
+        cleanLine.replace(/^[~*#_!@$%^+=|:;,.?\-\s]+/, '').replace(/^\[[^\]]*\]\s*/, '')
+      )
         .replace(/^(?:special|reminder|notice|alert|event|note|notes|calendar)\s*[:–—-]\s*/i, '')
         .replace(/^[~*#_!@$%^+=|:;,.?\-\s]+/, '')
         .trim();
@@ -1923,22 +1916,35 @@
       };
     }
 
+    function resolveFloristOneAttribution(opts, defaultSlot) {
+      var o = opts || {};
+      var floristPartner = getPartnerById('floristone');
+      var affiliateId =
+        (o.affiliateId && String(o.affiliateId).trim()) ||
+        (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
+        FLORIST_ONE_AFFILIATE_ID;
+
+      var subId = '';
+      if (o.subId && String(o.subId).trim()) {
+        subId = sanitizeSubId(o.subId);
+      } else if (o.surface || o.occasion || o.slot !== undefined) {
+        var slot = o.slot !== undefined ? o.slot : defaultSlot;
+        subId = buildAffiliateSubId(o.surface, o.occasion, slot);
+      }
+
+      return {
+        affiliateId: affiliateId,
+        subId: subId,
+      };
+    }
+
     function getFloristOneCartUrl(code, options) {
       if (!code || !String(code).trim()) return '';
       var cleanCode = String(code).trim();
       var opts = options || {};
-      var floristPartner = getPartnerById('floristone');
-      var aff =
-        (opts.affiliateId && String(opts.affiliateId).trim()) ||
-        (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
-        FLORIST_ONE_AFFILIATE_ID;
-
-      var sub = '';
-      if (opts.subId && String(opts.subId).trim()) {
-        sub = sanitizeSubId(opts.subId);
-      } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
-        sub = buildAffiliateSubId(opts.surface, opts.occasion, opts.slot);
-      }
+      var attribution = resolveFloristOneAttribution(opts);
+      var aff = attribution.affiliateId;
+      var sub = attribution.subId;
 
       var url =
         'https://www.floristone.com/cart.cfm?dcode=' +
@@ -1968,18 +1974,9 @@
       if (!codeOrUrl) return '';
       var baseUrl = String(codeOrUrl).trim();
       if (/^https?:\/\//i.test(baseUrl)) {
-        var floristPartner = getPartnerById('floristone');
-        var aff =
-          (options.affiliateId && String(options.affiliateId).trim()) ||
-          (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
-          FLORIST_ONE_AFFILIATE_ID;
-
-        var sub = '';
-        if (options.subId && String(options.subId).trim()) {
-          sub = sanitizeSubId(options.subId);
-        } else if (options.surface || options.occasion || options.slot !== undefined) {
-          sub = buildAffiliateSubId(options.surface, options.occasion, options.slot);
-        }
+        var attribution = resolveFloristOneAttribution(options);
+        var aff = attribution.affiliateId;
+        var sub = attribution.subId;
 
         baseUrl = enforceHttps(baseUrl);
         if (!/source_id=aff/i.test(baseUrl)) {
@@ -2042,22 +2039,9 @@
         opts = optionsOrSurface;
       }
 
-      var floristPartner = getPartnerById('floristone');
-      var aff =
-        (opts.affiliateId && String(opts.affiliateId).trim()) ||
-        (floristPartner ? resolvePartnerAffiliateId(floristPartner) : FLORIST_ONE_AFFILIATE_ID) ||
-        FLORIST_ONE_AFFILIATE_ID;
-
-      var sub = '';
-      if (opts.subId && String(opts.subId).trim()) {
-        sub = sanitizeSubId(opts.subId);
-      } else if (opts.surface || opts.occasion || opts.slot !== undefined) {
-        sub = buildAffiliateSubId(
-          opts.surface,
-          opts.occasion,
-          opts.slot !== undefined ? opts.slot : 'browse'
-        );
-      }
+      var attribution = resolveFloristOneAttribution(opts, 'browse');
+      var aff = attribution.affiliateId;
+      var sub = attribution.subId;
 
       var url =
         'https://www.floristone.com/index.cfm?source_id=aff&affiliateid=' + encodeURIComponent(aff);
@@ -2452,11 +2436,8 @@
       return true;
     }
 
-    function getCatalogFacetCounts(options) {
-      var o = options || {};
-      var occ = o.occasion || 'birthday';
-      var bounds = resolveBudgetPriceBounds(o.budget, o.minPrice, o.maxPrice);
-      var bs = getBestsellers(occ, Infinity, o.referenceDate);
+    function getBudgetFilteredBestsellers(occasion, bounds, referenceDate) {
+      var bs = getBestsellers(occasion, Infinity, referenceDate);
       var budgetFiltered = [];
       for (var i = 0; i < bs.length; i++) {
         var cand = bs[i];
@@ -2464,6 +2445,14 @@
         if (!matchesPriceBounds(cp, bounds)) continue;
         budgetFiltered.push(cand);
       }
+      return budgetFiltered;
+    }
+
+    function getCatalogFacetCounts(options) {
+      var o = options || {};
+      var occ = o.occasion || 'birthday';
+      var bounds = resolveBudgetPriceBounds(o.budget, o.minPrice, o.maxPrice);
+      var budgetFiltered = getBudgetFilteredBestsellers(occ, bounds, o.referenceDate);
       return computeFloralFacetCounts(budgetFiltered);
     }
 
@@ -2700,14 +2689,11 @@
       var floralFacetCounts = computeFloralFacetCounts([]);
 
       if (cat === 'all' || cat === 'flowers') {
-        var bs = getBestsellers(occ, Infinity, o.referenceDate);
-        var budgetFloralPool = [];
+        var budgetFloralPool = getBudgetFilteredBestsellers(occ, bounds, o.referenceDate);
         var floralCandidates = [];
-        for (var f = 0; f < bs.length; f++) {
-          var cand = bs[f];
+        for (var f = 0; f < budgetFloralPool.length; f++) {
+          var cand = budgetFloralPool[f];
           var cp = typeof cand.price === 'number' ? cand.price : 0;
-          if (!matchesPriceBounds(cp, bounds)) continue;
-          budgetFloralPool.push(cand);
           if (!matchesFloralFacets(cand, activeFacets)) continue;
           floralCandidates.push({ item: cand, price: cp, _origIdx: f });
         }
