@@ -2132,4 +2132,112 @@ describe('Startup/alarm sync gating and stale sync state recovery (extension/bac
       expect(localStore.autogifter_telemetry_logs[199].message).toBe('entry-209');
     });
   });
+
+  describe('Telemetry boundaries for recalculateToolbarBadge and handleSnoozeWakeAlarm', () => {
+    it('reports background telemetry on storage rejections in recalculateToolbarBadge while still updating the badge with fallbacks', async () => {
+      const env = setupMockEnvironment();
+      jest.resetModules();
+      const telemetryMock = {
+        log: jest.fn(),
+        captureError: jest.fn(),
+      };
+      (global as any).AutoGifterTelemetry = telemetryMock;
+      const setBadgeText = jest.fn();
+      const setBadgeBackgroundColor = jest.fn();
+      env.chrome.action = {
+        setBadgeText,
+        setBadgeBackgroundColor,
+      };
+      const bg = require('../../extension/background.js');
+
+      const failingStorage = {
+        getCachedCelebrationsAsync: jest.fn().mockResolvedValue([
+          {
+            id: 'ev-badge-1',
+            rawTitle: "Alex's Birthday",
+            daysUntil: 2,
+          },
+        ]),
+        getSettings: jest.fn().mockRejectedValue(new Error('settings read crash')),
+        getCelebrationHistory: jest.fn().mockRejectedValue(new Error('history read crash')),
+        getIgnoredEvents: jest.fn().mockRejectedValue(new Error('ignored read crash')),
+        clearExpiredSnoozes: jest.fn().mockRejectedValue(new Error('snooze prune crash')),
+        getSnoozedEvents: jest.fn().mockResolvedValue({}),
+      };
+
+      try {
+        await bg.recalculateToolbarBadge(failingStorage);
+
+        expect(setBadgeText).toHaveBeenCalledWith({ text: '1' });
+        const reportedOps = telemetryMock.captureError.mock.calls.map(
+          (call: any[]) => call[2] && call[2].operation
+        );
+        expect(reportedOps).toEqual(
+          expect.arrayContaining([
+            'getSettings',
+            'getCelebrationHistory',
+            'getIgnoredEvents',
+            'clearExpiredSnoozes',
+          ])
+        );
+        for (const call of telemetryMock.captureError.mock.calls) {
+          expect(call[0]).toBe('BackgroundWorker');
+          expect(call[2].phase).toBe('recalculateToolbarBadge');
+          expect(call[3]).toBe('extension_background');
+        }
+      } finally {
+        delete (global as any).AutoGifterTelemetry;
+      }
+    });
+
+    it('reports background telemetry when handleSnoozeWakeAlarm fails in storage.clearExpiredSnoozes or local storage write and still refreshes badge', async () => {
+      const env = setupMockEnvironment();
+      jest.resetModules();
+      const telemetryMock = {
+        log: jest.fn(),
+        captureError: jest.fn(),
+      };
+      (global as any).AutoGifterTelemetry = telemetryMock;
+      const setBadgeText = jest.fn();
+      const setBadgeBackgroundColor = jest.fn();
+      env.chrome.action = {
+        setBadgeText,
+        setBadgeBackgroundColor,
+      };
+      const bg = require('../../extension/background.js');
+
+      const failingStorage = {
+        getCachedCelebrationsAsync: jest.fn().mockResolvedValue([
+          {
+            id: 'ev-wake-1',
+            rawTitle: "Sam's Birthday",
+            daysUntil: 1,
+          },
+        ]),
+        getSettings: jest.fn().mockResolvedValue({ showBadge: true }),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        clearExpiredSnoozes: jest.fn().mockRejectedValue(new Error('wake clear crash')),
+        getSnoozedEvents: jest.fn().mockResolvedValue({}),
+      };
+
+      try {
+        await bg.handleSnoozeWakeAlarm('yearly_snooze_wake_1', failingStorage);
+
+        expect(setBadgeText).toHaveBeenCalledWith({ text: '1' });
+        expect(
+          telemetryMock.captureError.mock.calls.some(
+            (call: any[]) =>
+              call[0] === 'BackgroundWorker' &&
+              call[2] &&
+              call[2].phase === 'handleSnoozeWakeAlarm' &&
+              call[2].operation === 'clearExpiredSnoozes' &&
+              call[3] === 'extension_background'
+          )
+        ).toBe(true);
+      } finally {
+        delete (global as any).AutoGifterTelemetry;
+      }
+    });
+  });
 });
