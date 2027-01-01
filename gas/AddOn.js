@@ -15390,6 +15390,97 @@ function scanCelebrationsInWindow(core, options) {
  * @param {Object} e CardService event
  * @return {CardService.ActionResponse}
  */
+/**
+ * Collects sorted unique normalized interest tags across all saved recipient profiles.
+ *
+ * @param {Object} profilesMap
+ * @return {string[]}
+ */
+function collectGasAvailableProfileTags(profilesMap) {
+  var seen = {};
+  var tags = [];
+  if (!profilesMap || typeof profilesMap !== 'object' || Array.isArray(profilesMap)) {
+    return tags;
+  }
+  var keys = Object.keys(profilesMap);
+  for (var i = 0; i < keys.length; i++) {
+    var profile = sanitizeGasRecipientProfile(profilesMap[keys[i]]);
+    if (!profile || !Array.isArray(profile.tags)) continue;
+    for (var j = 0; j < profile.tags.length; j++) {
+      var normalized = String(profile.tags[j] || '')
+        .trim()
+        .replace(/^#+/, '')
+        .toLowerCase();
+      if (normalized && !seen[normalized]) {
+        seen[normalized] = true;
+        tags.push(normalized);
+      }
+    }
+  }
+  tags.sort();
+  return tags;
+}
+
+/**
+ * Filters GAS celebration detail records by saved recipient profile relationship and/or interest tag.
+ *
+ * @param {Array<Object>} details
+ * @param {Object} profilesMap
+ * @param {{ relationshipFilter?: string, tagFilter?: string }} [options]
+ * @return {Array<Object>}
+ */
+function filterGasCelebrationDetails(details, profilesMap, options) {
+  var source = Array.isArray(details) ? details : [];
+  var opts = options && typeof options === 'object' ? options : {};
+  var rawRel = String(opts.relationshipFilter || 'all')
+    .trim()
+    .toLowerCase();
+  var relationshipFilter = GAS_PROFILE_RELATIONSHIPS.indexOf(rawRel) !== -1 ? rawRel : 'all';
+  var rawTag = String(opts.tagFilter || '')
+    .trim()
+    .replace(/^#+/, '')
+    .toLowerCase();
+  var tagFilter = rawTag && rawTag !== 'all' ? rawTag : '';
+
+  if (relationshipFilter === 'all' && !tagFilter) {
+    return source.slice();
+  }
+
+  var map =
+    profilesMap && typeof profilesMap === 'object' && !Array.isArray(profilesMap)
+      ? profilesMap
+      : {};
+
+  return source.filter(function (entry) {
+    if (!entry) return false;
+    var key = normalizeGasRecipientKey(entry.recipient || entry.title || '');
+    if (!key || !Object.prototype.hasOwnProperty.call(map, key)) {
+      return false;
+    }
+    var profile = sanitizeGasRecipientProfile(map[key]);
+    if (!profile) return false;
+    if (relationshipFilter !== 'all' && profile.relationship !== relationshipFilter) {
+      return false;
+    }
+    if (tagFilter) {
+      var tags = Array.isArray(profile.tags) ? profile.tags : [];
+      var matched = false;
+      for (var i = 0; i < tags.length; i++) {
+        var normTag = String(tags[i] || '')
+          .trim()
+          .replace(/^#+/, '')
+          .toLowerCase();
+        if (normTag === tagFilter) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) return false;
+    }
+    return true;
+  });
+}
+
 function onSyncAllCelebrations(e) {
   logAddOnInfo('[Auto-Gifter] === onSyncAllCelebrations initiated ===');
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -15893,105 +15984,236 @@ function onSyncAllCelebrations(e) {
     card.addSection(section);
 
     if (enrichedDetails.length > 0) {
-      var totalItems = enrichedDetails.length;
-      var totalPages = Math.max(1, Math.ceil(totalItems / MANUAL_SYNC_PAGE_SIZE));
-      var maxValidOffset = (totalPages - 1) * MANUAL_SYNC_PAGE_SIZE;
-      if (pageOffset > maxValidOffset) {
-        pageOffset = maxValidOffset;
+      var syncProfilesMap = getGasRecipientProfilesMap(syncUserProps);
+      var clearCelebrationFilters = String(params.clearCelebrationFilters) === 'true';
+      var rawRelInput = clearCelebrationFilters
+        ? 'all'
+        : extractCardFormStringInput(e, 'celebrationRelationshipFilter') ||
+          params.celebrationRelationshipFilter ||
+          'all';
+      var normalizedRelInput = String(rawRelInput || 'all')
+        .trim()
+        .toLowerCase();
+      var activeRelFilter =
+        GAS_PROFILE_RELATIONSHIPS.indexOf(normalizedRelInput) !== -1 ? normalizedRelInput : 'all';
+
+      var rawTagInput = clearCelebrationFilters
+        ? ''
+        : extractCardFormStringInput(e, 'celebrationTagFilter') ||
+          params.celebrationTagFilter ||
+          '';
+      var normalizedTagInput = String(rawTagInput || '')
+        .trim()
+        .replace(/^#+/, '')
+        .toLowerCase();
+      var activeTagFilter =
+        normalizedTagInput && normalizedTagInput !== 'all' ? normalizedTagInput : '';
+
+      var availableProfileTags = collectGasAvailableProfileTags(syncProfilesMap);
+      var hasActiveCelebrationFilters = activeRelFilter !== 'all' || Boolean(activeTagFilter);
+      var filteredDetails = filterGasCelebrationDetails(enrichedDetails, syncProfilesMap, {
+        relationshipFilter: activeRelFilter,
+        tagFilter: activeTagFilter,
+      });
+
+      var filterSection = CardService.newCardSection().setHeader('Filter Celebrations');
+      if (typeof CardService.newSelectionInput === 'function') {
+        var dropdownType =
+          CardService.SelectionInputType && CardService.SelectionInputType.DROPDOWN;
+        var relSelect = CardService.newSelectionInput().setFieldName(
+          'celebrationRelationshipFilter'
+        );
+        if (dropdownType && typeof relSelect.setType === 'function') {
+          relSelect.setType(dropdownType);
+        }
+        if (typeof relSelect.setTitle === 'function') {
+          relSelect.setTitle('Relationship');
+        }
+        relSelect.addItem('All Relationships', 'all', activeRelFilter === 'all');
+        relSelect.addItem('Friend', 'friend', activeRelFilter === 'friend');
+        relSelect.addItem('Family', 'family', activeRelFilter === 'family');
+        relSelect.addItem('Partner', 'partner', activeRelFilter === 'partner');
+        relSelect.addItem('Colleague', 'colleague', activeRelFilter === 'colleague');
+        relSelect.addItem('Client', 'client', activeRelFilter === 'client');
+        filterSection.addWidget(relSelect);
+
+        if (availableProfileTags.length > 0 || activeTagFilter) {
+          var tagSelect = CardService.newSelectionInput().setFieldName('celebrationTagFilter');
+          if (dropdownType && typeof tagSelect.setType === 'function') {
+            tagSelect.setType(dropdownType);
+          }
+          if (typeof tagSelect.setTitle === 'function') {
+            tagSelect.setTitle('Interest Tag');
+          }
+          tagSelect.addItem('All Tags', 'all', !activeTagFilter);
+          var renderedTags = availableProfileTags.slice();
+          if (activeTagFilter && renderedTags.indexOf(activeTagFilter) === -1) {
+            renderedTags.push(activeTagFilter);
+            renderedTags.sort();
+          }
+          for (var ti = 0; ti < renderedTags.length; ti++) {
+            var tagOption = renderedTags[ti];
+            tagSelect.addItem('#' + tagOption, tagOption, activeTagFilter === tagOption);
+          }
+          filterSection.addWidget(tagSelect);
+        }
       }
-      var pageItems = enrichedDetails.slice(pageOffset, pageOffset + MANUAL_SYNC_PAGE_SIZE);
-      var rangeStart = pageOffset + 1;
-      var rangeEnd = pageOffset + pageItems.length;
-      var currentPage = Math.floor(pageOffset / MANUAL_SYNC_PAGE_SIZE) + 1;
 
-      var listSection = CardService.newCardSection().setHeader(
-        '📋 Celebrations Found (' + rangeStart + '–' + rangeEnd + ' of ' + totalItems + ')'
+      var filterBtnSet = CardService.newButtonSet().addButton(
+        CardService.newTextButton()
+          .setText('Apply Filters')
+          .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+          .setOnClickAction(
+            CardService.newAction()
+              .setFunctionName('onSyncAllCelebrations')
+              .setParameters({
+                isContinuation: 'true',
+                isPagination: 'true',
+                syncWindowDays: String(windowDays),
+                pageOffset: '0',
+              })
+          )
       );
-
-      for (var j = 0; j < pageItems.length; j++) {
-        var it = pageItems[j];
-        var emoji =
-          core && typeof core.getCelebrationEmoji === 'function'
-            ? core.getCelebrationEmoji(it.type)
-            : '🎂';
-        var typeName = it.type.charAt(0).toUpperCase() + it.type.slice(1).replace(/_/g, ' ');
-        var statusBadge =
-          it.status === 'Enriched'
-            ? '✨ Enriched'
-            : it.status === 'Active'
-              ? '✅ Active'
-              : it.status === 'Ready'
-                ? '🔍 Ready to Enrich'
-                : it.status === 'ReadOnly'
-                  ? '🔒 Read-only calendar'
-                  : it.status === 'Failed'
-                    ? '⚠️ Failed'
-                    : '⏳ Pending';
-
-        listSection.addWidget(
-          CardService.newDecoratedText()
-            .setText('<b>' + emoji + ' ' + escapeCardHtml(it.title) + '</b>')
-            .setBottomLabel(
-              '📅 ' +
-                escapeCardHtml(it.date) +
-                ' • ' +
-                escapeCardHtml(typeName) +
-                ' • ' +
-                statusBadge
-            )
-            .setWrapText(true)
+      if (hasActiveCelebrationFilters) {
+        filterBtnSet.addButton(
+          CardService.newTextButton()
+            .setText('Clear Filters')
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
             .setOnClickAction(
               CardService.newAction()
-                .setFunctionName('onOpenCelebrationFromSync')
+                .setFunctionName('onSyncAllCelebrations')
                 .setParameters({
-                  calendarId: String(it.calendarId || 'primary'),
-                  eventId: String(it.eventId || ''),
+                  isContinuation: 'true',
+                  isPagination: 'true',
+                  syncWindowDays: String(windowDays),
+                  pageOffset: '0',
+                  clearCelebrationFilters: 'true',
                 })
             )
         );
       }
+      filterSection.addWidget(filterBtnSet);
 
-      if (totalPages > 1) {
-        listSection.addWidget(
-          CardService.newTextParagraph().setText('Page ' + currentPage + ' of ' + totalPages)
+      var totalItems = filteredDetails.length;
+      if (totalItems === 0) {
+        var emptyListSection = CardService.newCardSection().setHeader(
+          '📋 Celebrations Found (0 of ' + enrichedDetails.length + ')'
         );
-        var pageBtnSet = CardService.newButtonSet();
-        if (pageOffset > 0) {
-          pageBtnSet.addButton(
-            CardService.newTextButton()
-              .setText('Previous')
+        emptyListSection.addWidget(
+          CardService.newDecoratedText()
+            .setText('<b>No celebrations match your active filters.</b>')
+            .setBottomLabel(
+              'Try selecting a different relationship or interest tag, or click Clear Filters.'
+            )
+            .setWrapText(true)
+        );
+        card.addSection(emptyListSection);
+      } else {
+        var totalPages = Math.max(1, Math.ceil(totalItems / MANUAL_SYNC_PAGE_SIZE));
+        var maxValidOffset = (totalPages - 1) * MANUAL_SYNC_PAGE_SIZE;
+        if (pageOffset > maxValidOffset) {
+          pageOffset = maxValidOffset;
+        }
+        var pageItems = filteredDetails.slice(pageOffset, pageOffset + MANUAL_SYNC_PAGE_SIZE);
+        var rangeStart = pageOffset + 1;
+        var rangeEnd = pageOffset + pageItems.length;
+        var currentPage = Math.floor(pageOffset / MANUAL_SYNC_PAGE_SIZE) + 1;
+
+        var listSection = CardService.newCardSection().setHeader(
+          '📋 Celebrations Found (' + rangeStart + '–' + rangeEnd + ' of ' + totalItems + ')'
+        );
+
+        for (var j = 0; j < pageItems.length; j++) {
+          var it = pageItems[j];
+          var emoji =
+            core && typeof core.getCelebrationEmoji === 'function'
+              ? core.getCelebrationEmoji(it.type)
+              : '🎂';
+          var typeName = it.type.charAt(0).toUpperCase() + it.type.slice(1).replace(/_/g, ' ');
+          var statusBadge =
+            it.status === 'Enriched'
+              ? '✨ Enriched'
+              : it.status === 'Active'
+                ? '✅ Active'
+                : it.status === 'Ready'
+                  ? '🔍 Ready to Enrich'
+                  : it.status === 'ReadOnly'
+                    ? '🔒 Read-only calendar'
+                    : it.status === 'Failed'
+                      ? '⚠️ Failed'
+                      : '⏳ Pending';
+
+          listSection.addWidget(
+            CardService.newDecoratedText()
+              .setText('<b>' + emoji + ' ' + escapeCardHtml(it.title) + '</b>')
+              .setBottomLabel(
+                '📅 ' +
+                  escapeCardHtml(it.date) +
+                  ' • ' +
+                  escapeCardHtml(typeName) +
+                  ' • ' +
+                  statusBadge
+              )
+              .setWrapText(true)
               .setOnClickAction(
                 CardService.newAction()
-                  .setFunctionName('onSyncAllCelebrations')
+                  .setFunctionName('onOpenCelebrationFromSync')
                   .setParameters({
-                    isContinuation: 'true',
-                    isPagination: 'true',
-                    syncWindowDays: String(windowDays),
-                    pageOffset: String(Math.max(0, pageOffset - MANUAL_SYNC_PAGE_SIZE)),
+                    calendarId: String(it.calendarId || 'primary'),
+                    eventId: String(it.eventId || ''),
                   })
               )
           );
         }
-        if (pageOffset + MANUAL_SYNC_PAGE_SIZE < totalItems) {
-          pageBtnSet.addButton(
-            CardService.newTextButton()
-              .setText('Next')
-              .setOnClickAction(
-                CardService.newAction()
-                  .setFunctionName('onSyncAllCelebrations')
-                  .setParameters({
-                    isContinuation: 'true',
-                    isPagination: 'true',
-                    syncWindowDays: String(windowDays),
-                    pageOffset: String(pageOffset + MANUAL_SYNC_PAGE_SIZE),
-                  })
-              )
+
+        if (totalPages > 1) {
+          listSection.addWidget(
+            CardService.newTextParagraph().setText('Page ' + currentPage + ' of ' + totalPages)
           );
+          var pageBtnSet = CardService.newButtonSet();
+          if (pageOffset > 0) {
+            pageBtnSet.addButton(
+              CardService.newTextButton()
+                .setText('Previous')
+                .setOnClickAction(
+                  CardService.newAction()
+                    .setFunctionName('onSyncAllCelebrations')
+                    .setParameters({
+                      isContinuation: 'true',
+                      isPagination: 'true',
+                      syncWindowDays: String(windowDays),
+                      pageOffset: String(Math.max(0, pageOffset - MANUAL_SYNC_PAGE_SIZE)),
+                      celebrationRelationshipFilter: String(activeRelFilter),
+                      celebrationTagFilter: String(activeTagFilter || 'all'),
+                    })
+                )
+            );
+          }
+          if (pageOffset + MANUAL_SYNC_PAGE_SIZE < totalItems) {
+            pageBtnSet.addButton(
+              CardService.newTextButton()
+                .setText('Next')
+                .setOnClickAction(
+                  CardService.newAction()
+                    .setFunctionName('onSyncAllCelebrations')
+                    .setParameters({
+                      isContinuation: 'true',
+                      isPagination: 'true',
+                      syncWindowDays: String(windowDays),
+                      pageOffset: String(pageOffset + MANUAL_SYNC_PAGE_SIZE),
+                      celebrationRelationshipFilter: String(activeRelFilter),
+                      celebrationTagFilter: String(activeTagFilter || 'all'),
+                    })
+                )
+            );
+          }
+          listSection.addWidget(pageBtnSet);
         }
-        listSection.addWidget(pageBtnSet);
+
+        card.addSection(listSection);
       }
 
-      card.addSection(listSection);
+      card.addSection(filterSection);
     }
 
     var builtCard = card.build();
@@ -16772,6 +16994,8 @@ if (typeof module !== 'undefined' && module.exports) {
     restoreIgnoredEvent: restoreIgnoredEvent,
     onCreateEditableReminderCopy: onCreateEditableReminderCopy,
     onSyncAllCelebrations: onSyncAllCelebrations,
+    collectGasAvailableProfileTags: collectGasAvailableProfileTags,
+    filterGasCelebrationDetails: filterGasCelebrationDetails,
     onOpenCelebrationFromSync: onOpenCelebrationFromSync,
     onBackToHome: onBackToHome,
     getV3EventDateString: getV3EventDateString,

@@ -3267,5 +3267,115 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(missingResp.navigation.updateCard).toBeDefined();
       expect(missingResp.navigation.updateCard.header.subtitle).not.toContain("Alex's Celebration");
     });
+
+    it('filters upcoming celebrations in onSyncAllCelebrations by saved relationship and interest tag and supports clearing filters', () => {
+      const futureIso = (daysAhead: number) => {
+        const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+        return d.toISOString().slice(0, 10);
+      };
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_elena',
+        summary: "Elena Vance's Birthday",
+        start: { date: futureIso(5) },
+        end: { date: futureIso(6) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_marcus',
+        summary: "Marcus Chen's Birthday",
+        start: { date: futureIso(10) },
+        end: { date: futureIso(11) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_daniel',
+        summary: "Daniel Vance's Anniversary",
+        start: { date: futureIso(15) },
+        end: { date: futureIso(16) },
+      });
+
+      AddOn.saveGasRecipientProfile('Elena Vance', {
+        relationship: 'family',
+        tags: ['orchids', 'travel'],
+      });
+      AddOn.saveGasRecipientProfile('Marcus Chen', {
+        relationship: 'client',
+        tags: ['coffee'],
+      });
+      AddOn.saveGasRecipientProfile('Daniel Vance', {
+        relationship: 'family',
+        tags: ['coffee', 'orchids'],
+      });
+
+      // Pure helper verification
+      const profilesMap = JSON.parse(
+        MockPropertiesService.getUserProperties().getProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY) ||
+          '{}'
+      );
+      expect(AddOn.collectGasAvailableProfileTags(profilesMap)).toEqual([
+        'coffee',
+        'orchids',
+        'travel',
+      ]);
+
+      // Unfiltered sync renders all 3 celebrations plus the Filter Celebrations section with Relationship & Tag dropdowns
+      const initialResp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '365' } });
+      const initialCard = initialResp.navigation.pushCard;
+      const listSection = initialCard.sections[1];
+      expect(listSection.widgets).toHaveLength(3);
+
+      const filterSection = initialCard.sections.find(
+        (s: any) => s.header === 'Filter Celebrations'
+      );
+      expect(filterSection).toBeDefined();
+      const relSelect = filterSection.widgets.find(
+        (w: any) => w.fieldName === 'celebrationRelationshipFilter'
+      );
+      const tagSelect = filterSection.widgets.find(
+        (w: any) => w.fieldName === 'celebrationTagFilter'
+      );
+      expect(relSelect).toBeDefined();
+      expect(tagSelect).toBeDefined();
+      expect(tagSelect.items.map((i: any) => i.value)).toEqual([
+        'all',
+        'coffee',
+        'orchids',
+        'travel',
+      ]);
+
+      // Filter by relationship=family AND tag=coffee -> matches Daniel Vance only
+      const filteredResp = AddOn.onSyncAllCelebrations({
+        parameters: {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: '365',
+          pageOffset: '0',
+        },
+        commonEventObject: {
+          formInputs: {
+            celebrationRelationshipFilter: { stringInputs: { value: ['family'] } },
+            celebrationTagFilter: { stringInputs: { value: ['coffee'] } },
+          },
+        },
+      });
+      const filteredCard = filteredResp.navigation.updateCard;
+      expect(filteredCard.sections[1].widgets).toHaveLength(1);
+      expect(filteredCard.sections[1].widgets[0].text).toContain('Daniel Vance');
+
+      // Clear Filters button is rendered when filters are active and resets the list back to all 3
+      const filteredFilterSec = filteredCard.sections.find(
+        (s: any) => s.header === 'Filter Celebrations'
+      );
+      const clearBtn = filteredFilterSec.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find((b: any) => b.text === 'Clear Filters');
+      expect(clearBtn).toBeDefined();
+      expect(clearBtn.onClickAction.parameters.clearCelebrationFilters).toBe('true');
+
+      const clearedResp = AddOn.onSyncAllCelebrations({
+        parameters: clearBtn.onClickAction.parameters,
+      });
+      expect(clearedResp.navigation.updateCard.sections[1].widgets).toHaveLength(3);
+    });
   });
 });
