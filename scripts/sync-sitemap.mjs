@@ -37,6 +37,7 @@ export const SITEMAP_URL_FILE_MAP = [
     publishedAt: '2026-12-27',
   },
   { url: 'https://yearly.click/quiz/', file: 'quiz/index.html', publishedAt: '2026-10-22' },
+  { url: 'https://yearly.click/about.html', file: 'about.html', publishedAt: '2027-01-01' },
   { url: 'https://yearly.click/support.html', file: 'support.html', publishedAt: '2026-10-04' },
   { url: 'https://yearly.click/privacy.html', file: 'privacy.html', publishedAt: '2026-10-04' },
   { url: 'https://yearly.click/terms.html', file: 'terms.html', publishedAt: '2026-10-04' },
@@ -193,6 +194,38 @@ export function syncSitemap(options = {}) {
     isShallow: options.isShallow,
   });
 
+  let dateModifiedDrift = null;
+  let indexDateModifiedChanged = false;
+  const homepageEntry = entries.find((e) => e.url === 'https://yearly.click/');
+  const indexPath = path.join(docsDir, 'index.html');
+  if (homepageEntry && isValidIsoDate(homepageEntry.lastmod) && fs.existsSync(indexPath)) {
+    const indexHtml = fs.readFileSync(indexPath, 'utf8');
+    const dateModifiedRe = /("dateModified"\s*:\s*")([^"]*)(")/;
+    const match = dateModifiedRe.exec(indexHtml);
+    if (match && match[2] !== homepageEntry.lastmod) {
+      let targetDate = homepageEntry.lastmod;
+      if (!check) {
+        const updatedIndexHtml = indexHtml.replace(dateModifiedRe, `$1${targetDate}$3`);
+        fs.writeFileSync(indexPath, updatedIndexHtml, 'utf8');
+        const writtenDate = getFileMtimeIsoDate(indexPath);
+        if (writtenDate !== targetDate) {
+          targetDate = writtenDate;
+          homepageEntry.lastmod = targetDate;
+          fs.writeFileSync(
+            indexPath,
+            indexHtml.replace(dateModifiedRe, `$1${targetDate}$3`),
+            'utf8'
+          );
+        }
+        indexDateModifiedChanged = true;
+      }
+      dateModifiedDrift = {
+        current: match[2] || '(missing)',
+        expected: targetDate,
+      };
+    }
+  }
+
   const drifted = [];
   for (const entry of entries) {
     const current = existingMap.get(entry.url) || '';
@@ -218,6 +251,8 @@ export function syncSitemap(options = {}) {
     entries,
     drifted,
     changed,
+    dateModifiedDrift,
+    indexDateModifiedChanged,
     isShallow,
   };
 }
@@ -238,12 +273,22 @@ function runCli() {
   }
 
   if (check) {
+    let hasDrift = false;
     if (outcome.drifted.length > 0) {
+      hasDrift = true;
       console.error('docs/sitemap.xml <lastmod> drift detected:');
       for (const item of outcome.drifted) {
         console.error(`  - ${item.url}: found ${item.current}, expected ${item.expected}`);
       }
-      console.error('Run `npm run sync:sitemap` to update docs/sitemap.xml.');
+    }
+    if (outcome.dateModifiedDrift) {
+      hasDrift = true;
+      console.error(
+        `docs/index.html SoftwareApplication.dateModified drift detected: found ${outcome.dateModifiedDrift.current}, expected ${outcome.dateModifiedDrift.expected}`
+      );
+    }
+    if (hasDrift) {
+      console.error('Run `npm run sync:sitemap` to update docs/sitemap.xml and docs/index.html.');
       process.exit(1);
     }
     console.log(`docs/sitemap.xml is up to date (${outcome.entries.length} canonical URLs).`);
@@ -256,6 +301,11 @@ function runCli() {
     );
   } else {
     console.log(`docs/sitemap.xml already up to date (${outcome.entries.length} URLs).`);
+  }
+  if (outcome.indexDateModifiedChanged && outcome.dateModifiedDrift) {
+    console.log(
+      `Updated docs/index.html SoftwareApplication.dateModified to ${outcome.dateModifiedDrift.expected}.`
+    );
   }
 }
 

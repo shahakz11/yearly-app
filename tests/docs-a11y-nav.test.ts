@@ -123,13 +123,13 @@ describe('Shared accessibility navigation, focus, landmarks, headings, tables, a
     }
   );
 
-  test('all nine pages pass scripts/sync-docs-chrome.mjs --check with zero header or footer drift', () => {
+  test('all ten pages pass scripts/sync-docs-chrome.mjs --check with zero header or footer drift', () => {
     const output = execFileSync(
       process.execPath,
       [path.join(ROOT_DIR, 'scripts', 'sync-docs-chrome.mjs'), '--check'],
       { cwd: ROOT_DIR, encoding: 'utf8', stdio: 'pipe' }
     );
-    expect(output).toContain('All 9 docs/ HTML pages match');
+    expect(output).toContain('All 10 docs/ HTML pages match');
   });
 
   test('docs/privacy.html (12 sections) and docs/terms.html (11 sections) render collapsed mobile <details> TOCs above <article>', () => {

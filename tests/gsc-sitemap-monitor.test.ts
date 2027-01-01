@@ -26,7 +26,7 @@ function runEsmProbe<T = unknown>(code: string): T {
 
 describe('scripts/gsc-sitemap-monitor.mjs', () => {
   describe('sitemap URL loading and grace-window evaluation', () => {
-    it('loads all 9 canonical URLs from SITEMAP_URL_FILE_MAP with docs/sitemap.xml lastmod dates', () => {
+    it('loads all 10 canonical URLs from SITEMAP_URL_FILE_MAP with docs/sitemap.xml lastmod dates', () => {
       const result = runEsmProbe<{
         count: number;
         urls: string[];
@@ -45,8 +45,9 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
         }));
       `);
 
-      expect(result.count).toBe(9);
+      expect(result.count).toBe(10);
       expect(result.urls).toContain('https://yearly.click/');
+      expect(result.urls).toContain('https://yearly.click/about.html');
       expect(result.urls).toContain('https://yearly.click/quiz/');
       expect(result.urls).toContain('https://yearly.click/google-calendar-birthday-reminders/');
       expect(result.urls).toContain('https://yearly.click/send-flowers-from-google-calendar/');
@@ -289,7 +290,7 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
 
           console.log(JSON.stringify({
             allHaveValidPublishedAt:
-              SITEMAP_URL_FILE_MAP.length === 9 &&
+              SITEMAP_URL_FILE_MAP.length === 10 &&
               repoEntries.every((e) => isValidIsoDate(e.publishedAt)),
             bumpedLastmodEvaluation,
             missingPublishedAtEvaluation,
@@ -601,11 +602,11 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
       expect(result.submitUrl).toBe(
         'https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Ayearly.click/sitemaps/https%3A%2F%2Fyearly.click%2Fsitemap.xml'
       );
-      expect(result.inspectSiteUrls).toHaveLength(9);
+      expect(result.inspectSiteUrls).toHaveLength(10);
       expect(new Set(result.inspectSiteUrls)).toEqual(new Set(['sc-domain:yearly.click']));
     });
 
-    it('inspects all 9 canonical URLs, renders coverage table, and flags stale unindexed pages', () => {
+    it('inspects all 10 canonical URLs, renders coverage table, and flags stale unindexed pages', () => {
       const summaryFile = path.join(tmpDir, 'summary.md');
       const result = runEsmProbe<{
         outcome: any;
@@ -680,13 +681,13 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
         }));
       `);
 
-      expect(result.inspectedUrls).toHaveLength(9);
+      expect(result.inspectedUrls).toHaveLength(10);
       expect(result.outcome.exitCode).toBe(1);
       expect(result.outcome.outcome).toBe('unindexed_past_grace');
-      expect(result.outcome.total).toBe(9);
+      expect(result.outcome.total).toBe(10);
       expect(result.outcome.indexedCount).toBe(1);
-      expect(result.outcome.flaggedCount).toBe(8);
-      expect(result.errors).toHaveLength(8);
+      expect(result.outcome.flaggedCount).toBe(9);
+      expect(result.errors).toHaveLength(9);
       expect(result.summary).toContain('Google Search Console Weekly Index Coverage Report');
       expect(result.summary).toContain('https://yearly.click/quiz/');
       expect(result.summary).toContain('Submitted and indexed');
@@ -781,8 +782,8 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
 
       expect(result.inspectOutcome.exitCode).toBe(1);
       expect(result.inspectOutcome.outcome).toBe('api_errors');
-      expect(result.inspectOutcome.total).toBe(9);
-      expect(result.inspectOutcome.errorCount).toBe(9);
+      expect(result.inspectOutcome.total).toBe(10);
+      expect(result.inspectOutcome.errorCount).toBe(10);
       expect(result.summary).toContain('Backend temporarily unavailable');
       expect(result.summary).not.toContain('secret-inspect-token-abc');
     });
