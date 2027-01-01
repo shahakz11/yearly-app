@@ -575,6 +575,21 @@ export function setupMockEnvironment(): {
           if (cb) cb();
           return Promise.resolve();
         },
+        remove: (keys: any, cb?: (...args: any[]) => any) => {
+          const keyList = Array.isArray(keys) ? keys : [keys];
+          const changes: Record<string, { oldValue: any; newValue: any }> = {};
+          keyList.forEach((k) => {
+            if (localStorageMap[k] !== undefined) {
+              changes[k] = { oldValue: localStorageMap[k], newValue: undefined };
+              delete localStorageMap[k];
+            }
+          });
+          if (Object.keys(changes).length > 0) {
+            storageOnChangedListeners.forEach((fn) => fn(changes, 'local'));
+          }
+          if (cb) cb();
+          return Promise.resolve();
+        },
         clear: (cb?: (...args: any[]) => any) => {
           Object.keys(localStorageMap).forEach((k) => delete localStorageMap[k]);
           if (cb) cb();

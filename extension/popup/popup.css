@@ -6176,7 +6176,8 @@ textarea:focus-visible,
   color: var(--yearly-text-muted, #475569);
 }
 
-.import-summary-failed {
+.import-summary-failed,
+.import-summary-resumable {
   color: var(--yearly-error-text, var(--yearly-rose-dark));
   font-weight: 700;
 }
@@ -6263,12 +6264,14 @@ textarea:focus-visible,
   border-radius: 999px;
 }
 
-.import-row-badge.ready {
+.import-row-badge.ready,
+.import-row-badge.created {
   background: #dcfce7;
   color: #166534;
 }
 
-.import-row-badge.duplicate {
+.import-row-badge.duplicate,
+.import-row-badge.pending {
   background: #fef3c7;
   color: #92400e;
 }
@@ -7290,6 +7293,7 @@ body.full-tab-mode .import-dropzone {
   }
 
   .import-summary-failed,
+  .import-summary-resumable,
   .import-row-error {
     color: var(--yearly-dark-error-text, #fda4af);
   }
@@ -7297,6 +7301,16 @@ body.full-tab-mode .import-dropzone {
   .import-row-badge.failed {
     background: var(--yearly-dark-rose-surface, #3b1322);
     color: var(--yearly-dark-error-text, #fda4af);
+  }
+
+  .import-row-badge.created {
+    background: rgba(22, 101, 52, 0.3);
+    color: #86efac;
+  }
+
+  .import-row-badge.pending {
+    background: rgba(146, 64, 14, 0.3);
+    color: #fde68a;
   }
 
   .import-progress-text {
