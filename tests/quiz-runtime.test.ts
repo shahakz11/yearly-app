@@ -661,7 +661,7 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
       }
     });
 
-    it('renders a PNG Data URL in #story-preview-image for Instagram WebViews without calling toBlob, shows WebView controls, copies or falls back cleanly, and clears src on close', async () => {
+    it('renders a PNG Data URL in #story-preview-image for Instagram WebViews via toBlob + FileReader without calling toDataURL, shows WebView controls, copies or falls back cleanly, clears src on close, and reopens from cache', async () => {
       const extrasSource = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
       const mockGrad = { addColorStop: () => {} };
       const mockCtx = {
@@ -687,12 +687,16 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
       };
 
       const fakeDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+      let canvasCreateCalls = 0;
       let toBlobCalls = 0;
+      let toDataUrlCalls = 0;
+      let fileReaderCalls = 0;
       const mockCanvas = {
         width: 0,
         height: 0,
         getContext: () => mockCtx,
         toDataURL: (type: string) => {
+          toDataUrlCalls += 1;
           expect(type).toBe('image/png');
           return fakeDataUrl;
         },
@@ -701,6 +705,17 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
           cb({ type: 'image/png', size: 1234 });
         },
       };
+
+      class MockFileReader {
+        result: string | null = null;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        readAsDataURL(_blob: unknown) {
+          fileReaderCalls += 1;
+          this.result = fakeDataUrl;
+          if (this.onload) this.onload();
+        }
+      }
 
       const elements = new Map<string, MockDomElement>();
       const register = (id: string, tag = 'div', classes = '') => {
@@ -746,7 +761,13 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
         fonts: { ready: Promise.resolve() },
         body: { style: { overflow: '' } },
         activeElement: null,
-        createElement: (tag: string) => (tag === 'canvas' ? mockCanvas : new MockDomElement(tag)),
+        createElement: (tag: string) => {
+          if (tag === 'canvas') {
+            canvasCreateCalls += 1;
+            return mockCanvas;
+          }
+          return new MockDomElement(tag);
+        },
         getElementById: (id: string) => elements.get(id) || null,
         addEventListener: () => {},
       };
@@ -754,6 +775,7 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
       const context = vm.createContext({
         document: mockDocument,
         HTMLElement: MockDomElement,
+        FileReader: MockFileReader,
         navigator: {
           userAgent:
             'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21E219 Instagram 320.0.0.0',
@@ -819,7 +841,10 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
         }
       );
 
-      expect(toBlobCalls).toBe(0);
+      expect(canvasCreateCalls).toBe(1);
+      expect(toBlobCalls).toBe(1);
+      expect(toDataUrlCalls).toBe(0);
+      expect(fileReaderCalls).toBe(1);
       expect(previewImg.getAttribute('src')).toBe(fakeDataUrl);
       expect(modal.classList.contains('hidden')).toBe(false);
       expect(modalDesc.textContent).toBe('Press and hold the image to save to Photos');
@@ -845,9 +870,27 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
       expect(modal.classList.contains('hidden')).toBe(true);
       expect(previewImg.getAttribute('src')).toBeNull();
       expect(copyFallback.classList.contains('hidden')).toBe(true);
+
+      // Reopening with the same result serves from cache with zero redraws or re-encodes
+      await handleDownloadStoryCard(
+        75,
+        {
+          badge: 'Work In Progress',
+          title: 'The Last-Minute Improviser',
+          tagline: 'A few early alerts will save you.',
+          color: '#f43f5e',
+        },
+        challengeUrl,
+        { isMobile: true }
+      );
+      expect(canvasCreateCalls).toBe(1);
+      expect(toBlobCalls).toBe(1);
+      expect(toDataUrlCalls).toBe(0);
+      expect(fileReaderCalls).toBe(1);
+      expect(previewImg.getAttribute('src')).toBe(fakeDataUrl);
     });
 
-    it('keeps direct PNG download via toBlob and hides Safari hint on desktop browsers', async () => {
+    it('keeps direct PNG download via single-pass toBlob without toDataURL and hides Safari hint on desktop browsers', async () => {
       const extrasSource = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
       const mockGrad = { addColorStop: () => {} };
       const mockCtx = {
@@ -874,16 +917,30 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
 
       const fakeDataUrl = 'data:image/png;base64,desktopPreview';
       let toBlobCalls = 0;
+      let toDataUrlCalls = 0;
       const mockCanvas = {
         width: 0,
         height: 0,
         getContext: () => mockCtx,
-        toDataURL: () => fakeDataUrl,
+        toDataURL: () => {
+          toDataUrlCalls += 1;
+          return fakeDataUrl;
+        },
         toBlob: (cb: (blob: unknown) => void) => {
           toBlobCalls += 1;
           cb({ type: 'image/png', size: 2048 });
         },
       };
+
+      class MockFileReader {
+        result: string | null = null;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        readAsDataURL(_blob: unknown) {
+          this.result = fakeDataUrl;
+          if (this.onload) this.onload();
+        }
+      }
 
       const elements = new Map<string, MockDomElement>();
       const register = (id: string, tag = 'div', classes = '') => {
@@ -920,6 +977,7 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
           addEventListener: () => {},
         },
         HTMLElement: MockDomElement,
+        FileReader: MockFileReader,
         navigator: {
           userAgent:
             'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -958,11 +1016,285 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
       );
 
       expect(toBlobCalls).toBe(1);
+      expect(toDataUrlCalls).toBe(0);
       expect(previewImg.getAttribute('src')).toBe(fakeDataUrl);
       expect(modalDesc.textContent).toBe('Click Download PNG to save your card');
       expect(downloadBtn.classList.contains('hidden')).toBe(false);
       expect(downloadBtn.classList.contains('inline-flex')).toBe(true);
       expect(safariHint.classList.contains('hidden')).toBe(true);
+    });
+
+    it('encodes once on Web Share fallback, deduplicates concurrent clicks, invalidates cache on result changes, and falls back to toDataURL only when toBlob is absent', async () => {
+      const extrasSource = fs.readFileSync(QUIZ_EXTRAS_JS_PATH, 'utf8');
+      const createHarness = (opts: {
+        hasToBlob?: boolean;
+        canShare?: boolean;
+        shareReject?: Error | null;
+        deferToBlob?: boolean;
+      }) => {
+        const mockGrad = { addColorStop: () => {} };
+        const mockCtx = {
+          font: '',
+          fillStyle: '',
+          strokeStyle: '',
+          lineWidth: 0,
+          lineCap: '',
+          textAlign: '',
+          textBaseline: '',
+          createLinearGradient: () => mockGrad,
+          createRadialGradient: () => mockGrad,
+          fillRect: () => {},
+          beginPath: () => {},
+          moveTo: () => {},
+          arcTo: () => {},
+          arc: () => {},
+          closePath: () => {},
+          fill: () => {},
+          stroke: () => {},
+          measureText: (txt: string) => ({ width: String(txt).length * 14 }),
+          fillText: () => {},
+        };
+
+        const counters = {
+          canvasCreated: 0,
+          toBlobCalls: 0,
+          toDataUrlCalls: 0,
+          fileReaderCalls: 0,
+        };
+        const pendingBlobCallbacks: Array<() => void> = [];
+
+        const makeCanvas = () => {
+          counters.canvasCreated += 1;
+          const renderIdx = counters.canvasCreated;
+          const canvas: Record<string, unknown> = {
+            width: 0,
+            height: 0,
+            getContext: () => mockCtx,
+            toDataURL: () => {
+              counters.toDataUrlCalls += 1;
+              return `data:image/png;base64,legacy-${renderIdx}`;
+            },
+          };
+          if (opts.hasToBlob !== false) {
+            canvas.toBlob = (cb: (blob: unknown) => void) => {
+              counters.toBlobCalls += 1;
+              const emit = () => cb({ type: 'image/png', size: 1000 + renderIdx, id: renderIdx });
+              if (opts.deferToBlob) {
+                pendingBlobCallbacks.push(emit);
+              } else {
+                emit();
+              }
+            };
+          }
+          return canvas;
+        };
+
+        class MockFileReader {
+          result: string | null = null;
+          onload: (() => void) | null = null;
+          onerror: (() => void) | null = null;
+          readAsDataURL(blob: { id?: number }) {
+            counters.fileReaderCalls += 1;
+            this.result = `data:image/png;base64,blob-${blob?.id ?? 0}`;
+            if (this.onload) this.onload();
+          }
+        }
+
+        class MockFile {
+          parts: unknown[];
+          name: string;
+          type: string;
+          constructor(parts: unknown[], name: string, fileOpts: { type?: string } = {}) {
+            this.parts = parts;
+            this.name = name;
+            this.type = fileOpts.type || '';
+          }
+        }
+
+        const elements = new Map<string, MockDomElement>();
+        const register = (id: string, tag = 'div', classes = '') => {
+          const el = new MockDomElement(tag, { id, class: classes });
+          elements.set(id, el);
+          return el;
+        };
+        register('story-preview-modal', 'div', 'hidden');
+        register('story-preview-modal-panel', 'div');
+        register('story-preview-modal-desc', 'span');
+        const previewImg = register('story-preview-image', 'img');
+        Object.defineProperty(previewImg, 'src', {
+          get: () => previewImg.getAttribute('src') || '',
+          set: (val: string) => previewImg.setAttribute('src', val),
+        });
+        register('btn-close-story-modal', 'button');
+        register('btn-story-modal-download', 'button', 'hidden');
+        register('btn-story-modal-copy', 'button', 'inline-flex');
+        register('story-modal-safari-hint', 'p', 'hidden');
+        register('btn-story-modal-done', 'button');
+        register('btn-download-story', 'button');
+
+        const transformedSource = `${extrasSource.replace(/^export\s+/gm, '')}
+          globalThis.__exports = { handleDownloadStoryCard, closeStoryPreviewModal };`;
+
+        const mockNavigator: Record<string, unknown> = {
+          userAgent:
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          maxTouchPoints: 0,
+        };
+        if (opts.canShare !== undefined) {
+          mockNavigator.canShare = () => Boolean(opts.canShare);
+          mockNavigator.share = async () => {
+            if (opts.shareReject) throw opts.shareReject;
+          };
+        }
+
+        const context = vm.createContext({
+          document: {
+            fonts: { ready: Promise.resolve() },
+            body: { style: { overflow: '' } },
+            activeElement: null,
+            createElement: (tag: string) =>
+              tag === 'canvas' ? makeCanvas() : new MockDomElement(tag),
+            getElementById: (id: string) => elements.get(id) || null,
+            addEventListener: () => {},
+          },
+          HTMLElement: MockDomElement,
+          File: MockFile,
+          FileReader: MockFileReader,
+          navigator: mockNavigator,
+          URL,
+          setTimeout,
+          clearTimeout,
+          console,
+        });
+
+        vm.runInContext(transformedSource, context, { filename: QUIZ_EXTRAS_JS_PATH });
+        const exportsObj = (
+          context as unknown as {
+            __exports: {
+              handleDownloadStoryCard: (
+                score: number,
+                tier: Record<string, string>,
+                shareUrl: string,
+                options?: Record<string, unknown>
+              ) => Promise<boolean>;
+              closeStoryPreviewModal: () => void;
+            };
+          }
+        ).__exports;
+        return { ...exportsObj, counters, previewImg, pendingBlobCallbacks };
+      };
+
+      const tierA = {
+        badge: 'Proactive Planner',
+        title: 'The Milestone Master',
+        tagline: 'Always ahead of the curve.',
+        color: '#10b981',
+      };
+      const tierB = {
+        badge: 'Work In Progress',
+        title: 'The Last-Minute Improviser',
+        tagline: 'A few early alerts will save you.',
+        color: '#f43f5e',
+      };
+
+      // 1. Web Share fallback (non-abort error) encodes via toBlob once and calls toDataURL 0 times
+      const fallbackHarness = createHarness({
+        canShare: true,
+        shareReject: new Error('Share sheet unavailable'),
+      });
+      await expect(
+        fallbackHarness.handleDownloadStoryCard(92, tierA, 'https://yearly.click/quiz/?score=92')
+      ).resolves.toBe(true);
+      expect(fallbackHarness.counters).toEqual({
+        canvasCreated: 1,
+        toBlobCalls: 1,
+        toDataUrlCalls: 0,
+        fileReaderCalls: 1,
+      });
+      expect(fallbackHarness.previewImg.getAttribute('src')).toBe('data:image/png;base64,blob-1');
+
+      // 2. Reopen modal with same result -> 0 redraws, 0 toBlob, 0 FileReader
+      fallbackHarness.closeStoryPreviewModal();
+      await expect(
+        fallbackHarness.handleDownloadStoryCard(92, tierA, 'https://yearly.click/quiz/?score=92')
+      ).resolves.toBe(true);
+      expect(fallbackHarness.counters).toEqual({
+        canvasCreated: 1,
+        toBlobCalls: 1,
+        toDataUrlCalls: 0,
+        fileReaderCalls: 1,
+      });
+
+      // 3. Cache invalidates on score, tier, or incomingChallenge change
+      await fallbackHarness.handleDownloadStoryCard(
+        80,
+        tierA,
+        'https://yearly.click/quiz/?score=80'
+      );
+      expect(fallbackHarness.counters.canvasCreated).toBe(2);
+      expect(fallbackHarness.counters.toBlobCalls).toBe(2);
+      expect(fallbackHarness.counters.toDataUrlCalls).toBe(0);
+      expect(fallbackHarness.previewImg.getAttribute('src')).toBe('data:image/png;base64,blob-2');
+
+      await fallbackHarness.handleDownloadStoryCard(
+        80,
+        tierB,
+        'https://yearly.click/quiz/?score=80'
+      );
+      expect(fallbackHarness.counters.canvasCreated).toBe(3);
+      expect(fallbackHarness.counters.toBlobCalls).toBe(3);
+      expect(fallbackHarness.previewImg.getAttribute('src')).toBe('data:image/png;base64,blob-3');
+
+      await fallbackHarness.handleDownloadStoryCard(
+        80,
+        tierB,
+        'https://yearly.click/quiz/?score=80',
+        { incomingChallenge: { score: 65 } }
+      );
+      expect(fallbackHarness.counters.canvasCreated).toBe(4);
+      expect(fallbackHarness.counters.toBlobCalls).toBe(4);
+      expect(fallbackHarness.counters.toDataUrlCalls).toBe(0);
+      expect(fallbackHarness.previewImg.getAttribute('src')).toBe('data:image/png;base64,blob-4');
+
+      // 4. Concurrent clicks with the same key deduplicate in-flight canvas/toBlob generation
+      const concurrentHarness = createHarness({ deferToBlob: true });
+      const p1 = concurrentHarness.handleDownloadStoryCard(
+        92,
+        tierA,
+        'https://yearly.click/quiz/?score=92'
+      );
+      const p2 = concurrentHarness.handleDownloadStoryCard(
+        92,
+        tierA,
+        'https://yearly.click/quiz/?score=92'
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(concurrentHarness.pendingBlobCallbacks).toHaveLength(1);
+      concurrentHarness.pendingBlobCallbacks[0]();
+      await expect(Promise.all([p1, p2])).resolves.toEqual([true, true]);
+      expect(concurrentHarness.counters.canvasCreated).toBe(1);
+      expect(concurrentHarness.counters.toBlobCalls).toBe(1);
+      expect(concurrentHarness.counters.toDataUrlCalls).toBe(0);
+
+      // 5. Legacy runtime without canvas.toBlob falls back to canvas.toDataURL('image/png') once and caches it
+      const legacyHarness = createHarness({ hasToBlob: false });
+      await expect(
+        legacyHarness.handleDownloadStoryCard(92, tierA, 'https://yearly.click/quiz/?score=92')
+      ).resolves.toBe(true);
+      expect(legacyHarness.counters).toEqual({
+        canvasCreated: 1,
+        toBlobCalls: 0,
+        toDataUrlCalls: 1,
+        fileReaderCalls: 0,
+      });
+      expect(legacyHarness.previewImg.getAttribute('src')).toBe('data:image/png;base64,legacy-1');
+
+      legacyHarness.closeStoryPreviewModal();
+      await expect(
+        legacyHarness.handleDownloadStoryCard(92, tierA, 'https://yearly.click/quiz/?score=92')
+      ).resolves.toBe(true);
+      expect(legacyHarness.counters.canvasCreated).toBe(1);
+      expect(legacyHarness.counters.toDataUrlCalls).toBe(1);
     });
   });
 
@@ -1252,6 +1584,16 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
         }
       }
 
+      class MockFileReader {
+        result: string | null = null;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        readAsDataURL(_blob: unknown) {
+          this.result = 'data:image/png;base64,bW9jay1zdG9yeS1jYXJk';
+          if (this.onload) this.onload();
+        }
+      }
+
       const transformedSource = `${extrasSource.replace(/^export\s+/gm, '')}
         globalThis.__exports = { handleDownloadStoryCard };`;
 
@@ -1277,6 +1619,7 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
         },
         navigator: mockNavigator,
         File: MockFile,
+        FileReader: MockFileReader,
         URL: {
           createObjectURL: () => 'blob:mock-story-card',
           revokeObjectURL: () => {},

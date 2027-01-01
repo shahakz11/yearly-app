@@ -64,6 +64,17 @@ describe('Quiz WebView exports, Story card layout, and truthful copy guardrails'
     const handleDownloadFn = handleDownloadMatch![0];
     expect(handleDownloadFn).toContain('openStoryPreviewModal(previewDataUrl, filename,');
     expect(handleDownloadFn).not.toContain("showToast('9:16 Story card saved!");
+    expect(handleDownloadFn).not.toContain("canvas.toDataURL('image/png')");
+  });
+
+  it('encodes Story card PNGs once via canvasToBlob + FileReader Data URL and caches by quiz result with legacy toDataURL fallback', () => {
+    expect(quizExtrasJs).toContain('new FileReader()');
+    expect(quizExtrasJs).toContain('reader.readAsDataURL(blob)');
+    expect(quizExtrasJs).toContain('function buildStoryCardCacheKey(');
+    expect(quizExtrasJs).toContain('let cachedStoryCardEntry = null;');
+    expect(quizExtrasJs).toContain('let inFlightStoryCardGeneration = null;');
+    expect(quizExtrasJs).toContain("if (typeof canvas.toBlob === 'function')");
+    expect(quizExtrasJs).toContain("else if (typeof canvas.toDataURL === 'function')");
   });
 
   it('uses challenge-oriented OG/Twitter metadata, preconnects to FloristOne CDN, and preserves og:image, friend-challenge hydration, and device-aware CTA routing', () => {
