@@ -6513,6 +6513,155 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(storage.escapeCsvCell('@SUM(A1)')).toBe("'@SUM(A1)");
     });
 
+    it('exports RFC 5545 .ics with escaping, 75-octet line folding, leap-day dates, control-char stripping, and importParser round-trip', async () => {
+      const importParser = require('../../extension/popup/importParser.js');
+
+      // Direct unit checks on escapeIcsText
+      expect(storage.escapeIcsText('Smith, Alice; Bob\\Jr\r\nLine 2\x00\x07\x1f')).toBe(
+        'Smith\\, Alice\\; Bob\\\\Jr\\nLine 2'
+      );
+
+      // Direct unit checks on foldIcsLine (75 UTF-8 octets max per line)
+      const longAscii = 'DESCRIPTION:' + 'A'.repeat(180);
+      const foldedAscii = storage.foldIcsLine(longAscii);
+      const asciiLines = foldedAscii.split('\r\n');
+      expect(asciiLines.length).toBeGreaterThan(2);
+      for (const line of asciiLines) {
+        expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
+      }
+      expect(foldedAscii.replace(/\r\n /g, '')).toBe(longAscii);
+
+      // Multi-byte UTF-8 / emoji folding never splits surrogate pairs or exceeds 75 octets
+      const longUnicode = 'SUMMARY:' + '🎂🎉'.repeat(25);
+      const foldedUnicode = storage.foldIcsLine(longUnicode);
+      for (const line of foldedUnicode.split('\r\n')) {
+        expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
+        expect(Buffer.from(line, 'utf8').toString('utf8')).toBe(line);
+      }
+      expect(foldedUnicode.replace(/\r\n /g, '')).toBe(longUnicode);
+
+      // Seed celebrations including special characters, leap-day (non-leap year input), and invalid date
+      await storage.saveRecipientProfile('Smith, Alice', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Loves roses; tulips\x00\x07\nPrefers morning delivery\\surprise',
+        tags: ['Roses', 'Jazz'],
+      });
+
+      const fixedNow = new Date('2027-01-01T12:30:00.000Z');
+      const ics = await storage.exportCelebrationsIcs({
+        now: fixedNow,
+        celebrations: [
+          {
+            id: 'evt-ics-1',
+            recipientName: 'Smith, Alice',
+            celebrationType: 'birthday',
+            date: '2026-09-10',
+          },
+          {
+            id: 'evt-ics-leap',
+            recipientName: 'Leo Leap',
+            celebrationType: 'birthday',
+            date: '2026-02-29', // non-leap year input must stay Feb 29 on a leap year, never Mar 1
+          },
+          {
+            id: 'evt-ics-anniv',
+            recipientName: 'Elena & Marco',
+            celebrationType: 'anniversary',
+            date: '2026-10-02',
+          },
+          {
+            id: 'evt-ics-invalid',
+            recipientName: 'No Date Person',
+            celebrationType: 'birthday',
+            date: 'invalid-date',
+          },
+          {
+            id: 'evt-ics-missing',
+            recipientName: 'Missing Date',
+            celebrationType: 'birthday',
+          },
+        ],
+      });
+
+      // Must use CRLF line endings and valid VCALENDAR wrapper
+      expect(ics).toContain('\r\n');
+      expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
+      expect(ics.endsWith('\r\nEND:VCALENDAR')).toBe(true);
+      expect(ics).toContain('VERSION:2.0\r\n');
+      expect(ics).toContain('PRODID:-//Yearly//Celebrations//EN\r\n');
+      expect(ics).toContain('CALSCALE:GREGORIAN\r\n');
+      expect(ics).toContain('DTSTAMP:20270101T123000Z\r\n');
+
+      // Every folded line must be <= 75 UTF-8 octets
+      for (const line of ics.split('\r\n')) {
+        expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
+      }
+
+      // Unfolded inspection
+      const unfolded = ics.replace(/\r\n /g, '');
+      const eventMatches = unfolded.match(/BEGIN:VEVENT/g) || [];
+      expect(eventMatches).toHaveLength(3); // Invalid/missing date events skipped
+
+      // Escaped SUMMARY, CATEGORIES, and control-char-stripped DESCRIPTION
+      expect(unfolded).toContain("SUMMARY:Smith\\, Alice's Birthday");
+      expect(unfolded).toContain('CATEGORIES:Birthday');
+      expect(unfolded).toContain('CATEGORIES:Anniversary');
+      expect(unfolded).toContain('RRULE:FREQ=YEARLY');
+      expect(unfolded).toContain(
+        'Notes: Loves roses\\; tulips\\nPrefers morning delivery\\\\surprise'
+      );
+      expect(unfolded).not.toContain('\x00');
+      expect(unfolded).not.toContain('\x07');
+
+      // Leap day stays Feb 29 on a leap year (20280229 -> 20280301), never shifted to March 1
+      expect(unfolded).toContain('DTSTART;VALUE=DATE:20280229');
+      expect(unfolded).toContain('DTEND;VALUE=DATE:20280301');
+
+      // Round-trip through importParser.parseIcsCelebrations
+      const parsed = importParser.parseIcsCelebrations(ics, []);
+      expect(parsed.validCount).toBe(3);
+      expect(parsed.invalidCount).toBe(0);
+      expect(parsed.rows).toHaveLength(3);
+      expect(parsed.rows[0]).toMatchObject({
+        recipientName: 'Smith, Alice',
+        occasion: 'birthday',
+        month: 9,
+        day: 10,
+        repeatYearly: true,
+        valid: true,
+      });
+      expect(parsed.rows[1]).toMatchObject({
+        recipientName: 'Leo Leap',
+        occasion: 'birthday',
+        month: 2,
+        day: 29,
+        repeatYearly: true,
+        valid: true,
+      });
+      expect(parsed.rows[2]).toMatchObject({
+        recipientName: 'Elena & Marco',
+        occasion: 'anniversary',
+        month: 10,
+        day: 2,
+        repeatYearly: true,
+        valid: true,
+      });
+    });
+
+    it('returns a valid empty VCALENDAR when exporting .ics with zero celebrations', async () => {
+      const ics = await storage.exportCelebrationsIcs({ celebrations: [] });
+      expect(ics).toBe(
+        [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//Yearly//Celebrations//EN',
+          'CALSCALE:GREGORIAN',
+          'END:VCALENDAR',
+        ].join('\r\n')
+      );
+    });
+
     it('validates backup files and merges restored data without overwriting newer local profiles or gift history', async () => {
       // Invalid backups rejected cleanly
       expect(storage.parseAndValidateBackupJson('not json').ok).toBe(false);

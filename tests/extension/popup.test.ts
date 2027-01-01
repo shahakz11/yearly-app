@@ -137,6 +137,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     exportBackupJsonBtn.id = 'exportBackupJsonBtn';
     const exportBackupCsvBtn = env.document.createElement('button');
     exportBackupCsvBtn.id = 'exportBackupCsvBtn';
+    const exportBackupIcsBtn = env.document.createElement('button');
+    exportBackupIcsBtn.id = 'exportBackupIcsBtn';
     const restoreBackupFileInput = env.document.createElement('input');
     restoreBackupFileInput.id = 'restoreBackupFileInput';
     restoreBackupFileInput.type = 'file';
@@ -166,6 +168,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     dataBackupSection.appendChild(syncQuotaNotice);
     dataBackupSection.appendChild(exportBackupJsonBtn);
     dataBackupSection.appendChild(exportBackupCsvBtn);
+    dataBackupSection.appendChild(exportBackupIcsBtn);
     dataBackupSection.appendChild(restoreBackupFileInput);
     dataBackupSection.appendChild(restoreBackupBtn);
     dataBackupSection.appendChild(restoreBackupPreview);
@@ -7057,6 +7060,22 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
           'Recipient Name,Occasion,Date,Relationship,Tone,Tags,Notes,Last Gift Sent'
         );
         expect(createdBlobs[1].parts[0]).toContain('Jordan Lee,birthday,2026-09-12');
+
+        // 2b. Export ICS
+        env.document.getElementById('exportBackupIcsBtn')!.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+        expect(downloads).toHaveLength(3);
+        expect(downloads[2].download).toMatch(/^yearly-celebrations-\d{4}-\d{2}-\d{2}\.ics$/);
+        expect(createdBlobs[2].type).toBe('text/calendar;charset=utf-8');
+        expect(createdBlobs[2].parts[0]).toContain('BEGIN:VCALENDAR\r\n');
+        expect(createdBlobs[2].parts[0]).toContain('BEGIN:VEVENT\r\n');
+        expect(createdBlobs[2].parts[0]).toContain("SUMMARY:Jordan Lee's Birthday");
+        expect(createdBlobs[2].parts[0]).toContain('DTSTART;VALUE=DATE:20260912');
+        expect(createdBlobs[2].parts[0]).toContain('DTEND;VALUE=DATE:20260913');
+        expect(createdBlobs[2].parts[0]).toContain('RRULE:FREQ=YEARLY');
+        expect(env.document.getElementById('dataBackupFeedback')!.textContent).toContain(
+          'Celebrations calendar exported to yearly-celebrations-'
+        );
 
         // 3. Invalid backup file shows inline error and keeps preview hidden
         const invalidRes = popup.handleRestoreBackupFileContent('{bad-json', 'broken.json');
