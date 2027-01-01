@@ -47,6 +47,26 @@
   *Scenario:* Click "Enrich Calendar Event" in sidebar.  
   *Verification:* Event notes now contain FloristOne links and greeting. Popup reminders are set for 14d, 7d, 3d, 1d at 11:00 AM daytime offset `(days * 24 - 11) * 60`.
 
+- [ ] **A8: Calendar Picker & Paste CSV / ICS / vCard Bulk Importer**  
+  *Scenario:* On the homepage sidebar, select target calendars via the Calendar Picker (and test **"Refresh Calendars"**). Open **"Bulk Import (CSV / ICS)"**, choose a writable target calendar, paste CSV, ICS, or vCard (`.vcf`) celebration text, click **"Preview Import"**, verify **"Edit Input"**, and click **"Import Selected"**. Also test a batch with a failing row.  
+  *Verification:* Parsed rows preview cleanly before any writes, selected celebrations are inserted into the chosen calendar, and partial failures display the **Bulk Import Summary** card with per-row error reasons and a **Retry Failed** action.
+
+- [ ] **A9: Optional-Year Quick-Add Celebration**  
+  *Scenario:* In the **"Quick Add Celebration"** homepage section, create one celebration without an origin year and a second celebration with a 4-digit optional year (`quickAddYear`, e.g., `1992`). Also test an invalid date (e.g., `Feb 30`) or malformed year.  
+  *Verification:* Both valid celebrations save as yearly recurring all-day events; the event with an origin year records `Born: YYYY` (or `Since: YYYY`) in its description and displays the milestone age/years, while invalid dates or years return a clear validation notification without writing to Calendar.
+
+- [ ] **A10: Inline Edit / Delete & Safe Undo**  
+  *Scenario:* On an owned celebration card, click **"Edit Event"** to update title, date, or occasion and save. Next, click **"Delete Event"**, confirm deletion, and click **"Undo Delete"** on the resulting confirmation card. On a read-only/subscribed event, verify **"Create Editable Reminder Copy"** / **"Edit Reminder Copy"** and **"Undo Enrichment"** where applicable.  
+  *Verification:* Inline edits persist to Google Calendar, deleting stores a safe undo snapshot before removing the event, **"Undo Delete"** recreates the event cleanly (or warns explicitly with **"Delete Permanently Without Undo"** if snapshot storage cannot be saved), and read-only events never throw unhandled write errors.
+
+- [ ] **A11: Recipient Profiles & Data & Backup (JSON)**  
+  *Scenario:* On a celebration card, update recipient tone, relationship, target budget, and notes and click **"Save Recipient Profile"**. Then open **"Data & Backup (JSON)"**, copy the exported JSON backup payload, and test **"Restore Backup (Merge)"**.  
+  *Verification:* Saved recipient profiles persist in `UserProperties` and hydrate subsequent greeting generation; **"Data & Backup (JSON)"** exports a valid JSON payload and **"Restore Backup (Merge)"** merges profiles and state safely without clobbering existing entries.
+
+- [ ] **A12: Contacts & OpenLink URL Allowlist Guard**  
+  *Scenario:* Click **"Open Google Contacts"** (on a Google Contacts birthday event) and **"Contacts Sync Help"** from the sidebar, and verify any user-supplied claim or tracking URL against the `openLinkUrlPrefixes` allowlist (`isAllowlistedOpenLinkUrl`).  
+  *Verification:* Allowlisted HTTPS destinations (`https://contacts.google.com/`, `https://support.google.com/`, `https://api.whatsapp.com/`, FloristOne, and partner prefixes in `gas/appsscript.json`) open via `CardService.newOpenLink()`, while non-HTTPS or non-allowlisted URLs are safely blocked or omitted from OpenLink buttons.
+
 ---
 
 ## 3. Visual Checks

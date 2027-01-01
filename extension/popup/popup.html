@@ -197,6 +197,148 @@
             <div id="reminderLimitWarning" class="reminder-limit-warning hidden" role="alert"></div>
           </div>
 
+          <!-- Desktop Alerts & Digest Section -->
+          <div id="desktopAlertsSection" class="desktop-alerts-section">
+            <span class="desktop-alerts-section-label">Desktop Alerts &amp; Digest</span>
+
+            <div class="desktop-alerts-toggle-block">
+              <div class="settings-toggle-row desktop-alerts-flat-row">
+                <div class="settings-toggle-text">
+                  <label for="desktopNotificationsToggle" class="settings-toggle-label">Desktop Alerts</label>
+                  <span class="settings-toggle-hint">Native Chrome alerts for due &amp; snoozed celebrations</span>
+                </div>
+                <span class="toggle-switch">
+                  <input type="checkbox" id="desktopNotificationsToggle" />
+                  <span class="toggle-slider"></span>
+                </span>
+              </div>
+
+              <div id="desktopNotificationsNotice" class="desktop-alerts-notice hidden" role="alert" aria-live="polite"></div>
+
+              <div class="desktop-alerts-test-row">
+                <button type="button" id="sendTestAlertBtn" class="btn-test-alert" disabled>Send test alert</button>
+                <span id="testAlertFeedback" class="test-alert-feedback hidden" role="status" aria-live="polite">Test alert sent!</span>
+              </div>
+            </div>
+
+            <div id="desktopAlertsSubControls" class="desktop-alerts-sub-controls">
+              <div class="desktop-digest-row">
+                <div class="reminder-field-group">
+                  <span class="reminder-field-label">Digest Schedule</span>
+                  <div id="digestCadenceGroup" class="reminder-channel-group" role="radiogroup" aria-label="Digest Schedule">
+                    <button type="button" id="digestOffBtn" class="reminder-channel-btn active" data-cadence="off" role="radio" aria-checked="true" tabindex="0">Off</button>
+                    <button type="button" id="digestDailyBtn" class="reminder-channel-btn" data-cadence="daily" role="radio" aria-checked="false" tabindex="-1">Daily</button>
+                    <button type="button" id="digestWeeklyBtn" class="reminder-channel-btn" data-cadence="weekly" role="radio" aria-checked="false" tabindex="-1">Weekly</button>
+                  </div>
+                </div>
+
+                <div class="reminder-field-group">
+                  <label for="digestHourSelect" class="reminder-field-label">Delivery Time</label>
+                  <select id="digestHourSelect" class="reminder-time-select" aria-label="Delivery Time">
+                    <option value="0">12:00 AM</option>
+                    <option value="1">1:00 AM</option>
+                    <option value="2">2:00 AM</option>
+                    <option value="3">3:00 AM</option>
+                    <option value="4">4:00 AM</option>
+                    <option value="5">5:00 AM</option>
+                    <option value="6">6:00 AM</option>
+                    <option value="7">7:00 AM</option>
+                    <option value="8">8:00 AM</option>
+                    <option value="9" selected>9:00 AM</option>
+                    <option value="10">10:00 AM</option>
+                    <option value="11">11:00 AM</option>
+                    <option value="12">12:00 PM</option>
+                    <option value="13">1:00 PM</option>
+                    <option value="14">2:00 PM</option>
+                    <option value="15">3:00 PM</option>
+                    <option value="16">4:00 PM</option>
+                    <option value="17">5:00 PM</option>
+                    <option value="18">6:00 PM</option>
+                    <option value="19">7:00 PM</option>
+                    <option value="20">8:00 PM</option>
+                    <option value="21">9:00 PM</option>
+                    <option value="22">10:00 PM</option>
+                    <option value="23">11:00 PM</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="desktop-quiet-hours-block">
+                <div class="settings-toggle-row desktop-alerts-flat-row">
+                  <label for="quietHoursToggle" class="settings-toggle-label">Quiet Hours</label>
+                  <span class="toggle-switch">
+                    <input type="checkbox" id="quietHoursToggle" />
+                    <span class="toggle-slider"></span>
+                  </span>
+                </div>
+
+                <div id="quietHoursPickers" class="desktop-quiet-hours-grid">
+                  <div class="reminder-field-group">
+                    <label for="quietHoursStartSelect" class="desktop-quiet-hours-label">From</label>
+                    <select id="quietHoursStartSelect" class="reminder-time-select" aria-label="Quiet Hours Start">
+                      <option value="0">12:00 AM</option>
+                      <option value="1">1:00 AM</option>
+                      <option value="2">2:00 AM</option>
+                      <option value="3">3:00 AM</option>
+                      <option value="4">4:00 AM</option>
+                      <option value="5">5:00 AM</option>
+                      <option value="6">6:00 AM</option>
+                      <option value="7">7:00 AM</option>
+                      <option value="8">8:00 AM</option>
+                      <option value="9">9:00 AM</option>
+                      <option value="10">10:00 AM</option>
+                      <option value="11">11:00 AM</option>
+                      <option value="12">12:00 PM</option>
+                      <option value="13">1:00 PM</option>
+                      <option value="14">2:00 PM</option>
+                      <option value="15">3:00 PM</option>
+                      <option value="16">4:00 PM</option>
+                      <option value="17">5:00 PM</option>
+                      <option value="18">6:00 PM</option>
+                      <option value="19">7:00 PM</option>
+                      <option value="20">8:00 PM</option>
+                      <option value="21">9:00 PM</option>
+                      <option value="22" selected>10:00 PM</option>
+                      <option value="23">11:00 PM</option>
+                    </select>
+                  </div>
+
+                  <div class="reminder-field-group">
+                    <label for="quietHoursEndSelect" class="desktop-quiet-hours-label">To</label>
+                    <select id="quietHoursEndSelect" class="reminder-time-select" aria-label="Quiet Hours End">
+                      <option value="0">12:00 AM</option>
+                      <option value="1">1:00 AM</option>
+                      <option value="2">2:00 AM</option>
+                      <option value="3">3:00 AM</option>
+                      <option value="4">4:00 AM</option>
+                      <option value="5">5:00 AM</option>
+                      <option value="6">6:00 AM</option>
+                      <option value="7">7:00 AM</option>
+                      <option value="8" selected>8:00 AM</option>
+                      <option value="9">9:00 AM</option>
+                      <option value="10">10:00 AM</option>
+                      <option value="11">11:00 AM</option>
+                      <option value="12">12:00 PM</option>
+                      <option value="13">1:00 PM</option>
+                      <option value="14">2:00 PM</option>
+                      <option value="15">3:00 PM</option>
+                      <option value="16">4:00 PM</option>
+                      <option value="17">5:00 PM</option>
+                      <option value="18">6:00 PM</option>
+                      <option value="19">7:00 PM</option>
+                      <option value="20">8:00 PM</option>
+                      <option value="21">9:00 PM</option>
+                      <option value="22">10:00 PM</option>
+                      <option value="23">11:00 PM</option>
+                    </select>
+                  </div>
+                </div>
+
+                <p id="quietHoursHint" class="desktop-alerts-hint">Alerts during quiet hours wait until 8:00 AM</p>
+              </div>
+            </div>
+          </div>
+
           <!-- Show Toolbar Badge Toggle Row -->
           <div class="settings-toggle-row">
             <div class="settings-toggle-text">
@@ -320,8 +462,8 @@
               type="search"
               id="celebrationSearchInput"
               class="celebration-search-input"
-              placeholder="Search celebrations or names..."
-              aria-label="Search celebrations or names"
+              placeholder="Search names, #tags, or notes..."
+              aria-label="Search celebrations, #tags, or notes"
               autocomplete="off"
             />
             <span id="celebrationCount" class="celebration-count" data-testid="celebration-count" title="Upcoming celebrations">0</span>
@@ -339,7 +481,7 @@
           </button>
         </div>
 
-        <!-- Collapsible Filter Tray (Status, Occasion, Region) -->
+        <!-- Collapsible Filter Tray (Status, Occasion, Relationship, Tags, Region) -->
         <div id="filterDrawerPanel" class="filter-drawer-panel hidden" role="region" aria-label="Filter celebrations">
           <div class="filter-drawer-group">
             <span class="filter-drawer-label">Status</span>
@@ -362,12 +504,30 @@
               <button type="button" class="occasion-filter-chip" data-occasion="holiday" aria-pressed="false">Holiday</button>
             </div>
           </div>
-          <div class="filter-drawer-row">
-            <span class="filter-drawer-label">Recipient Region</span>
-            <div class="popup-region-toggle" role="group" aria-label="Recipient region">
-              <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true"><span aria-hidden="true">🇺🇸🇨🇦</span> US &amp; Canada</button>
-              <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> International</button>
+          <div id="relationshipFilterGroup" class="filter-drawer-group">
+            <span class="filter-drawer-label">Relationship</span>
+            <div id="relationshipFilterChips" class="relationship-filter-chips" role="group" aria-label="Filter by relationship">
+              <button type="button" class="relationship-filter-chip active" data-relationship="all" aria-pressed="true">All</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="friend" aria-pressed="false">Friend</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="family" aria-pressed="false">Family</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="partner" aria-pressed="false">Partner</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="colleague" aria-pressed="false">Colleague</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="client" aria-pressed="false">Client</button>
             </div>
+          </div>
+          <div id="tagFilterGroup" class="filter-drawer-group hidden">
+            <span class="filter-drawer-label">Tags</span>
+            <div id="tagFilterChips" class="tag-filter-chips" role="group" aria-label="Filter by interest tags"></div>
+          </div>
+          <div class="filter-drawer-row">
+            <div class="filter-drawer-region-wrap">
+              <span class="filter-drawer-label">Recipient Region</span>
+              <div class="popup-region-toggle" role="group" aria-label="Recipient region">
+                <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true"><span aria-hidden="true">🇺🇸🇨🇦</span> US &amp; Canada</button>
+                <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> International</button>
+              </div>
+            </div>
+            <button type="button" id="drawerClearFiltersBtn" class="btn-drawer-clear-filters hidden">Clear filters</button>
           </div>
         </div>
       </div>

@@ -489,6 +489,139 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     }
   });
 
+  it('renders CardService.newDatePicker and quick-shift buttons in GAS floristSection and updates delivery_date on every order button via onSelectDeliveryDate and onShiftDeliveryDate', () => {
+    const core = require('../CoreEngine.js');
+    jest.useFakeTimers();
+    // Thu, May 14, 2026 at 10:00 AM UTC
+    jest.setSystemTime(new Date('2026-05-14T15:00:00.000Z'));
+    try {
+      const evtId = 'evt_gas_sunday_shift';
+      const sundayEvent = {
+        id: evtId,
+        summary: "Sarah's Birthday",
+        start: { date: '2026-05-17' },
+        end: { date: '2026-05-18' },
+      };
+      (global as any).Calendar.Events.insert(sundayEvent, 'primary');
+
+      const classification = core.classifyEvent(sundayEvent.summary);
+      const card = AddOn.buildCelebrationCard(
+        sundayEvent,
+        classification,
+        core,
+        'primary',
+        evtId,
+        'en-US'
+      );
+
+      const floristSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      expect(floristSection).toBeDefined();
+
+      // DatePicker is rendered and pre-filled with shifted Saturday (2026-05-16)
+      const datePicker = floristSection.widgets.find((w: any) => w.type === 'DatePicker');
+      expect(datePicker).toBeDefined();
+      expect(datePicker.fieldName).toBe('deliveryDate');
+      expect(datePicker.valueInMsSinceEpoch).toBe(Date.UTC(2026, 4, 16));
+      expect(datePicker.onChangeAction.functionName).toBe('onSelectDeliveryDate');
+
+      // Quick-shift button set offers Saturday and Monday
+      const shiftBtnSet = floristSection.widgets.find(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => b.onClickAction?.functionName === 'onShiftDeliveryDate')
+      );
+      expect(shiftBtnSet).toBeDefined();
+      expect(shiftBtnSet.buttons.map((b: any) => b.onClickAction.parameters.deliveryDate)).toEqual([
+        '2026-05-16',
+        '2026-05-18',
+      ]);
+
+      // All order buttons default to shifted Saturday instead of Sunday
+      const initialOrderButtons = floristSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(initialOrderButtons.length).toBeGreaterThan(0);
+      initialOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-16');
+      });
+
+      // Clicking Monday quick-shift button re-renders floristSection with delivery_date=2026-05-18
+      const mondayBtn = shiftBtnSet.buttons[1];
+      const shiftRes = AddOn.onShiftDeliveryDate({
+        parameters: mondayBtn.onClickAction.parameters,
+      });
+      const shiftedCard = shiftRes.navigation.updateCard;
+      const shiftedFlorist = shiftedCard.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      const shiftedOrderButtons = shiftedFlorist.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(shiftedOrderButtons.length).toBeGreaterThan(0);
+      shiftedOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-18');
+      });
+
+      // Picking a date in DatePicker via commonEventObject.formInputs re-renders with delivery_date=2026-05-19
+      const pickRes = AddOn.onSelectDeliveryDate({
+        parameters: datePicker.onChangeAction.parameters,
+        commonEventObject: {
+          formInputs: {
+            deliveryDate: {
+              dateInput: { msSinceEpoch: Date.UTC(2026, 4, 19) },
+            },
+          },
+        },
+      });
+      const pickedCard = pickRes.navigation.updateCard;
+      const pickedFlorist = pickedCard.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      const pickedOrderButtons = pickedFlorist.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(pickedOrderButtons.length).toBeGreaterThan(0);
+      pickedOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-19');
+      });
+
+      // Overdue celebration never emits past delivery_date on FloristOne order buttons
+      const overdueEvent = {
+        id: 'evt_gas_overdue',
+        summary: "Alex's Birthday",
+        start: { date: '2026-05-13' },
+        end: { date: '2026-05-14' },
+      };
+      const overdueCard = AddOn.buildCelebrationCard(
+        overdueEvent,
+        core.classifyEvent(overdueEvent.summary),
+        core,
+        'primary',
+        'evt_gas_overdue',
+        'en-US'
+      );
+      const overdueFlorist = overdueCard.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      const overdueOrderButtons = overdueFlorist.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(overdueOrderButtons.length).toBeGreaterThan(0);
+      overdueOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).not.toContain('delivery_date=2026-05-13');
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-14');
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('onCalendarEventOpen renders Reminders Active with configured days for already-enriched events without patching', () => {
     AddOn.onSaveAddonSettings({
       formInputs: { reminders: ['14', '3'] },
@@ -1350,8 +1483,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       (s: any) => s.header && s.header.includes('FloristOne')
     );
     expect(floristSection).toBeDefined();
-    const firstOrderBtn = floristSection.widgets.find((w: any) => w.type === 'ButtonSet')
-      .buttons[0];
+    const firstOrderBtn = floristSection.widgets.find(
+      (w: any) => w.type === 'ButtonSet' && w.buttons.some((b: any) => b.openLink)
+    ).buttons[0];
     expect(firstOrderBtn.openLink.url).toContain('zip=10001');
 
     // 2. Apply unsupported UK postal code -> shows warning + digital gift card fallback
@@ -1386,7 +1520,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       (s: any) => s.header && s.header.includes('FloristOne')
     );
     expect(ukFloristSection).toBeDefined();
-    const ukOrderBtn = ukFloristSection.widgets.find((w: any) => w.type === 'ButtonSet').buttons[0];
+    const ukOrderBtn = ukFloristSection.widgets.find(
+      (w: any) => w.type === 'ButtonSet' && w.buttons.some((b: any) => b.openLink)
+    ).buttons[0];
     expect(ukOrderBtn.openLink.url).not.toContain('zip=');
 
     // 3. Clear floral filters resets active facets
@@ -3266,6 +3402,386 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       });
       expect(missingResp.navigation.updateCard).toBeDefined();
       expect(missingResp.navigation.updateCard.header.subtitle).not.toContain("Alex's Celebration");
+    });
+
+    it('filters upcoming celebrations in onSyncAllCelebrations by saved relationship and interest tag and supports clearing filters', () => {
+      const futureIso = (daysAhead: number) => {
+        const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+        return d.toISOString().slice(0, 10);
+      };
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_elena',
+        summary: "Elena Vance's Birthday",
+        start: { date: futureIso(5) },
+        end: { date: futureIso(6) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_marcus',
+        summary: "Marcus Chen's Birthday",
+        start: { date: futureIso(10) },
+        end: { date: futureIso(11) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_daniel',
+        summary: "Daniel Vance's Anniversary",
+        start: { date: futureIso(15) },
+        end: { date: futureIso(16) },
+      });
+
+      AddOn.saveGasRecipientProfile('Elena Vance', {
+        relationship: 'family',
+        tags: ['orchids', 'travel'],
+      });
+      AddOn.saveGasRecipientProfile('Marcus Chen', {
+        relationship: 'client',
+        tags: ['coffee'],
+      });
+      AddOn.saveGasRecipientProfile('Daniel Vance', {
+        relationship: 'family',
+        tags: ['coffee', 'orchids'],
+      });
+
+      // Pure helper verification
+      const profilesMap = JSON.parse(
+        MockPropertiesService.getUserProperties().getProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY) ||
+          '{}'
+      );
+      expect(AddOn.collectGasAvailableProfileTags(profilesMap)).toEqual([
+        'coffee',
+        'orchids',
+        'travel',
+      ]);
+
+      // Unfiltered sync renders all 3 celebrations plus Relationship & Tag dropdowns in the unified filter toolbar
+      const initialResp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '365' } });
+      const initialCard = initialResp.navigation.pushCard;
+      const listSection = initialCard.sections[1];
+      expect(listSection.widgets).toHaveLength(3);
+
+      const toolbarSection = initialCard.sections[0];
+      expect(toolbarSection).toBeDefined();
+      const relSelect = toolbarSection.widgets.find(
+        (w: any) => w.fieldName === 'celebrationRelationshipFilter'
+      );
+      const tagSelect = toolbarSection.widgets.find(
+        (w: any) => w.fieldName === 'celebrationTagFilter'
+      );
+      expect(relSelect).toBeDefined();
+      expect(tagSelect).toBeDefined();
+      expect(tagSelect.items.map((i: any) => i.value)).toEqual([
+        'all',
+        'coffee',
+        'orchids',
+        'travel',
+      ]);
+
+      // Filter via cached onFilterSyncResults by relationship=family AND tag=coffee -> matches Daniel Vance only
+      const filteredResp = AddOn.onFilterSyncResults({
+        parameters: {
+          syncWindowDays: '365',
+          pageOffset: '0',
+        },
+        commonEventObject: {
+          formInputs: {
+            celebrationRelationshipFilter: { stringInputs: { value: ['family'] } },
+            celebrationTagFilter: { stringInputs: { value: ['coffee'] } },
+          },
+        },
+      });
+      const filteredCard = filteredResp.navigation.updateCard;
+      expect(filteredCard.sections[1].widgets).toHaveLength(1);
+      expect(filteredCard.sections[1].widgets[0].text).toContain('Daniel Vance');
+
+      // Search via #tag query also indexes saved recipient profile tags
+      const tagSearchResp = AddOn.onFilterSyncResults({
+        commonEventObject: {
+          formInputs: {
+            syncSearchQuery: { stringInputs: { value: ['#travel'] } },
+          },
+        },
+      });
+      expect(tagSearchResp.navigation.updateCard.sections[1].widgets).toHaveLength(1);
+      expect(tagSearchResp.navigation.updateCard.sections[1].widgets[0].text).toContain(
+        'Elena Vance'
+      );
+
+      // Reset button restores all 3 celebrations
+      const resetResp = AddOn.onResetSyncFilters({});
+      expect(resetResp.navigation.updateCard.sections[1].widgets).toHaveLength(3);
+
+      // onSyncAllCelebrations pagination also honors relationship/tag filters and clearCelebrationFilters
+      const pagedFilteredResp = AddOn.onSyncAllCelebrations({
+        parameters: {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: '365',
+          pageOffset: '0',
+          celebrationRelationshipFilter: 'family',
+          celebrationTagFilter: 'coffee',
+        },
+      });
+      expect(pagedFilteredResp.navigation.updateCard.sections[1].widgets).toHaveLength(1);
+      expect(pagedFilteredResp.navigation.updateCard.sections[1].widgets[0].text).toContain(
+        'Daniel Vance'
+      );
+
+      const clearedResp = AddOn.onSyncAllCelebrations({
+        parameters: {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: '365',
+          pageOffset: '0',
+          clearCelebrationFilters: 'true',
+        },
+      });
+      expect(clearedResp.navigation.updateCard.sections[1].widgets).toHaveLength(3);
+    });
+  });
+
+  describe('Add-on Error Recovery, Sync Pagination & Gift Tracker Cancel Stack', () => {
+    it('onCalendarHomepage renders structured error recovery card with Retry and Support & FAQ buttons and guards minimal mocks', () => {
+      const origNewCardBuilder = (global as any).CardService.newCardBuilder;
+      let calls = 0;
+      (global as any).CardService.newCardBuilder = () => {
+        calls += 1;
+        if (calls === 1) {
+          throw new Error('Service invoked too many times: timeout');
+        }
+        return origNewCardBuilder();
+      };
+
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('Calendar Assistant');
+        expect(card.sections).toHaveLength(1);
+        expect(card.sections[0].header).toBe('Calendar Assistant Unavailable');
+
+        const statusWidget = card.sections[0].widgets[0];
+        expect(statusWidget.type).toBe('DecoratedText');
+        expect(statusWidget.text).toBe(
+          'Google Calendar took too long to respond. Please wait a moment and tap Retry.'
+        );
+        expect(statusWidget.text).not.toContain('Yearly is ready');
+        expect(statusWidget.bottomLabel).toContain('Your calendar events are safe.');
+        expect(statusWidget.wrapText).toBe(true);
+
+        const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(btnSet).toBeDefined();
+        expect(btnSet.buttons).toHaveLength(2);
+
+        const retryBtn = btnSet.buttons.find((b: any) => b.text === 'Retry');
+        expect(retryBtn).toBeDefined();
+        expect(retryBtn.style).toBe('FILLED');
+        expect(retryBtn.onClickAction.functionName).toBe('onBackToHome');
+
+        const supportBtn = btnSet.buttons.find((b: any) => b.text === 'Support & FAQ');
+        expect(supportBtn).toBeDefined();
+        expect(supportBtn.style).toBe('OUTLINED');
+        expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+        expect(supportBtn.openLink.openAs).toBe('FULL_SIZE');
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+      }
+
+      // Minimal CardService mock without setTextButtonStyle still builds cleanly
+      const origNewTextButton = (global as any).CardService.newTextButton;
+      let calls2 = 0;
+      (global as any).CardService.newCardBuilder = () => {
+        calls2 += 1;
+        if (calls2 === 1) {
+          throw new Error('Synthetic transient failure');
+        }
+        return origNewCardBuilder();
+      };
+      (global as any).CardService.newTextButton = () => {
+        const btn = origNewTextButton();
+        (btn as any).setTextButtonStyle = undefined;
+        return btn;
+      };
+      try {
+        const minimalCard = AddOn.onCalendarHomepage({});
+        expect(minimalCard.type).toBe('Card');
+        expect(minimalCard.sections[0].header).toBe('Calendar Assistant Unavailable');
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        (global as any).CardService.newTextButton = origNewTextButton;
+      }
+    });
+
+    it('onSyncAllCelebrations logs non-auth errors, returns an ActionResponse notification, releases user lock, and preserves auth error routing', () => {
+      const tryLockSpy = jest.fn(() => true);
+      const releaseLockSpy = jest.fn();
+      const origLockService = (global as any).LockService;
+      (global as any).LockService = {
+        getUserLock: () => ({
+          tryLock: tryLockSpy,
+          releaseLock: releaseLockSpy,
+        }),
+      };
+
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const origNewCardBuilder = (global as any).CardService.newCardBuilder;
+      (global as any).CardService.newCardBuilder = () => {
+        throw new Error('Service invoked too many times: rate limit');
+      };
+
+      try {
+        const resp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+        expect(resp.type).toBe('ActionResponse');
+        expect(resp.notification).toBeDefined();
+        expect(resp.notification.text).toContain(
+          'Google Calendar took too long to respond. Please wait a moment and tap Retry.'
+        );
+        expect(tryLockSpy).toHaveBeenCalled();
+        expect(releaseLockSpy).toHaveBeenCalledTimes(tryLockSpy.mock.calls.length);
+        expect(errorSpy).toHaveBeenCalled();
+
+        // Authorization errors must still route to handleAuthorizationError and release lock
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        tryLockSpy.mockClear();
+        releaseLockSpy.mockClear();
+        const listSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'list')
+          .mockImplementation(() => {
+            throw new Error('Authorization is required to perform that action.');
+          });
+        const origNewAuthException = (global as any).CardService.newAuthorizationException;
+        (global as any).CardService.newAuthorizationException = undefined;
+        try {
+          const authResp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+          expect(authResp.type).toBe('ActionResponse');
+          const reauthCard = authResp.navigation.updateCard;
+          expect(reauthCard).toBeDefined();
+          expect(reauthCard.header.subtitle).toBe('Authorization Required');
+          expect(tryLockSpy).toHaveBeenCalled();
+          expect(releaseLockSpy).toHaveBeenCalledTimes(tryLockSpy.mock.calls.length);
+        } finally {
+          listSpy.mockRestore();
+          (global as any).CardService.newAuthorizationException = origNewAuthException;
+        }
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        errorSpy.mockRestore();
+        (global as any).LockService = origLockService;
+      }
+    });
+
+    it('onSyncAllCelebrations shows Active Celebrations headline on Page 2 during pagination while keeping read-only scan headline intact', () => {
+      const now = new Date();
+      for (let i = 1; i <= 30; i++) {
+        const d = new Date(now.getTime() + (i + 1) * 24 * 60 * 60 * 1000);
+        const dateStr = d.toISOString().slice(0, 10);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_page_${i}`,
+          summary: `Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: dateStr },
+          end: { date: dateStr },
+        });
+      }
+
+      // Enable auto-enrich on sync
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
+
+      // Page 1 enriches up to 10 celebrations
+      const page1Resp = AddOn.onSyncAllCelebrations({
+        parameters: { syncWindowDays: '365' },
+      });
+      const page1Card = page1Resp.navigation.pushCard || page1Resp.navigation.updateCard;
+      expect(page1Card.sections[0].widgets[0].text).toBe('<b>10 Celebrations Enriched</b>');
+
+      // Find the Next pagination button and invoke Page 2
+      const listSection1 = page1Card.sections[1];
+      const pageBtnSet = listSection1.widgets.find((w: any) => w.type === 'ButtonSet');
+      const nextBtn = pageBtnSet.buttons.find((b: any) => b.text === 'Next');
+      expect(nextBtn).toBeDefined();
+      expect(nextBtn.onClickAction.parameters.isPagination).toBe('true');
+
+      const page2Resp = AddOn.onSyncAllCelebrations({
+        parameters: nextBtn.onClickAction.parameters,
+      });
+      expect(page2Resp.navigation.updateCard).toBeDefined();
+      expect(page2Resp.navigation.pushCard).toBeNull();
+
+      const page2Card = page2Resp.navigation.updateCard;
+      const page2Summary = page2Card.sections[0].widgets[0];
+      expect(page2Summary.text).toBe('<b>10 Active Celebrations</b>');
+      expect(page2Summary.text).not.toContain('0 Celebrations Enriched');
+      expect(page2Summary.bottomLabel).toContain('Active: 10');
+      expect(page2Summary.bottomLabel).toContain('Found: 30');
+      expect(page2Summary.bottomLabel).toContain('Pending: 20');
+      expect(page2Summary.bottomLabel).not.toContain('Newly enriched: 0');
+
+      // Read-only scan keeps its existing headline even during pagination
+      AddOn.saveAutoEnrichOnSyncEnabled(false);
+      const readOnlyPage2Resp = AddOn.onSyncAllCelebrations({
+        parameters: nextBtn.onClickAction.parameters,
+      });
+      const readOnlyPage2Card = readOnlyPage2Resp.navigation.updateCard;
+      expect(readOnlyPage2Card.sections[0].widgets[0].text).toBe(
+        '<b>30 Celebrations Found (Read-Only)</b>'
+      );
+    });
+
+    it('Gift Tracker Cancel button replaces edit card in place via updateCard while Home open still pushes onto stack', () => {
+      MockPropertiesService.getUserProperties().setProperty(
+        'AUTOGIFTER_GIFT_HISTORY',
+        JSON.stringify([
+          {
+            timestamp: '2026-04-01T10:00:00.000Z',
+            eventId: 'evt_cancel_1',
+            calendarId: 'primary',
+            recipientName: 'Priya Sharma',
+            celebrationType: 'birthday',
+            eventDate: '2026-04-12',
+            year: 2026,
+            giftName: 'Spring Tulips',
+            brand: 'FloristOne',
+            status: 'ordered',
+          },
+        ])
+      );
+
+      // 1. Opening Gift Tracker from Home pushes onto the navigation stack
+      const openFromHomeResp = AddOn.onOpenGiftTracker({});
+      expect(openFromHomeResp.navigation.pushCard).toBeDefined();
+      expect(openFromHomeResp.navigation.updateCard).toBeNull();
+
+      // 2. Opening Gift Tracker Editor replaces the tracker card in place via updateCard
+      const editResp = AddOn.onOpenGiftTrackerEditor({
+        parameters: {
+          eventId: 'evt_cancel_1',
+          recipientName: 'Priya Sharma',
+          eventDate: '2026-04-12',
+          timestamp: '2026-04-01T10:00:00.000Z',
+          query: 'Priya',
+          statusFilter: 'ordered',
+        },
+      });
+      expect(editResp.navigation.updateCard).toBeDefined();
+      expect(editResp.navigation.pushCard).toBeNull();
+
+      const editCard = editResp.navigation.updateCard;
+      const editButtons = editCard.sections
+        .flatMap((s: any) => s.widgets)
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+      const cancelBtn = editButtons.find((b: any) => b.text === 'Cancel');
+      expect(cancelBtn).toBeDefined();
+      expect(cancelBtn.onClickAction.functionName).toBe('onOpenGiftTracker');
+      expect(cancelBtn.onClickAction.parameters.replaceCard).toBe('true');
+      expect(cancelBtn.onClickAction.parameters.query).toBe('Priya');
+      expect(cancelBtn.onClickAction.parameters.statusFilter).toBe('ordered');
+
+      // 3. Clicking Cancel replaces the edit card in place (updateCard) without duplicating on the stack
+      const cancelResp = AddOn.onOpenGiftTracker({
+        parameters: cancelBtn.onClickAction.parameters,
+      });
+      expect(cancelResp.navigation.updateCard).toBeDefined();
+      expect(cancelResp.navigation.pushCard).toBeNull();
+      expect(cancelResp.navigation.updateCard.header.subtitle).toBe('Gift Tracker (1)');
     });
   });
 

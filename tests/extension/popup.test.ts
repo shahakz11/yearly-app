@@ -1921,6 +1921,109 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
     }
   });
 
+  it('supports inline delivery date picker, Saturday/Monday quick-shift chips, overdue default shifting, and live 60s countdown in popup cards', () => {
+    jest.useFakeTimers();
+    try {
+      const container = env.document.createElement('div');
+      // Sunday, May 17, 2026 (now = Thu, May 14, 2026 at 10:00 AM)
+      const sundayCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-sunday-shift',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            date: '2026-05-17',
+            daysUntil: 3,
+            now: new Date(2026, 4, 14, 10, 0, 0),
+          },
+          container
+        )
+      );
+
+      const flowerSection = sundayCard.querySelector('.flowers-section');
+      const dateInput = flowerSection?.querySelector('.popup-delivery-date-input') as any;
+      const shiftChips = flowerSection?.querySelectorAll('.popup-delivery-shift-chip') || [];
+      expect(dateInput).not.toBeNull();
+      expect(dateInput.getAttribute('aria-label')).toBe('Delivery date');
+      expect(dateInput.value).toBe('2026-05-16');
+      expect(shiftChips.length).toBe(2);
+      expect(shiftChips[0].dataset.deliveryDate).toBe('2026-05-16');
+      expect(shiftChips[0].getAttribute('aria-pressed')).toBe('true');
+      expect(shiftChips[1].dataset.deliveryDate).toBe('2026-05-18');
+      expect(shiftChips[1].getAttribute('aria-pressed')).toBe('false');
+
+      // Initial FloristOne links default to shifted Saturday instead of Sunday
+      const initialLinks = flowerSection?.querySelectorAll('.bouquet-card') || [];
+      expect(initialLinks.length).toBeGreaterThan(0);
+      initialLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-16');
+      });
+
+      // Click Monday shift chip -> updates input and all FloristOne links immediately
+      shiftChips[1].dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(dateInput.value).toBe('2026-05-18');
+      const shiftedLinks = flowerSection?.querySelectorAll('.bouquet-card') || [];
+      shiftedLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-18');
+      });
+
+      // Change inline date input directly -> updates all FloristOne links immediately
+      dateInput.value = '2026-05-19';
+      dateInput.dispatchEvent(new MockEvent('change', { bubbles: true }));
+      const pickedLinks = flowerSection?.querySelectorAll('.bouquet-card') || [];
+      pickedLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-19');
+      });
+
+      // Overdue/past event defaults to next valid business day instead of expired event date
+      const overdueCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-overdue-shift',
+            recipientName: 'Alex',
+            celebrationType: 'birthday',
+            date: '2026-05-13',
+            daysUntil: -1,
+            now: new Date(2026, 4, 14, 10, 0, 0),
+          },
+          container
+        )
+      );
+      const overdueLinks =
+        overdueCard.querySelector('.flowers-section')?.querySelectorAll('.bouquet-card') || [];
+      expect(overdueLinks.length).toBeGreaterThan(0);
+      overdueLinks.forEach((link: any) => {
+        expect(link.getAttribute('href')).not.toContain('delivery_date=2026-05-13');
+        expect(link.getAttribute('href')).toContain('delivery_date=2026-05-14');
+      });
+
+      // Same-day open event shows live countdown and cleans up timer on pagehide
+      const sameDayCard = expandCard(
+        popup.renderCelebrationCard(
+          {
+            id: 'evt-same-day-timer',
+            recipientName: 'Nina',
+            celebrationType: 'birthday',
+            date: '2026-05-14',
+            daysUntil: 0,
+            now: new Date(2026, 4, 14, 12, 46, 0),
+          },
+          container
+        )
+      );
+      const countdownEl = sameDayCard
+        .querySelector('.flowers-section')
+        ?.querySelector('.popup-policy-countdown');
+      expect(countdownEl?.textContent).toBe('Order within 2h 14m for same-day delivery');
+      expect(jest.getTimerCount()).toBeGreaterThan(0);
+
+      popup.renderCelebrationsPage();
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('omits popup digital fallback tab-switch button and gift card section without affiliate credentials and includes dark-mode rules in popup.css', () => {
     core.resetPartnerCredentials();
     const container = env.document.createElement('div');
@@ -7692,6 +7795,325 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       copyPhoneBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
       await new Promise((r) => setTimeout(r, 10));
       expect(copied[1]).toBe('310-555-0188');
+    });
+  });
+
+  describe('Profile search indexing, #tag queries, cache invalidation, and relationship/tag filters', () => {
+    beforeEach(() => {
+      popup.resetCelebrationFilters();
+    });
+
+    function mountFullFilterDrawerDom() {
+      let filtersWrap = env.document.getElementById('celebrationsFilters');
+      if (!filtersWrap) {
+        filtersWrap = env.document.createElement('div');
+        filtersWrap.id = 'celebrationsFilters';
+        env.document.body.appendChild(filtersWrap);
+      }
+      const searchInput = env.document.createElement('input') as any;
+      searchInput.id = 'celebrationSearchInput';
+      searchInput.type = 'search';
+      filtersWrap.appendChild(searchInput);
+
+      const filterBtn = env.document.createElement('button');
+      filterBtn.id = 'filterDrawerToggleBtn';
+      filterBtn.setAttribute('aria-expanded', 'false');
+      const badge = env.document.createElement('span');
+      badge.id = 'activeFilterCountBadge';
+      badge.className = 'active-filter-badge hidden';
+      badge.textContent = '0';
+      filterBtn.appendChild(badge);
+
+      const drawerPanel = env.document.createElement('div');
+      drawerPanel.id = 'filterDrawerPanel';
+      drawerPanel.className = 'filter-drawer-panel hidden';
+
+      const statusGroup = env.document.createElement('div');
+      statusGroup.id = 'statusFilterChips';
+      ['upcoming', 'this_week', 'sent', 'dismissed'].forEach((st) => {
+        const btn = env.document.createElement('button');
+        btn.className = st === 'upcoming' ? 'status-filter-chip active' : 'status-filter-chip';
+        btn.dataset.status = st;
+        btn.setAttribute('aria-pressed', st === 'upcoming' ? 'true' : 'false');
+        statusGroup.appendChild(btn);
+      });
+
+      const occGroup = env.document.createElement('div');
+      occGroup.id = 'occasionFilterChips';
+      ['all', 'birthday', 'anniversary', 'milestone'].forEach((occ) => {
+        const btn = env.document.createElement('button');
+        btn.className = occ === 'all' ? 'occasion-filter-chip active' : 'occasion-filter-chip';
+        btn.dataset.occasion = occ;
+        btn.setAttribute('aria-pressed', occ === 'all' ? 'true' : 'false');
+        occGroup.appendChild(btn);
+      });
+
+      const relGroupWrap = env.document.createElement('div');
+      relGroupWrap.id = 'relationshipFilterGroup';
+      const relGroup = env.document.createElement('div');
+      relGroup.id = 'relationshipFilterChips';
+      const relChips: Record<string, any> = {};
+      ['all', 'friend', 'family', 'partner', 'colleague', 'client'].forEach((rel) => {
+        const btn = env.document.createElement('button');
+        btn.className =
+          rel === 'all' ? 'relationship-filter-chip active' : 'relationship-filter-chip';
+        btn.dataset.relationship = rel;
+        btn.setAttribute('aria-pressed', rel === 'all' ? 'true' : 'false');
+        relGroup.appendChild(btn);
+        relChips[rel] = btn;
+      });
+      relGroupWrap.appendChild(relGroup);
+
+      const tagGroupWrap = env.document.createElement('div');
+      tagGroupWrap.id = 'tagFilterGroup';
+      tagGroupWrap.className = 'filter-drawer-group hidden';
+      const tagGroup = env.document.createElement('div');
+      tagGroup.id = 'tagFilterChips';
+      tagGroupWrap.appendChild(tagGroup);
+
+      const drawerClearBtn = env.document.createElement('button');
+      drawerClearBtn.id = 'drawerClearFiltersBtn';
+      drawerClearBtn.className = 'btn-drawer-clear-filters hidden';
+      drawerClearBtn.textContent = 'Clear filters';
+
+      drawerPanel.appendChild(statusGroup);
+      drawerPanel.appendChild(occGroup);
+      drawerPanel.appendChild(relGroupWrap);
+      drawerPanel.appendChild(tagGroupWrap);
+      drawerPanel.appendChild(drawerClearBtn);
+      filtersWrap.appendChild(filterBtn);
+      filtersWrap.appendChild(drawerPanel);
+
+      return {
+        searchInput,
+        filterBtn,
+        badge,
+        drawerPanel,
+        relGroupWrap,
+        relChips,
+        tagGroupWrap,
+        tagGroup,
+        drawerClearBtn,
+      };
+    }
+
+    it('indexes profile relationship, interest tags, #tag tokens, and gift notes in search haystack and matches #tag queries', async () => {
+      const dom = mountFullFilterDrawerDom();
+      const d1 = storage.formatLocalDateString(new Date(Date.now() + 4 * 86400000));
+      const d2 = storage.formatLocalDateString(new Date(Date.now() + 10 * 86400000));
+      const d3 = storage.formatLocalDateString(new Date(Date.now() + 15 * 86400000));
+
+      const events = [
+        {
+          id: 'evt-elena',
+          calendarId: 'primary',
+          title: "Elena Vance's Birthday",
+          recipientName: 'Elena Vance',
+          celebrationType: 'birthday',
+          date: d1,
+          daysUntil: 4,
+        },
+        {
+          id: 'evt-marcus',
+          calendarId: 'primary',
+          title: "Marcus Chen's Birthday",
+          recipientName: 'Marcus Chen',
+          celebrationType: 'birthday',
+          date: d2,
+          daysUntil: 10,
+        },
+        {
+          id: 'evt-priya',
+          calendarId: 'primary',
+          title: "Priya Patel's Anniversary",
+          recipientName: 'Priya Patel',
+          celebrationType: 'anniversary',
+          date: d3,
+          daysUntil: 15,
+        },
+      ];
+      await storage.saveCachedCelebrations(events);
+      await storage.saveRecipientProfile('Elena Vance', {
+        tone: 'warm',
+        relationship: 'family',
+        tags: ['orchids', 'travel'],
+        notes: 'Loves white phalaenopsis and herbal tea',
+      });
+      await storage.saveRecipientProfile('Marcus Chen', {
+        tone: 'professional',
+        relationship: 'client',
+        tags: ['coffee'],
+        notes: 'Single-origin espresso beans',
+      });
+      await storage.saveRecipientProfile('Priya Patel', {
+        tone: 'playful',
+        relationship: 'friend',
+        tags: ['peonies'],
+        notes: 'Mentioned orchids once in passing',
+      });
+
+      await popup.init();
+
+      const elenaHaystack = popup.getCelebrationSearchHaystack(events[0]);
+      expect(elenaHaystack).toContain('family');
+      expect(elenaHaystack).toContain('orchids');
+      expect(elenaHaystack).toContain('#orchids');
+      expect(elenaHaystack).toContain('phalaenopsis');
+
+      // #tag search matches saved tags only (Elena has tag 'orchids'; Priya only mentions 'orchids' in notes)
+      expect(popup.matchesCelebrationSearchQuery(events[0], '#orchids')).toBe(true);
+      expect(popup.matchesCelebrationSearchQuery(events[2], '#orchids')).toBe(false);
+      expect(popup.matchesCelebrationSearchQuery(events[2], '#peonies')).toBe(true);
+
+      // Combined text + #tag query
+      expect(popup.matchesCelebrationSearchQuery(events[0], 'family #orchids')).toBe(true);
+      expect(popup.matchesCelebrationSearchQuery(events[0], 'client #orchids')).toBe(false);
+
+      // Live search input filters by gift note word
+      dom.searchInput.value = 'espresso';
+      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      await new Promise((r) => setTimeout(r, 150));
+      expect(popup.getFilteredCelebrations(events).map((e: any) => e.id)).toEqual(['evt-marcus']);
+
+      // Live search input filters by #tag
+      dom.searchInput.value = '#peonies';
+      dom.searchInput.dispatchEvent(new MockEvent('input'));
+      await new Promise((r) => setTimeout(r, 150));
+      expect(popup.getFilteredCelebrations(events).map((e: any) => e.id)).toEqual(['evt-priya']);
+    });
+
+    it('filters by relationship and multi-select tags, hides Tags when empty, updates badge, and resets via drawer Clear filters', async () => {
+      const dom = mountFullFilterDrawerDom();
+      const d1 = storage.formatLocalDateString(new Date(Date.now() + 4 * 86400000));
+      const d2 = storage.formatLocalDateString(new Date(Date.now() + 10 * 86400000));
+      const d3 = storage.formatLocalDateString(new Date(Date.now() + 15 * 86400000));
+
+      const events = [
+        {
+          id: 'evt-fam-1',
+          calendarId: 'primary',
+          title: "Elena's Birthday",
+          recipientName: 'Elena',
+          celebrationType: 'birthday',
+          date: d1,
+          daysUntil: 4,
+        },
+        {
+          id: 'evt-fam-2',
+          calendarId: 'primary',
+          title: "Daniel's Anniversary",
+          recipientName: 'Daniel',
+          celebrationType: 'anniversary',
+          date: d2,
+          daysUntil: 10,
+        },
+        {
+          id: 'evt-cli-1',
+          calendarId: 'primary',
+          title: "Marcus's Birthday",
+          recipientName: 'Marcus',
+          celebrationType: 'birthday',
+          date: d3,
+          daysUntil: 15,
+        },
+      ];
+      await storage.saveCachedCelebrations(events);
+
+      // Initially no saved profiles/tags -> Tags group is hidden
+      await popup.init();
+      expect(dom.tagGroupWrap.classList.contains('hidden')).toBe(true);
+      expect(dom.drawerClearBtn.classList.contains('hidden')).toBe(true);
+
+      // Save profiles with relationships and tags, then refresh
+      await storage.saveRecipientProfile('Elena', {
+        relationship: 'family',
+        tags: ['orchids', 'travel'],
+      });
+      await storage.saveRecipientProfile('Daniel', {
+        relationship: 'family',
+        tags: ['orchids', 'coffee'],
+      });
+      await storage.saveRecipientProfile('Marcus', {
+        relationship: 'client',
+        tags: ['coffee'],
+      });
+      await popup.refreshRecipientProfiles();
+
+      expect(dom.tagGroupWrap.classList.contains('hidden')).toBe(false);
+      expect(popup.collectAvailableProfileTags()).toEqual(['coffee', 'orchids', 'travel']);
+
+      // Click Family relationship chip -> 2 matches, badge = 1, Clear filters visible
+      dom.relChips.family.dispatchEvent(new MockEvent('click'));
+      expect(dom.relChips.family.getAttribute('aria-pressed')).toBe('true');
+      expect(dom.relChips.all.getAttribute('aria-pressed')).toBe('false');
+      expect(popup.getFilteredCelebrations(events).map((e: any) => e.id)).toEqual([
+        'evt-fam-1',
+        'evt-fam-2',
+      ]);
+      expect(dom.badge.textContent).toBe('1');
+      expect(dom.badge.classList.contains('hidden')).toBe(false);
+      expect(dom.drawerClearBtn.classList.contains('hidden')).toBe(false);
+
+      // Toggle #coffee tag chip -> intersects with Family -> Daniel only, badge = 2
+      const coffeeChip = Array.from(dom.tagGroup.querySelectorAll('.tag-filter-chip')).find(
+        (el: any) => el.dataset.tag === 'coffee'
+      ) as any;
+      expect(coffeeChip).toBeTruthy();
+      coffeeChip.dispatchEvent(new MockEvent('click'));
+      expect(coffeeChip.getAttribute('aria-pressed')).toBe('true');
+      expect(popup.getFilteredCelebrations(events).map((e: any) => e.id)).toEqual(['evt-fam-2']);
+      expect(dom.badge.textContent).toBe('2');
+
+      // Click drawer Clear filters -> resets relationship, tags, and hides Clear filters + badge
+      dom.drawerClearBtn.dispatchEvent(new MockEvent('click'));
+      expect(popup.getActiveRelationshipFilter()).toBe('all');
+      expect(popup.getActiveTagFilters()).toEqual([]);
+      expect(dom.relChips.all.getAttribute('aria-pressed')).toBe('true');
+      expect(dom.relChips.family.getAttribute('aria-pressed')).toBe('false');
+      expect(dom.badge.classList.contains('hidden')).toBe(true);
+      expect(dom.drawerClearBtn.classList.contains('hidden')).toBe(true);
+      expect(popup.getFilteredCelebrations(events)).toHaveLength(3);
+    });
+
+    it('invalidates search haystack cache immediately when editing a recipient profile tag on a card', async () => {
+      const dom = mountFullFilterDrawerDom();
+      const futureDate = storage.formatLocalDateString(new Date(Date.now() + 6 * 86400000));
+      const events = [
+        {
+          id: 'evt-live-edit',
+          calendarId: 'primary',
+          title: "Clara's Birthday",
+          recipientName: 'Clara',
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 6,
+        },
+      ];
+      await storage.saveCachedCelebrations(events);
+      await popup.init();
+
+      // Warm the haystack cache before any tag exists
+      expect(popup.getCelebrationSearchHaystack(events[0])).not.toContain('sunflowers');
+      expect(popup.matchesCelebrationSearchQuery(events[0], '#sunflowers')).toBe(false);
+      expect(dom.tagGroupWrap.classList.contains('hidden')).toBe(true);
+
+      // Expand Clara's card and add tag "sunflowers" via the shared profile UI
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const card = listEl.querySelector('.celebration-card') as any;
+      expect(card).toBeTruthy();
+      expandCard(card);
+
+      const tagInput = card.querySelector('.popup-tag-input') as any;
+      expect(tagInput).toBeTruthy();
+      tagInput.value = 'sunflowers';
+      tagInput.dispatchEvent(new MockEvent('keydown', { key: 'Enter', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 20));
+
+      // Cache must be invalidated immediately without reopening the popup
+      expect(popup.getCelebrationSearchHaystack(events[0])).toContain('#sunflowers');
+      expect(popup.matchesCelebrationSearchQuery(events[0], '#sunflowers')).toBe(true);
+      expect(popup.collectAvailableProfileTags()).toContain('sunflowers');
+      expect(dom.tagGroupWrap.classList.contains('hidden')).toBe(false);
     });
   });
 

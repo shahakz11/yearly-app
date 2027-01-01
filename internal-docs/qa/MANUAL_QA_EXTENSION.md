@@ -1,6 +1,6 @@
 # Yearly Chrome Extension (MV3) Manual QA Checklist
 
-**Version:** 1.0.83  
+**Version:** 1.0.86  
 **Date:** [YYYY-MM-DD]  
 **Tester:** [Tester Name / Handle]  
 **Environment:** Chrome [Version] | OS: macOS / Windows / Linux | Calendar: Personal Gmail / Workspace  
@@ -58,9 +58,9 @@
   *Scenario:* Open the **Quick Add** tab (`#creatorTabQuickAdd` or the `+` Add Celebration header button), enter a recipient name, pick an occasion (`Birthday`, `Anniversary`, or `Other`), select a Month and Day, verify **"Repeat yearly with active reminders"** is checked, and click **"Save Celebration"**.  
   *Verification:* The new celebration is created in Google Calendar and appears in the popup celebrations list.
 
-- [ ] **F11: Import CSV / ICS**  
-  *Scenario:* Switch to the **Import CSV / ICS** tab (`#creatorTabImport`), drop or browse for a local `.csv` or `.ics` file via **"Select File"**, review the parsed preview list, and click **"Import Selected"**.  
-  *Verification:* Parsing stays strictly local on-device, selected celebrations are imported into Google Calendar, and **"Clear"** resets the preview state cleanly.
+- [ ] **F11: Import CSV / ICS / vCard (Full-Tab Upload Handoff)**  
+  *Scenario:* In the toolbar popup, switch to the **Import CSV / ICS** tab (`#creatorTabImport`) and click **"Select File"** (`#importSelectFileBtn`) or the drop zone (`#importDropZone`). Verify the extension hands off to a dedicated full browser tab (`popup.html?view=import-csv`) so the OS file picker does not dismiss the popup. In that full tab, select or drop a local `.csv`, `.ics`, or `.vcf` file, review the parsed preview list, and click **"Import Selected"**.  
+  *Verification:* The popup opens `popup.html?view=import-csv` in a full tab, parsing stays strictly local on-device, selected celebrations are imported into Google Calendar, and **"Clear"** resets the preview state cleanly.
 
 - [ ] **F12: Undo All Recent Edits**  
   *Scenario:* After enriching or editing calendar events, open the Settings Drawer footer and click **"Undo All Recent Edits"** (`#undoAllRecentEditsBtn`).  
@@ -69,6 +69,30 @@
 - [ ] **F13: Export Diagnostics**  
   *Scenario:* In the Settings Drawer footer, click **"Export Diagnostics"** (`#exportDiagnosticsBtn`).  
   *Verification:* A local diagnostics payload/file is exported containing extension/sync status without exposing unredacted PII or secrets.
+
+- [ ] **F14: Inline Edit, Delete & Undo**  
+  *Scenario:* On an owned celebration card in the popup, click the inline edit button (`.card-edit-btn` / `✎`), update the recipient name, date, or occasion, and save. Then trigger Delete on a test celebration and click **"Undo"** (`#undoDismissBtn`) inside the `#undoToast` banner.  
+  *Verification:* Inline edits update the underlying Google Calendar event and refresh the card in-place. Deleting removes the event and displays `#undoToast`; clicking **Undo** restores the deleted event cleanly.
+
+- [ ] **F15: JSON / CSV / ICS Backup & Full-Tab Restore**  
+  *Scenario:* In the Settings Drawer under **Data & Backup**, export backups via `#exportBackupJsonBtn`, `#exportBackupCsvBtn`, and `#exportBackupIcsBtn`. Next, click **Restore Backup** (`#restoreBackupBtn`) from the popup to verify it opens a dedicated full browser tab (`popup.html?view=restore-backup`), select the exported `.json` backup file, inspect `#restoreBackupPreview`, and click **"Merge & Restore"** (`#confirmRestoreBackupBtn`).  
+  *Verification:* Each export downloads a valid local file without network exfiltration. Clicking `#restoreBackupBtn` in popup mode hands off to `popup.html?view=restore-backup`, preview counts render accurately, and **"Merge & Restore"** merges celebrations, recipient profiles, and gift history without duplicating existing records.
+
+- [ ] **F16: Bulk Import Summary Card & Retry Failed**  
+  *Scenario:* In the full-tab importer (`?view=import-csv`), import a batch where at least one row fails (e.g., transient API error or simulated failure) alongside valid rows.  
+  *Verification:* A bulk import summary card renders succeeded and failed counts with per-row error reasons, and clicking **Retry Failed** retries only the failed rows without re-inserting already-succeeded events.
+
+- [ ] **F17: Recipient Profiles**  
+  *Scenario:* Open a celebration's Recipient Profile controls (in the popup or in-calendar modal), save a custom tone, relationship, target budget, and personal notes, then reopen the celebration.  
+  *Verification:* Recipient profile fields persist across reloads, hydrate personalized greeting generation, and pre-select the matching gift budget filter when configured.
+
+- [ ] **F18: Gift Tracker (Sent Gifts History)**  
+  *Scenario:* Mark a celebration's gift as sent, expand **Sent Gifts History** (`#sentHistoryToggle` / `#sentHistorySection`), filter via `#sentHistorySearch` and `#sentHistoryFilterChips`, add/edit a tracking URL and thank-you note inline, and test **Undo Sent**.  
+  *Verification:* Sent gift entries persist and filter accurately, inline tracking URL and note edits save cleanly, and **Undo Sent** restores the celebration to the active upcoming list.
+
+- [ ] **F19: Overdue & Snooze Queue**  
+  *Scenario:* With a recently passed unsent celebration, filter by **Overdue** (`[data-status="overdue"]`), verify the overdue badge (`N days ago`), snooze the celebration using a snooze preset, then switch to the **Snoozed** filter (`[data-status="snoozed"]`) and unsnooze (or click Undo).  
+  *Verification:* Overdue celebrations surface under the Overdue filter, snoozing moves the item out of the active queue with a `Snoozed until ...` indicator and persists across popup reopens, and unsnoozing immediately returns it to the queue.
 
 ---
 
