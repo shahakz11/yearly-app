@@ -284,9 +284,12 @@ function resolveBackgroundStorage(override) {
   return null;
 }
 
-function isEventSentForBadge(ev, giftHistory, storage) {
+function isEventSentForBadge(ev, giftHistory, storage, giftHistoryIndex) {
   if (!ev) return false;
   if (ev.giftSent === true) return true;
+  if (giftHistoryIndex && storage && typeof storage.lookupGiftSentRecordInIndex === 'function') {
+    return Boolean(storage.lookupGiftSentRecordInIndex(giftHistoryIndex, ev));
+  }
   if (!Array.isArray(giftHistory) || giftHistory.length === 0) return false;
   if (storage && typeof storage.getGiftSentRecord === 'function') {
     return Boolean(storage.getGiftSentRecord(ev, giftHistory));
@@ -306,9 +309,18 @@ function isEventSentForBadge(ev, giftHistory, storage) {
   });
 }
 
-function isEventDismissedForBadge(ev, ignoredEvents, storage) {
+function isEventDismissedForBadge(ev, ignoredEvents, storage, ignoredEventsIndex) {
   if (!ev) return false;
   if (ev.dismissed === true || ev.ignored === true) return true;
+  if (ignoredEventsIndex && storage && typeof storage.isEventIgnoredInIndex === 'function') {
+    return Boolean(
+      storage.isEventIgnoredInIndex(
+        ignoredEventsIndex,
+        ev.id,
+        ev.rawTitle || ev.title || ev.summary || ''
+      )
+    );
+  }
   if (!Array.isArray(ignoredEvents) || ignoredEvents.length === 0) return false;
   if (storage && typeof storage.isEventIgnored === 'function') {
     return Boolean(storage.isEventIgnored(ev, ignoredEvents));
@@ -405,14 +417,30 @@ function updateToolbarBadge(events, settings, options) {
   var nowMs = typeof opts.now === 'number' && isFinite(opts.now) ? opts.now : Date.now();
   var storage = opts.storage || resolveBackgroundStorage();
   var list = Array.isArray(events) ? events : [];
+  var giftHistoryIndex =
+    giftHistory &&
+    giftHistory.length > 0 &&
+    storage &&
+    typeof storage.buildGiftHistoryIndex === 'function' &&
+    typeof storage.lookupGiftSentRecordInIndex === 'function'
+      ? storage.buildGiftHistoryIndex(giftHistory)
+      : null;
+  var ignoredEventsIndex =
+    ignoredEvents &&
+    ignoredEvents.length > 0 &&
+    storage &&
+    typeof storage.buildIgnoredEventsIndex === 'function' &&
+    typeof storage.isEventIgnoredInIndex === 'function'
+      ? storage.buildIgnoredEventsIndex(ignoredEvents)
+      : null;
   var upcomingCount = list.filter(function (e) {
     return (
       e &&
       typeof e.daysUntil === 'number' &&
       e.daysUntil >= -OVERDUE_LOOKBACK_DAYS &&
       e.daysUntil <= 7 &&
-      !isEventSentForBadge(e, giftHistory, storage) &&
-      !isEventDismissedForBadge(e, ignoredEvents, storage) &&
+      !isEventSentForBadge(e, giftHistory, storage, giftHistoryIndex) &&
+      !isEventDismissedForBadge(e, ignoredEvents, storage, ignoredEventsIndex) &&
       !isEventSnoozedForBadge(e, snoozedEvents, storage, nowMs)
     );
   }).length;
@@ -869,6 +897,22 @@ function filterUpcomingCelebrationsForDigest(events, options) {
   var opts = options || {};
   var nowMs = resolveNowMs(opts.now);
   var storage = opts.storage || resolveBackgroundStorage();
+  var giftHistory = Array.isArray(opts.giftHistory) ? opts.giftHistory : [];
+  var ignoredEvents = Array.isArray(opts.ignoredEvents) ? opts.ignoredEvents : [];
+  var giftHistoryIndex =
+    giftHistory.length > 0 &&
+    storage &&
+    typeof storage.buildGiftHistoryIndex === 'function' &&
+    typeof storage.lookupGiftSentRecordInIndex === 'function'
+      ? storage.buildGiftHistoryIndex(giftHistory)
+      : null;
+  var ignoredEventsIndex =
+    ignoredEvents.length > 0 &&
+    storage &&
+    typeof storage.buildIgnoredEventsIndex === 'function' &&
+    typeof storage.isEventIgnoredInIndex === 'function'
+      ? storage.buildIgnoredEventsIndex(ignoredEvents)
+      : null;
   return (Array.isArray(events) ? events : [])
     .filter(function (e) {
       return (
@@ -876,8 +920,8 @@ function filterUpcomingCelebrationsForDigest(events, options) {
         typeof e.daysUntil === 'number' &&
         e.daysUntil >= 0 &&
         e.daysUntil <= 7 &&
-        !isEventSentForBadge(e, opts.giftHistory || [], storage) &&
-        !isEventDismissedForBadge(e, opts.ignoredEvents || [], storage) &&
+        !isEventSentForBadge(e, giftHistory, storage, giftHistoryIndex) &&
+        !isEventDismissedForBadge(e, ignoredEvents, storage, ignoredEventsIndex) &&
         !isEventSnoozedForBadge(e, opts.snoozedEvents || {}, storage, nowMs)
       );
     })
@@ -2580,12 +2624,37 @@ function performBackgroundSync(options) {
         if (
           !Array.isArray(eventsList) ||
           !storage ||
-          typeof storage.getIgnoredEvents !== 'function' ||
-          typeof storage.isEventIgnored !== 'function'
+          typeof storage.getIgnoredEvents !== 'function'
         ) {
           return Array.isArray(eventsList) ? eventsList : [];
         }
+        var hasFilterHelper = typeof storage.filterIgnoredCelebrations === 'function';
+        var hasIndexedHelpers =
+          typeof storage.buildIgnoredEventsIndex === 'function' &&
+          typeof storage.isEventIgnoredInIndex === 'function';
+        if (
+          !hasFilterHelper &&
+          !hasIndexedHelpers &&
+          typeof storage.isEventIgnored !== 'function'
+        ) {
+          return eventsList;
+        }
         var ignored = await storage.getIgnoredEvents();
+        if (hasFilterHelper) {
+          return storage.filterIgnoredCelebrations(eventsList, ignored);
+        }
+        if (hasIndexedHelpers) {
+          var ignoredIndex = storage.buildIgnoredEventsIndex(ignored);
+          if (ignoredIndex && ignoredIndex.isEmpty) return eventsList;
+          return eventsList.filter(function (ev) {
+            if (!ev) return false;
+            return !storage.isEventIgnoredInIndex(
+              ignoredIndex,
+              ev.id,
+              ev.rawTitle || ev.title || ev.summary || ''
+            );
+          });
+        }
         return eventsList.filter(function (ev) {
           return !storage.isEventIgnored(ev, ignored);
         });
@@ -2703,7 +2772,14 @@ function performBackgroundSync(options) {
       clearPendingProgressBroadcast(true);
 
       if (res && res.ok && res.data && res.data.sync) {
-        var events = await filterIgnoredFromStorage(res.data.sync.events || []);
+        var rawEvents = Array.isArray(res.data.sync.events) ? res.data.sync.events : [];
+        var alreadyFilteredIgnored = Boolean(
+          res.ignoredFiltered === true ||
+          res.data.sync.ignoredFiltered === true ||
+          res.source === 'oauth' ||
+          res.data.sync.source === 'oauth'
+        );
+        var events = alreadyFilteredIgnored ? rawEvents : await filterIgnoredFromStorage(rawEvents);
         res.data.sync.events = events;
         var completedAt = Date.now();
         var isPartialFailure = Boolean(res.partialFailure || res.data.sync.partialFailure);
