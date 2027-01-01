@@ -1737,6 +1737,85 @@ describe('Overdue badge counts and snooze wake alarms (extension/background.js)'
     expect(mockStorage.clearExpiredSnoozes).toHaveBeenCalled();
     expect(env.chrome.action._badgeText).toBe('1');
   });
+
+  it('excludes active snoozed events from toolbar badge on fresh syncs and cooldown cache hits', async () => {
+    const events = [
+      { id: 'evt-active-1', calendarId: 'primary', recipientName: 'Maya', daysUntil: 2 },
+      { id: 'evt-snoozed-1', calendarId: 'primary', recipientName: 'Alex', daysUntil: 3 },
+      { id: 'evt-expired-snooze', calendarId: 'primary', recipientName: 'Sam', daysUntil: 1 },
+    ];
+    const futureWakeAt = Date.now() + 3600_000;
+    const pastWakeAt = Date.now() - 5000;
+
+    mockStorage.getSnoozedEvents = jest.fn().mockResolvedValue({
+      'primary::evt-snoozed-1': { wakeAt: futureWakeAt },
+      'primary::evt-expired-snooze': { wakeAt: pastWakeAt },
+    });
+    mockStorage.fetchCalendarEventsViaOAuth = jest.fn().mockResolvedValue({
+      ok: true,
+      data: { status: 'ok', sync: { events } },
+    });
+    env.chrome.storage._localMap.autogifter_cached_celebrations = events;
+
+    const setBadgeSpy = jest.spyOn(env.chrome.action, 'setBadgeText');
+    const localSetSpy = jest.spyOn(env.chrome.storage.local, 'set');
+
+    // 1. Fresh sync should compute the exact badge count (2) on the first pass without flicker
+    setBadgeSpy.mockClear();
+    const freshRes = await bg.performBackgroundSync({ force: true, interactive: false });
+    expect(freshRes.ok).toBe(true);
+    expect(freshRes.fromCache).toBeUndefined();
+    expect(mockStorage.getSnoozedEvents).toHaveBeenCalledTimes(1);
+    expect(setBadgeSpy).toHaveBeenCalledTimes(1);
+    expect(setBadgeSpy).toHaveBeenCalledWith({ text: '2' });
+    expect(env.chrome.action._badgeText).toBe('2');
+
+    // 2. Cooldown cache hit does not write to storage and must still exclude active snoozed events
+    setBadgeSpy.mockClear();
+    localSetSpy.mockClear();
+    const cachedRes = await bg.performBackgroundSync({ force: false, interactive: false });
+    expect(cachedRes.ok).toBe(true);
+    expect(cachedRes.fromCache).toBe(true);
+    expect(mockStorage.getSnoozedEvents).toHaveBeenCalledTimes(2);
+    expect(localSetSpy).not.toHaveBeenCalled();
+    expect(setBadgeSpy).toHaveBeenCalledTimes(1);
+    expect(setBadgeSpy).toHaveBeenCalledWith({ text: '2' });
+    expect(env.chrome.action._badgeText).toBe('2');
+  });
+
+  it('counts expired snoozes via chrome.storage.local fallback and falls back safely on snooze read failures', async () => {
+    const events = [
+      { id: 'evt-active-1', calendarId: 'primary', recipientName: 'Maya', daysUntil: 2 },
+      { id: 'evt-snoozed-1', calendarId: 'primary', recipientName: 'Alex', daysUntil: 3 },
+      { id: 'evt-expired-1', calendarId: 'primary', recipientName: 'Sam', daysUntil: 1 },
+    ];
+    env.chrome.storage._localMap.autogifter_cached_celebrations = events;
+    env.chrome.storage._localMap[bg.SNOOZED_EVENTS_KEY] = {
+      'primary::evt-snoozed-1': { wakeAt: Date.now() + 3600_000 },
+      'primary::evt-expired-1': { wakeAt: Date.now() - 10_000 },
+    };
+    mockStorage.fetchCalendarEventsViaOAuth = jest.fn().mockResolvedValue({
+      ok: true,
+      data: { status: 'ok', sync: { events } },
+    });
+
+    // When storage.getSnoozedEvents is absent, fallback reads chrome.storage.local and counts expired snoozes
+    const fallbackRes = await bg.performBackgroundSync({ force: true, interactive: false });
+    expect(fallbackRes.ok).toBe(true);
+    expect(env.chrome.action._badgeText).toBe('2');
+
+    // When storage.getSnoozedEvents rejects, sync completes safely with an empty snooze map (all 3 counted)
+    mockStorage.getSnoozedEvents = jest.fn().mockRejectedValue(new Error('storage read failed'));
+
+    const freshFailRes = await bg.performBackgroundSync({ force: true, interactive: false });
+    expect(freshFailRes.ok).toBe(true);
+    expect(env.chrome.action._badgeText).toBe('3');
+
+    const cachedFailRes = await bg.performBackgroundSync({ force: false, interactive: false });
+    expect(cachedFailRes.ok).toBe(true);
+    expect(cachedFailRes.fromCache).toBe(true);
+    expect(env.chrome.action._badgeText).toBe('3');
+  });
 });
 
 describe('Startup/alarm sync gating and stale sync state recovery (extension/background.js)', () => {
