@@ -649,6 +649,29 @@
     var giftTrackerFeedback = null;
     var loadedRecipientProfiles = {};
     var renderedProfileControllers = [];
+    var activeDeliveryCountdownTimers = [];
+
+    function clearDeliveryCountdownTimers() {
+      for (var i = 0; i < activeDeliveryCountdownTimers.length; i++) {
+        clearInterval(activeDeliveryCountdownTimers[i]);
+      }
+      activeDeliveryCountdownTimers = [];
+    }
+
+    function registerDeliveryCountdownTimer(timerId) {
+      if (timerId !== null && timerId !== undefined) {
+        if (typeof timerId.unref === 'function') {
+          timerId.unref();
+        }
+        activeDeliveryCountdownTimers.push(timerId);
+      }
+      return timerId;
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', clearDeliveryCountdownTimers);
+      window.addEventListener('unload', clearDeliveryCountdownTimers);
+    }
     var NOTES_SAVE_DEBOUNCE_MS = 400;
     var SEARCH_DEBOUNCE_MS = 120;
     var searchDebounceTimer = null;
@@ -3486,28 +3509,69 @@
           ? core.getAddresslessPartners({ region: region })
           : [];
       var addresslessPartner = addresslessPartners.length > 0 ? addresslessPartners[0] : null;
+      var policyEvaluatedAtMs = Date.now();
+      var baseNowDate =
+        item.now instanceof Date && !isNaN(item.now.getTime())
+          ? item.now
+          : item.now !== undefined && item.now !== null && item.now !== ''
+            ? new Date(item.now)
+            : null;
+      if (baseNowDate && isNaN(baseNowDate.getTime())) {
+        baseNowDate = null;
+      }
+
+      function getCurrentPolicyNow() {
+        if (baseNowDate) {
+          var elapsed = Math.max(0, Date.now() - policyEvaluatedAtMs);
+          return new Date(baseNowDate.getTime() + elapsed);
+        }
+        return new Date();
+      }
+
+      function evaluateCardDeliveryPolicy(targetDate, nowOverride) {
+        var effectiveNow = nowOverride || (baseNowDate ? baseNowDate : undefined);
+        if (core && typeof core.evaluateDeliveryPolicy === 'function') {
+          return core.evaluateDeliveryPolicy({
+            eventDate: targetDate,
+            region: region,
+            now: effectiveNow,
+          });
+        }
+        return {
+          region: region,
+          isNorthAmerica: surfaceInfo.isNorthAmerica,
+          scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
+          eventDate: targetDate || '',
+          holidayName: null,
+          isBlockedDate: false,
+          suggestedDeliveryDate: targetDate || '',
+          alternativeDates: [],
+          cutoffStatus: 'unknown',
+          cutoffNotice:
+            'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+          minutesUntilCutoff: null,
+          cutoffCountdownLabel: '',
+          isPastCutoff: false,
+          recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
+          digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
+        };
+      }
+
+      var baseDeliveryPolicy = evaluateCardDeliveryPolicy(eventDate);
+      var selectedDeliveryDate =
+        baseDeliveryPolicy &&
+        baseDeliveryPolicy.isBlockedDate &&
+        baseDeliveryPolicy.suggestedDeliveryDate
+          ? baseDeliveryPolicy.suggestedDeliveryDate
+          : baseDeliveryPolicy && baseDeliveryPolicy.eventDate
+            ? baseDeliveryPolicy.eventDate
+            : '';
       var deliveryPolicy =
-        core && typeof core.evaluateDeliveryPolicy === 'function'
-          ? core.evaluateDeliveryPolicy({
-              eventDate: eventDate,
-              region: region,
-              now: item.now,
-            })
-          : {
-              region: region,
-              isNorthAmerica: surfaceInfo.isNorthAmerica,
-              scopeAndFeeNotice:
-                'US & Canada local florist delivery · Service fee applies at checkout',
-              eventDate: eventDate || '',
-              cutoffStatus: 'unknown',
-              cutoffNotice:
-                'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
-              isPastCutoff: false,
-              recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
-              digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
-            };
-      var deliveryDateForUrls =
-        deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
+        selectedDeliveryDate &&
+        selectedDeliveryDate !== (baseDeliveryPolicy && baseDeliveryPolicy.eventDate)
+          ? evaluateCardDeliveryPolicy(selectedDeliveryDate)
+          : baseDeliveryPolicy;
+      var deliveryDateForUrls = selectedDeliveryDate || undefined;
 
       // Connect suggestedBrandId and suggestedAmount from storage.js to pre-select partner & tier
       var resolvedSuggested =
@@ -4111,11 +4175,9 @@
           giftsSubPanel.appendChild(inlineBudgetRefs.bar);
         }
 
-        // Compact Delivery Policy Banner (US & Canada scope, service fee disclosure & cutoff guidance)
+        // Compact Delivery Policy Banner (US & Canada scope, service fee disclosure, inline date picker & live countdown)
         var policyBanner = document.createElement('div');
-        policyBanner.className =
-          'popup-delivery-policy-banner' +
-          (deliveryPolicy.recommendDigitalGiftCard ? ' warning' : '');
+        policyBanner.className = 'popup-delivery-policy-banner';
         policyBanner.dataset.cutoffStatus = deliveryPolicy.cutoffStatus || 'unknown';
 
         var scopeLine = document.createElement('div');
@@ -4132,19 +4194,241 @@
         var cutoffLine = document.createElement('div');
         cutoffLine.className = 'popup-policy-line';
         var cutoffDot = document.createElement('span');
-        cutoffDot.className =
-          'popup-policy-dot ' +
-          (deliveryPolicy.isPastCutoff || deliveryPolicy.cutoffStatus === 'scheduled_sunday'
-            ? 'warning'
-            : 'cutoff');
+        cutoffDot.className = 'popup-policy-dot cutoff';
         cutoffDot.setAttribute('aria-hidden', 'true');
         var cutoffText = document.createElement('span');
-        cutoffText.textContent = deliveryPolicy.cutoffNotice;
+        cutoffText.className = 'popup-policy-cutoff-text';
         cutoffLine.appendChild(cutoffDot);
         cutoffLine.appendChild(cutoffText);
 
         policyBanner.appendChild(scopeLine);
         policyBanner.appendChild(cutoffLine);
+
+        var deliveryControlsRow = null;
+        var deliveryDateInput = null;
+        var shiftChipsWrap = null;
+        var countdownLine = document.createElement('div');
+        countdownLine.className = 'popup-policy-countdown hidden';
+        countdownLine.setAttribute('aria-live', 'polite');
+
+        var refreshPopupFloralViewFn = null;
+        var popupFallbackBtnRef = null;
+        var cardCountdownTimerId = null;
+
+        function stopCardCountdownTimer() {
+          if (cardCountdownTimerId !== null) {
+            clearInterval(cardCountdownTimerId);
+            var idx = activeDeliveryCountdownTimers.indexOf(cardCountdownTimerId);
+            if (idx !== -1) {
+              activeDeliveryCountdownTimers.splice(idx, 1);
+            }
+            cardCountdownTimerId = null;
+          }
+        }
+
+        function getActiveShiftAlternatives() {
+          if (
+            deliveryPolicy &&
+            Array.isArray(deliveryPolicy.alternativeDates) &&
+            deliveryPolicy.alternativeDates.length > 0
+          ) {
+            return deliveryPolicy.alternativeDates;
+          }
+          if (
+            baseDeliveryPolicy &&
+            Array.isArray(baseDeliveryPolicy.alternativeDates) &&
+            baseDeliveryPolicy.alternativeDates.length > 0
+          ) {
+            return baseDeliveryPolicy.alternativeDates;
+          }
+          return [];
+        }
+
+        function renderPopupShiftChips() {
+          if (!shiftChipsWrap) return;
+          shiftChipsWrap.innerHTML = '';
+          var alternatives = getActiveShiftAlternatives();
+          if (alternatives.length === 0) {
+            shiftChipsWrap.classList.add('hidden');
+            return;
+          }
+          shiftChipsWrap.classList.remove('hidden');
+          alternatives.forEach(function (alt) {
+            if (!alt || !alt.date) return;
+            var chipBtn = document.createElement('button');
+            chipBtn.type = 'button';
+            var isSelected = selectedDeliveryDate === alt.date;
+            chipBtn.className = 'popup-delivery-shift-chip' + (isSelected ? ' active' : '');
+            chipBtn.dataset.deliveryDate = alt.date;
+            chipBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+            var visibleChipText =
+              alt.kind === 'next_available'
+                ? 'Next available'
+                : alt.label || alt.shortLabel || alt.date;
+            chipBtn.setAttribute(
+              'aria-label',
+              alt.kind === 'next_available'
+                ? 'Next available (' + (alt.label || alt.date) + ')'
+                : 'Shift delivery date to ' + visibleChipText
+            );
+            chipBtn.textContent = visibleChipText;
+            chipBtn.addEventListener('click', function (e) {
+              if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+              applySelectedDeliveryDate(alt.date);
+            });
+            shiftChipsWrap.appendChild(chipBtn);
+          });
+        }
+
+        function syncDeliveryPolicyBanner(nowOverride) {
+          var effectiveNow = nowOverride || (baseNowDate ? baseNowDate : undefined);
+          baseDeliveryPolicy = evaluateCardDeliveryPolicy(eventDate, effectiveNow);
+          deliveryPolicy = selectedDeliveryDate
+            ? evaluateCardDeliveryPolicy(selectedDeliveryDate, effectiveNow)
+            : baseDeliveryPolicy;
+
+          var bannerPolicy =
+            baseDeliveryPolicy &&
+            baseDeliveryPolicy.isBlockedDate &&
+            deliveryPolicy &&
+            !deliveryPolicy.isBlockedDate
+              ? baseDeliveryPolicy
+              : deliveryPolicy;
+
+          var isWarningState = Boolean(
+            (deliveryPolicy && deliveryPolicy.recommendDigitalGiftCard) ||
+            (deliveryPolicy && deliveryPolicy.isBlockedDate) ||
+            (baseDeliveryPolicy && baseDeliveryPolicy.isBlockedDate)
+          );
+          policyBanner.className =
+            'popup-delivery-policy-banner' + (isWarningState ? ' warning' : '');
+          policyBanner.dataset.cutoffStatus =
+            (bannerPolicy && bannerPolicy.cutoffStatus) ||
+            (deliveryPolicy && deliveryPolicy.cutoffStatus) ||
+            'unknown';
+          policyBanner.dataset.deliveryDate = selectedDeliveryDate || '';
+
+          scopeDot.className =
+            'popup-policy-dot ' + (deliveryPolicy.isNorthAmerica ? 'scope' : 'warning');
+          scopeText.textContent = deliveryPolicy.scopeAndFeeNotice;
+
+          var isCutoffWarning = Boolean(
+            (deliveryPolicy &&
+              (deliveryPolicy.isPastCutoff ||
+                deliveryPolicy.isBlockedDate ||
+                deliveryPolicy.cutoffStatus === 'scheduled_sunday' ||
+                deliveryPolicy.cutoffStatus === 'scheduled_holiday')) ||
+            (bannerPolicy && bannerPolicy.isBlockedDate)
+          );
+          cutoffDot.className = 'popup-policy-dot ' + (isCutoffWarning ? 'warning' : 'cutoff');
+          cutoffText.textContent =
+            bannerPolicy && bannerPolicy.cutoffNotice
+              ? bannerPolicy.cutoffNotice
+              : deliveryPolicy.cutoffNotice;
+
+          if (deliveryDateInput) {
+            deliveryDateInput.value = selectedDeliveryDate || '';
+            var minNow = effectiveNow || new Date();
+            if (core && typeof core.formatDeliveryDateIso === 'function') {
+              deliveryDateInput.min = core.formatDeliveryDateIso(minNow);
+            }
+          }
+
+          renderPopupShiftChips();
+
+          var countdownText =
+            deliveryPolicy && deliveryPolicy.cutoffCountdownLabel
+              ? deliveryPolicy.cutoffCountdownLabel
+              : '';
+          if (countdownText) {
+            countdownLine.textContent = countdownText;
+            countdownLine.classList.remove('hidden');
+          } else {
+            countdownLine.textContent = '';
+            countdownLine.classList.add('hidden');
+          }
+
+          if (popupFallbackBtnRef && deliveryPolicy && deliveryPolicy.digitalFallbackCta) {
+            popupFallbackBtnRef.textContent = deliveryPolicy.digitalFallbackCta;
+          }
+
+          if (deliveryPolicy && deliveryPolicy.cutoffStatus === 'same_day_open') {
+            if (cardCountdownTimerId === null) {
+              cardCountdownTimerId = registerDeliveryCountdownTimer(
+                setInterval(function () {
+                  var prevStatus = deliveryPolicy ? deliveryPolicy.cutoffStatus : '';
+                  syncDeliveryPolicyBanner(getCurrentPolicyNow());
+                  if (
+                    prevStatus === 'same_day_open' &&
+                    deliveryPolicy &&
+                    deliveryPolicy.cutoffStatus !== 'same_day_open'
+                  ) {
+                    if (
+                      deliveryPolicy.isBlockedDate &&
+                      deliveryPolicy.suggestedDeliveryDate &&
+                      deliveryPolicy.suggestedDeliveryDate !== selectedDeliveryDate
+                    ) {
+                      selectedDeliveryDate = deliveryPolicy.suggestedDeliveryDate;
+                      deliveryDateForUrls = selectedDeliveryDate;
+                      syncDeliveryPolicyBanner(getCurrentPolicyNow());
+                    }
+                    if (typeof refreshPopupFloralViewFn === 'function') {
+                      refreshPopupFloralViewFn();
+                    }
+                  }
+                }, 60000)
+              );
+            }
+          } else {
+            stopCardCountdownTimer();
+          }
+        }
+
+        function applySelectedDeliveryDate(nextDateIso) {
+          var normalized =
+            core && typeof core.formatDeliveryDateIso === 'function'
+              ? core.formatDeliveryDateIso(nextDateIso)
+              : String(nextDateIso || '').trim();
+          if (!normalized) return;
+          selectedDeliveryDate = normalized;
+          deliveryDateForUrls = normalized;
+          syncDeliveryPolicyBanner();
+          if (typeof refreshPopupFloralViewFn === 'function') {
+            refreshPopupFloralViewFn();
+          }
+        }
+
+        if (surfaceInfo.isNorthAmerica) {
+          deliveryControlsRow = document.createElement('div');
+          deliveryControlsRow.className = 'popup-delivery-controls';
+
+          deliveryDateInput = document.createElement('input');
+          deliveryDateInput.type = 'date';
+          deliveryDateInput.className = 'popup-delivery-date-input';
+          deliveryDateInput.setAttribute('aria-label', 'Delivery date');
+          deliveryDateInput.value = selectedDeliveryDate || '';
+          deliveryDateInput.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          });
+          deliveryDateInput.addEventListener('change', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            if (deliveryDateInput.value) {
+              applySelectedDeliveryDate(deliveryDateInput.value);
+            }
+          });
+          deliveryControlsRow.appendChild(deliveryDateInput);
+
+          shiftChipsWrap = document.createElement('div');
+          shiftChipsWrap.className = 'popup-delivery-shift-chips';
+          shiftChipsWrap.setAttribute('role', 'group');
+          shiftChipsWrap.setAttribute('aria-label', 'Quick shift delivery date');
+          deliveryControlsRow.appendChild(shiftChipsWrap);
+
+          policyBanner.appendChild(deliveryControlsRow);
+        }
+
+        policyBanner.appendChild(countdownLine);
+        syncDeliveryPolicyBanner();
 
         var affiliateId = getConfiguredAffiliateId(core);
         var budgetFilter = getActiveBudgetFilter();
@@ -4172,6 +4456,7 @@
               surface: 'ext_popup',
               affiliateId: affiliateId,
               deliveryDate: deliveryDateForUrls,
+              now: baseNowDate || undefined,
               deliveryZip: activeDeliveryZip,
               floralCategory: activeFloralPrefs.floralCategory,
               colors: activeFloralPrefs.colors,
@@ -5438,6 +5723,8 @@
                       occasion: celebrationType,
                       slot: slot,
                       deliveryDate: deliveryDateForUrls,
+                      now: baseNowDate || undefined,
+                      region: region,
                       deliveryZip: validZip || undefined,
                     })
                   : core && typeof core.buildGiftUrl === 'function'
@@ -5448,7 +5735,13 @@
                         undefined,
                         affiliateId,
                         undefined,
-                        deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
+                        deliveryDateForUrls
+                          ? {
+                              deliveryDate: deliveryDateForUrls,
+                              now: baseNowDate || undefined,
+                              region: region,
+                            }
+                          : undefined
                       )
                     : b.cartUrl || '';
               var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
@@ -5566,6 +5859,7 @@
 
           syncPopupFloralControls = floralControls.syncControls;
 
+          refreshPopupFloralViewFn = renderPopupFloralView;
           renderPopupFloralView();
 
           if (unifiedGiftCards.length > 0) {
@@ -5573,6 +5867,7 @@
             popupFallbackBtn.type = 'button';
             popupFallbackBtn.className = 'popup-digital-fallback-link';
             popupFallbackBtn.textContent = deliveryPolicy.digitalFallbackCta;
+            popupFallbackBtnRef = popupFallbackBtn;
             popupFallbackBtn.addEventListener('click', function (e) {
               e.stopPropagation();
               activeGiftTab = 'giftcards';
@@ -7756,6 +8051,7 @@
       }
 
       if (!hasAnyItemsAcrossViews) {
+        clearDeliveryCountdownTimers();
         if (celebrationsList) celebrationsList.innerHTML = '';
         if (celebrationsFilters) celebrationsFilters.classList.add('hidden');
         if (filterDrawerPanel) filterDrawerPanel.classList.add('hidden');
@@ -7836,6 +8132,7 @@
       }
 
       if (filteredCelebrations.length === 0) {
+        clearDeliveryCountdownTimers();
         if (celebrationsList) celebrationsList.innerHTML = '';
         renderedCount = 0;
         renderedCelebrationsRef = loadedCelebrations;
@@ -7872,6 +8169,7 @@
       );
 
       if (!shouldAppend) {
+        clearDeliveryCountdownTimers();
         if (celebrationsList) celebrationsList.innerHTML = '';
         renderedCount = 0;
         renderedProfileControllers = [];
