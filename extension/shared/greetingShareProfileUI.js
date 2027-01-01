@@ -42,6 +42,17 @@
     var DEFAULT_MAX_NOTE_LENGTH = 300;
     var DEFAULT_MAX_PROFILE_TAGS = 10;
     var DEFAULT_MAX_TAG_LENGTH = 40;
+    var DEFAULT_MAX_GIFT_IDEAS = 10;
+    var DEFAULT_MAX_GIFT_IDEA_NAME_LENGTH = 100;
+    var DEFAULT_MAX_GIFT_IDEA_NOTE_LENGTH = 120;
+    var DEFAULT_MAX_GIFT_URL_LENGTH = 200;
+    var VALID_GIFT_IDEA_STATUSES = ['idea', 'planned', 'ordered'];
+    var TARGET_BUDGET_PRESETS = [
+      { value: 'under_30', label: 'Under $30' },
+      { value: 'under_60', label: 'Under $60' },
+      { value: '80_plus', label: '$80+' },
+    ];
+    var VALID_TARGET_BUDGET_TIERS = ['under_30', 'under_60', '80_plus'];
     var MAX_SHIPPING_STREET_LENGTH = 100;
     var MAX_SHIPPING_UNIT_LENGTH = 30;
     var MAX_SHIPPING_CITY_LENGTH = 60;
@@ -385,6 +396,74 @@
       return null;
     }
 
+    function fallbackSanitizeHttpsUrl(url, maxLen) {
+      if (url === null || url === undefined) return '';
+      var trimmed = String(url).trim();
+      if (!trimmed) return '';
+      var limit = typeof maxLen === 'number' && maxLen > 0 ? maxLen : DEFAULT_MAX_GIFT_URL_LENGTH;
+      if (trimmed.length > limit) {
+        trimmed = trimmed.slice(0, limit);
+      }
+      if (!/^https:\/\//i.test(trimmed)) return '';
+      try {
+        var parsed = new URL(trimmed);
+        if (
+          parsed.protocol !== 'https:' ||
+          !parsed.hostname ||
+          parsed.hostname.indexOf('.') === -1
+        ) {
+          return '';
+        }
+        return trimmed;
+      } catch (_) {
+        if (/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s]*)?$/i.test(trimmed)) {
+          return trimmed;
+        }
+        return '';
+      }
+    }
+
+    function extractDisplayDomain(httpsUrl) {
+      if (!httpsUrl) return '';
+      try {
+        return new URL(httpsUrl).hostname.replace(/^www\./i, '');
+      } catch (_) {
+        return String(httpsUrl)
+          .replace(/^https?:\/\//i, '')
+          .split('/')[0]
+          .replace(/^www\./i, '');
+      }
+    }
+
+    function formatIdeaPrice(price) {
+      if (typeof price !== 'number' || !isFinite(price) || price <= 0) return '';
+      return '$' + (Math.floor(price) === price ? String(price) : price.toFixed(2));
+    }
+
+    function sanitizeLocalTargetBudget(raw) {
+      if (raw === null || raw === undefined || raw === '') return null;
+      if (typeof raw === 'number') {
+        if (!isFinite(raw) || raw <= 0 || raw > 100000) return null;
+        return Math.round(raw * 100) / 100;
+      }
+      if (typeof raw === 'string') {
+        var trimmed = raw.trim().toLowerCase();
+        if (!trimmed || trimmed === 'all' || trimmed === 'none') return null;
+        if (VALID_TARGET_BUDGET_TIERS.indexOf(trimmed) !== -1) return trimmed;
+        if (trimmed === 'under $30' || trimmed === '<$30') return 'under_30';
+        if (trimmed === 'under $60' || trimmed === '<$60') return 'under_60';
+        if (trimmed === '$80+' || trimmed === '80+') return '80_plus';
+        var numericStr = trimmed.replace(/[$,\s]/g, '');
+        if (/^\d+(?:\.\d{1,2})?$/.test(numericStr)) {
+          var num = Number(numericStr);
+          if (isFinite(num) && num > 0 && num <= 100000) {
+            return Math.round(num * 100) / 100;
+          }
+        }
+      }
+      return null;
+    }
+
     function createGreetingShareProfileUI(options) {
       var opts = options || {};
       var core = opts.core || null;
@@ -401,16 +480,34 @@
         typeof opts.maxProfileTags === 'number' ? opts.maxProfileTags : DEFAULT_MAX_PROFILE_TAGS;
       var maxTagLength =
         typeof opts.maxTagLength === 'number' ? opts.maxTagLength : DEFAULT_MAX_TAG_LENGTH;
+      var maxGiftIdeas =
+        typeof opts.maxGiftIdeas === 'number' ? opts.maxGiftIdeas : DEFAULT_MAX_GIFT_IDEAS;
+      var maxGiftIdeaNameLength =
+        typeof opts.maxGiftIdeaNameLength === 'number'
+          ? opts.maxGiftIdeaNameLength
+          : DEFAULT_MAX_GIFT_IDEA_NAME_LENGTH;
+      var maxGiftIdeaNoteLength =
+        typeof opts.maxGiftIdeaNoteLength === 'number'
+          ? opts.maxGiftIdeaNoteLength
+          : DEFAULT_MAX_GIFT_IDEA_NOTE_LENGTH;
       var notesDebounceMs =
         typeof opts.notesDebounceMs === 'number' ? opts.notesDebounceMs : DEFAULT_NOTES_DEBOUNCE_MS;
       var copyResetMs =
         typeof opts.copyResetMs === 'number' ? opts.copyResetMs : DEFAULT_COPY_RESET_MS;
 
+      var sanitizeHttpsUrl =
+        typeof opts.sanitizeHttpsUrl === 'function'
+          ? opts.sanitizeHttpsUrl
+          : fallbackSanitizeHttpsUrl;
       var renderIconText = typeof opts.renderIconText === 'function' ? opts.renderIconText : null;
       var buildShareStateParams =
         typeof opts.buildShareStateParams === 'function' ? opts.buildShareStateParams : null;
       var onPersistProfile =
         typeof opts.onPersistProfile === 'function' ? opts.onPersistProfile : null;
+      var onMarkGiftIdeaOrdered =
+        typeof opts.onMarkGiftIdeaOrdered === 'function' ? opts.onMarkGiftIdeaOrdered : null;
+      var onTargetBudgetChange =
+        typeof opts.onTargetBudgetChange === 'function' ? opts.onTargetBudgetChange : null;
       var onDeliveryZipChange =
         typeof opts.onDeliveryZipChange === 'function' ? opts.onDeliveryZipChange : null;
       var onCheckoutDetailsChange =
@@ -450,11 +547,116 @@
           ? initialProfile.notes.slice(0, maxNoteLength)
           : '';
 
+      function sanitizeLocalGiftIdea(raw, fallbackIdx) {
+        if (!raw || typeof raw !== 'object') return null;
+        var name =
+          typeof raw.name === 'string'
+            ? raw.name
+                .replace(/[\r\n]+/g, ' ')
+                .trim()
+                .slice(0, maxGiftIdeaNameLength)
+                .trim()
+            : '';
+        if (!name) return null;
+        var rawId =
+          typeof raw.id === 'string' || typeof raw.id === 'number'
+            ? String(raw.id)
+                .trim()
+                .replace(/[^a-zA-Z0-9_-]/g, '')
+                .slice(0, 48)
+            : '';
+        var id =
+          rawId ||
+          'idea-' +
+            Date.now().toString(36) +
+            '-' +
+            (typeof fallbackIdx === 'number'
+              ? fallbackIdx
+              : Math.random().toString(36).slice(2, 6));
+        var rawStatus = typeof raw.status === 'string' ? raw.status.trim().toLowerCase() : '';
+        var status = VALID_GIFT_IDEA_STATUSES.indexOf(rawStatus) !== -1 ? rawStatus : 'idea';
+        var item = {
+          id: id,
+          name: name,
+          status: status,
+          updatedAt:
+            typeof raw.updatedAt === 'number' && isFinite(raw.updatedAt)
+              ? raw.updatedAt
+              : Date.now(),
+        };
+        var cleanUrl = sanitizeHttpsUrl(raw.url, DEFAULT_MAX_GIFT_URL_LENGTH);
+        if (cleanUrl) item.url = cleanUrl;
+        if (
+          raw.estimatedPrice !== undefined &&
+          raw.estimatedPrice !== null &&
+          raw.estimatedPrice !== ''
+        ) {
+          var parsedPrice =
+            typeof raw.estimatedPrice === 'number'
+              ? raw.estimatedPrice
+              : Number(String(raw.estimatedPrice).replace(/[$,\s]/g, ''));
+          if (isFinite(parsedPrice) && parsedPrice > 0 && parsedPrice <= 100000) {
+            item.estimatedPrice = Math.round(parsedPrice * 100) / 100;
+          }
+        }
+        if (typeof raw.note === 'string') {
+          var cleanNote = raw.note
+            .replace(/[\r\n]+/g, ' ')
+            .trim()
+            .slice(0, maxGiftIdeaNoteLength)
+            .trim();
+          if (cleanNote) item.note = cleanNote;
+        }
+        return item;
+      }
+
+      function sanitizeLocalGiftIdeas(rawList) {
+        if (!Array.isArray(rawList)) return [];
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < rawList.length && out.length < maxGiftIdeas; i++) {
+          var item = sanitizeLocalGiftIdea(rawList[i], i);
+          if (!item) continue;
+          if (Object.prototype.hasOwnProperty.call(seen, item.id)) continue;
+          seen[item.id] = true;
+          out.push(item);
+        }
+        return out;
+      }
+
+      function cloneLocalGiftIdeas(list) {
+        return list.map(function (item) {
+          var copy = {
+            id: item.id,
+            name: item.name,
+            status: item.status,
+            updatedAt: item.updatedAt,
+          };
+          if (item.url) copy.url = item.url;
+          if (typeof item.estimatedPrice === 'number' && isFinite(item.estimatedPrice)) {
+            copy.estimatedPrice = item.estimatedPrice;
+          }
+          if (item.note) copy.note = item.note;
+          return copy;
+        });
+      }
+
       var activeTags =
         initialProfile && Array.isArray(initialProfile.tags)
           ? initialProfile.tags.slice(0, maxProfileTags)
           : [];
 
+      var activeGiftIdeas =
+        initialProfile && Array.isArray(initialProfile.giftIdeas)
+          ? sanitizeLocalGiftIdeas(initialProfile.giftIdeas)
+          : [];
+
+      var activeTargetBudget = initialProfile
+        ? sanitizeLocalTargetBudget(initialProfile.targetBudget)
+        : null;
+
+      var editingIdeaId = null;
+      var formSelectedStatus = 'planned';
       var activeShippingAddress = normalizeShippingAddressState(
         initialProfile && initialProfile.shippingAddress,
         initialProfile && initialProfile.deliveryZip
@@ -495,6 +697,8 @@
           relationship: activeRelationship,
           notes: activeNotes,
           tags: activeTags.slice(),
+          giftIdeas: cloneLocalGiftIdeas(activeGiftIdeas),
+          targetBudget: activeTargetBudget,
           shippingAddress: persistedAddr,
           recipientPhone: activeRecipientPhone,
           deliveryZip: activeShippingAddress.postalCode,
@@ -1118,6 +1322,8 @@
           relationship: activeRelationship,
           notes: activeNotes,
           tags: activeTags.slice(),
+          giftIdeas: cloneLocalGiftIdeas(activeGiftIdeas),
+          targetBudget: activeTargetBudget,
           shippingAddress: toPersistedShippingAddress(activeShippingAddress),
           recipientPhone: activeRecipientPhone,
           deliveryZip: activeShippingAddress.postalCode,
@@ -1127,6 +1333,10 @@
           if (patch.relationship !== undefined) payload.relationship = patch.relationship;
           if (patch.notes !== undefined) payload.notes = patch.notes;
           if (patch.tags !== undefined) payload.tags = patch.tags.slice();
+          if (patch.giftIdeas !== undefined) {
+            payload.giftIdeas = cloneLocalGiftIdeas(patch.giftIdeas);
+          }
+          if (patch.targetBudget !== undefined) payload.targetBudget = patch.targetBudget;
           if (patch.shippingAddress !== undefined) payload.shippingAddress = patch.shippingAddress;
           if (patch.recipientPhone !== undefined) payload.recipientPhone = patch.recipientPhone;
           if (patch.deliveryZip !== undefined) payload.deliveryZip = patch.deliveryZip;
@@ -1136,6 +1346,548 @@
           typeof customOnSaved === 'function' ? customOnSaved : showSavedBadge
         );
       }
+
+      // --- TARGET BUDGET CONTROLS ---
+      var budgetSection = document.createElement('div');
+      budgetSection.className = classes.budgetSection || 'autogifter-target-budget-section';
+
+      var budgetLabel = document.createElement('label');
+      budgetLabel.className = classes.budgetLabel || 'autogifter-target-budget-label';
+      budgetLabel.textContent = 'Target Budget';
+
+      var budgetChipsRow = document.createElement('div');
+      budgetChipsRow.className = classes.budgetChipsRow || 'autogifter-target-budget-row';
+      budgetChipsRow.setAttribute('role', 'group');
+      budgetChipsRow.setAttribute('aria-label', 'Target budget for ' + recipientName);
+
+      var budgetChipClass = classes.budgetChip || 'autogifter-target-budget-chip';
+      var budgetPresetButtons = [];
+
+      var customBudgetInput = document.createElement('input');
+      customBudgetInput.type = 'text';
+      customBudgetInput.className = classes.customBudgetInput || 'autogifter-custom-budget-input';
+      customBudgetInput.placeholder = '$';
+      customBudgetInput.maxLength = 10;
+      customBudgetInput.setAttribute('inputmode', 'decimal');
+      customBudgetInput.setAttribute('aria-label', 'Custom target budget for ' + recipientName);
+
+      function syncBudgetControlsUI() {
+        for (var bi = 0; bi < budgetPresetButtons.length; bi++) {
+          var btn = budgetPresetButtons[bi];
+          var isSelected = activeTargetBudget === btn.dataset.budget;
+          if (isSelected) {
+            btn.classList.add('active');
+            btn.setAttribute('aria-pressed', 'true');
+          } else {
+            btn.classList.remove('active');
+            btn.setAttribute('aria-pressed', 'false');
+          }
+        }
+        if (typeof activeTargetBudget === 'number' && isFinite(activeTargetBudget)) {
+          customBudgetInput.value = formatIdeaPrice(activeTargetBudget);
+          customBudgetInput.classList.add('active');
+        } else {
+          if (getActiveElement() !== customBudgetInput) {
+            customBudgetInput.value = '';
+          }
+          customBudgetInput.classList.remove('active');
+        }
+      }
+
+      TARGET_BUDGET_PRESETS.forEach(function (preset) {
+        var bBtn = document.createElement('button');
+        bBtn.type = 'button';
+        bBtn.className = budgetChipClass;
+        bBtn.dataset.budget = preset.value;
+        bBtn.textContent = preset.label;
+        bBtn.setAttribute('aria-pressed', 'false');
+        bBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          activeTargetBudget = activeTargetBudget === preset.value ? null : preset.value;
+          customBudgetInput.value = '';
+          syncBudgetControlsUI();
+          persistProfileNow({ targetBudget: activeTargetBudget });
+          if (onTargetBudgetChange) {
+            onTargetBudgetChange(activeTargetBudget);
+          }
+        });
+        budgetPresetButtons.push(bBtn);
+        budgetChipsRow.appendChild(bBtn);
+      });
+
+      function commitCustomBudgetInput() {
+        var raw = String(customBudgetInput.value || '').trim();
+        if (!raw) {
+          if (typeof activeTargetBudget === 'number') {
+            activeTargetBudget = null;
+            syncBudgetControlsUI();
+            persistProfileNow({ targetBudget: activeTargetBudget });
+            if (onTargetBudgetChange) {
+              onTargetBudgetChange(activeTargetBudget);
+            }
+          }
+          return;
+        }
+        var parsed = sanitizeLocalTargetBudget(raw);
+        if (parsed === null) {
+          syncBudgetControlsUI();
+          return;
+        }
+        if (parsed !== activeTargetBudget) {
+          activeTargetBudget = parsed;
+          syncBudgetControlsUI();
+          persistProfileNow({ targetBudget: activeTargetBudget });
+          if (onTargetBudgetChange) {
+            onTargetBudgetChange(activeTargetBudget);
+          }
+        } else {
+          syncBudgetControlsUI();
+        }
+      }
+
+      customBudgetInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          commitCustomBudgetInput();
+        }
+      });
+      customBudgetInput.addEventListener('blur', function () {
+        commitCustomBudgetInput();
+      });
+
+      budgetChipsRow.appendChild(customBudgetInput);
+      budgetSection.appendChild(budgetLabel);
+      budgetSection.appendChild(budgetChipsRow);
+
+      // --- STRUCTURED GIFT WISHLIST LIST & INLINE FORM ---
+      var giftIdeasList = document.createElement('div');
+      giftIdeasList.className = classes.giftIdeasList || 'autogifter-wishlist-list';
+      giftIdeasList.setAttribute('aria-label', 'Saved gift ideas for ' + recipientName);
+
+      var addIdeaForm = document.createElement('form');
+      addIdeaForm.className = classes.addIdeaForm || 'autogifter-wishlist-form';
+
+      var addIdeaHeader = document.createElement('div');
+      addIdeaHeader.className = classes.addIdeaHeader || 'autogifter-wishlist-form-header';
+
+      var addIdeaTitle = document.createElement('span');
+      addIdeaTitle.className = classes.addIdeaTitle || 'autogifter-wishlist-form-title';
+      addIdeaTitle.textContent = '+ Add gift idea';
+
+      var ideaCancelBtn = document.createElement('button');
+      ideaCancelBtn.type = 'button';
+      ideaCancelBtn.className =
+        (classes.ideaCancelBtn || 'autogifter-wishlist-cancel-btn') + ' hidden';
+      ideaCancelBtn.textContent = 'Cancel';
+
+      addIdeaHeader.appendChild(addIdeaTitle);
+      addIdeaHeader.appendChild(ideaCancelBtn);
+
+      var ideaNameInput = document.createElement('input');
+      ideaNameInput.type = 'text';
+      ideaNameInput.className = classes.ideaInput || 'autogifter-wishlist-input';
+      ideaNameInput.maxLength = maxGiftIdeaNameLength;
+      ideaNameInput.placeholder = 'Item name';
+      ideaNameInput.setAttribute('aria-label', 'Gift idea name for ' + recipientName);
+
+      var ideaMetaRow = document.createElement('div');
+      ideaMetaRow.className = classes.ideaMetaRow || 'autogifter-wishlist-meta-row';
+
+      var ideaUrlInput = document.createElement('input');
+      ideaUrlInput.type = 'url';
+      ideaUrlInput.className =
+        (classes.ideaInput || 'autogifter-wishlist-input') +
+        ' ' +
+        (classes.ideaUrlInput || 'autogifter-wishlist-url-input');
+      ideaUrlInput.maxLength = DEFAULT_MAX_GIFT_URL_LENGTH;
+      ideaUrlInput.placeholder = 'https://...';
+      ideaUrlInput.setAttribute('aria-label', 'Gift idea product link for ' + recipientName);
+
+      var ideaPriceInput = document.createElement('input');
+      ideaPriceInput.type = 'text';
+      ideaPriceInput.className =
+        (classes.ideaInput || 'autogifter-wishlist-input') +
+        ' ' +
+        (classes.ideaPriceInput || 'autogifter-wishlist-price-input');
+      ideaPriceInput.maxLength = 10;
+      ideaPriceInput.placeholder = '$';
+      ideaPriceInput.setAttribute('inputmode', 'decimal');
+      ideaPriceInput.setAttribute('aria-label', 'Estimated price for ' + recipientName);
+
+      ideaMetaRow.appendChild(ideaUrlInput);
+      ideaMetaRow.appendChild(ideaPriceInput);
+
+      var ideaNoteInput = document.createElement('input');
+      ideaNoteInput.type = 'text';
+      ideaNoteInput.className =
+        (classes.ideaInput || 'autogifter-wishlist-input') +
+        ' ' +
+        (classes.ideaNoteInput || 'autogifter-wishlist-note-input');
+      ideaNoteInput.maxLength = maxGiftIdeaNoteLength;
+      ideaNoteInput.placeholder = 'Short note (optional)';
+      ideaNoteInput.setAttribute('aria-label', 'Short note for gift idea');
+
+      var ideaErrorHint = document.createElement('p');
+      ideaErrorHint.className = (classes.ideaErrorHint || 'autogifter-wishlist-error') + ' hidden';
+      ideaErrorHint.setAttribute('role', 'alert');
+      ideaErrorHint.textContent = '';
+
+      var ideaFooterRow = document.createElement('div');
+      ideaFooterRow.className = classes.ideaFooterRow || 'autogifter-wishlist-form-footer';
+
+      var statusToggleGroup = document.createElement('div');
+      statusToggleGroup.className =
+        classes.statusToggleGroup || 'autogifter-wishlist-status-toggle';
+      statusToggleGroup.setAttribute('role', 'group');
+      statusToggleGroup.setAttribute('aria-label', 'Gift idea status');
+
+      var statusToggleBtnClass = classes.statusToggleBtn || 'autogifter-wishlist-status-btn';
+      var statusToggleButtons = [];
+
+      function syncFormStatusToggle() {
+        for (var si = 0; si < statusToggleButtons.length; si++) {
+          var sBtn = statusToggleButtons[si];
+          var isMatch = sBtn.dataset.status === formSelectedStatus;
+          if (isMatch) {
+            sBtn.classList.add('active');
+            sBtn.setAttribute('aria-pressed', 'true');
+          } else {
+            sBtn.classList.remove('active');
+            sBtn.setAttribute('aria-pressed', 'false');
+          }
+        }
+      }
+
+      [
+        { value: 'idea', label: 'Idea' },
+        { value: 'planned', label: 'Planned' },
+      ].forEach(function (stOpt) {
+        var stBtn = document.createElement('button');
+        stBtn.type = 'button';
+        stBtn.className = statusToggleBtnClass;
+        stBtn.dataset.status = stOpt.value;
+        stBtn.textContent = stOpt.label;
+        stBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          formSelectedStatus = stOpt.value;
+          syncFormStatusToggle();
+        });
+        statusToggleButtons.push(stBtn);
+        statusToggleGroup.appendChild(stBtn);
+      });
+
+      var ideaSaveBtn = document.createElement('button');
+      ideaSaveBtn.type = 'submit';
+      ideaSaveBtn.className = classes.ideaSaveBtn || 'autogifter-wishlist-save-btn';
+      ideaSaveBtn.textContent = 'Save Idea';
+
+      ideaFooterRow.appendChild(statusToggleGroup);
+      ideaFooterRow.appendChild(ideaSaveBtn);
+
+      addIdeaForm.appendChild(addIdeaHeader);
+      addIdeaForm.appendChild(ideaNameInput);
+      addIdeaForm.appendChild(ideaMetaRow);
+      addIdeaForm.appendChild(ideaNoteInput);
+      addIdeaForm.appendChild(ideaErrorHint);
+      addIdeaForm.appendChild(ideaFooterRow);
+
+      function showIdeaError(msg) {
+        if (!msg) {
+          ideaErrorHint.textContent = '';
+          ideaErrorHint.classList.add('hidden');
+          return;
+        }
+        ideaErrorHint.textContent = msg;
+        ideaErrorHint.classList.remove('hidden');
+      }
+
+      function resetIdeaForm() {
+        editingIdeaId = null;
+        formSelectedStatus = 'planned';
+        ideaNameInput.value = '';
+        ideaUrlInput.value = '';
+        ideaPriceInput.value = '';
+        ideaNoteInput.value = '';
+        addIdeaTitle.textContent = '+ Add gift idea';
+        ideaSaveBtn.textContent = 'Save Idea';
+        ideaCancelBtn.classList.add('hidden');
+        showIdeaError('');
+        syncFormStatusToggle();
+      }
+
+      function startEditGiftIdea(idea) {
+        if (!idea) return;
+        editingIdeaId = idea.id;
+        formSelectedStatus = idea.status === 'idea' ? 'idea' : 'planned';
+        ideaNameInput.value = idea.name || '';
+        ideaUrlInput.value = idea.url || '';
+        ideaPriceInput.value =
+          typeof idea.estimatedPrice === 'number' && isFinite(idea.estimatedPrice)
+            ? String(idea.estimatedPrice)
+            : '';
+        ideaNoteInput.value = idea.note || '';
+        addIdeaTitle.textContent = 'Edit gift idea';
+        ideaSaveBtn.textContent = 'Update Idea';
+        ideaCancelBtn.classList.remove('hidden');
+        showIdeaError('');
+        syncFormStatusToggle();
+        addIdeaForm.classList.remove('hidden');
+        if (typeof ideaNameInput.focus === 'function') {
+          ideaNameInput.focus();
+        }
+      }
+
+      ideaCancelBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        resetIdeaForm();
+        renderGiftIdeas();
+      });
+
+      function renderGiftIdeas() {
+        giftIdeasList.innerHTML = '';
+        if (activeGiftIdeas.length === 0) {
+          giftIdeasList.classList.add('hidden');
+        } else {
+          giftIdeasList.classList.remove('hidden');
+        }
+
+        for (var gi = 0; gi < activeGiftIdeas.length; gi++) {
+          (function (idea) {
+            var row = document.createElement('div');
+            row.className = classes.giftIdeaRow || 'autogifter-wishlist-row';
+            row.dataset.ideaId = idea.id;
+
+            var mainCol = document.createElement('div');
+            mainCol.className = classes.giftIdeaMain || 'autogifter-wishlist-main';
+
+            var titleLine = document.createElement('div');
+            titleLine.className = classes.giftIdeaTitleLine || 'autogifter-wishlist-title-line';
+
+            var nameSpan = document.createElement('span');
+            nameSpan.className = classes.giftIdeaName || 'autogifter-wishlist-name';
+            nameSpan.textContent = idea.name;
+            titleLine.appendChild(nameSpan);
+
+            if (typeof idea.estimatedPrice === 'number' && isFinite(idea.estimatedPrice)) {
+              var priceSpan = document.createElement('span');
+              priceSpan.className = classes.giftIdeaPrice || 'autogifter-wishlist-price';
+              priceSpan.textContent = '· ' + formatIdeaPrice(idea.estimatedPrice);
+              titleLine.appendChild(priceSpan);
+            }
+
+            var metaLine = document.createElement('div');
+            metaLine.className = classes.giftIdeaMetaLine || 'autogifter-wishlist-meta-line';
+
+            if (idea.url) {
+              var domainLink = document.createElement('a');
+              domainLink.className = classes.giftIdeaLink || 'autogifter-wishlist-link';
+              domainLink.href = idea.url;
+              domainLink.target = '_blank';
+              domainLink.rel = 'noopener noreferrer';
+              domainLink.textContent = extractDisplayDomain(idea.url);
+              domainLink.addEventListener('click', function (e) {
+                e.stopPropagation();
+              });
+              metaLine.appendChild(domainLink);
+            }
+
+            var statusPill = document.createElement('button');
+            statusPill.type = 'button';
+            var isOrdered = idea.status === 'ordered';
+            var isPlanned = idea.status === 'planned';
+            statusPill.className =
+              (classes.giftIdeaStatusPill || 'autogifter-wishlist-status-pill') +
+              (isOrdered ? ' is-ordered' : isPlanned ? ' is-planned' : ' is-idea');
+            statusPill.dataset.status = idea.status;
+            statusPill.textContent = isOrdered ? 'Ordered' : isPlanned ? 'Planned' : 'Idea';
+            statusPill.setAttribute(
+              'aria-label',
+              isOrdered
+                ? idea.name + ' is ordered'
+                : 'Toggle status for ' + idea.name + ' (currently ' + statusPill.textContent + ')'
+            );
+            statusPill.addEventListener('click', function (e) {
+              e.stopPropagation();
+              if (idea.status === 'ordered') return;
+              var nextStatus = idea.status === 'planned' ? 'idea' : 'planned';
+              activeGiftIdeas = activeGiftIdeas.map(function (entry) {
+                if (entry.id !== idea.id) return entry;
+                return Object.assign({}, entry, {
+                  status: nextStatus,
+                  updatedAt: Date.now(),
+                });
+              });
+              renderGiftIdeas();
+              persistProfileNow({ giftIdeas: activeGiftIdeas });
+            });
+            metaLine.appendChild(statusPill);
+
+            mainCol.appendChild(titleLine);
+            mainCol.appendChild(metaLine);
+
+            if (idea.note) {
+              var noteEl = document.createElement('div');
+              noteEl.className = classes.giftIdeaNote || 'autogifter-wishlist-note';
+              noteEl.textContent = idea.note;
+              mainCol.appendChild(noteEl);
+            }
+
+            var actionsCol = document.createElement('div');
+            actionsCol.className = classes.giftIdeaActions || 'autogifter-wishlist-actions';
+
+            var markOrderedBtn = document.createElement('button');
+            markOrderedBtn.type = 'button';
+            markOrderedBtn.className =
+              (classes.markOrderedBtn || 'autogifter-wishlist-order-btn') +
+              (isOrdered ? ' is-ordered' : '');
+            markOrderedBtn.textContent = isOrdered ? 'Ordered' : 'Mark Ordered';
+            markOrderedBtn.disabled = isOrdered;
+            markOrderedBtn.setAttribute(
+              'aria-label',
+              isOrdered
+                ? idea.name + ' already ordered'
+                : 'Mark ' + idea.name + ' as ordered in Gift Tracker'
+            );
+            markOrderedBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              if (idea.status === 'ordered') return;
+              var orderedItem = null;
+              activeGiftIdeas = activeGiftIdeas.map(function (entry) {
+                if (entry.id !== idea.id) return entry;
+                orderedItem = Object.assign({}, entry, {
+                  status: 'ordered',
+                  updatedAt: Date.now(),
+                });
+                return orderedItem;
+              });
+              renderGiftIdeas();
+              persistProfileNow({ giftIdeas: activeGiftIdeas });
+              if (onMarkGiftIdeaOrdered && orderedItem) {
+                onMarkGiftIdeaOrdered(orderedItem);
+              }
+            });
+
+            var editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = classes.giftIdeaIconBtn || 'autogifter-wishlist-icon-btn';
+            editBtn.textContent = '✎';
+            editBtn.title = 'Edit gift idea';
+            editBtn.setAttribute('aria-label', 'Edit gift idea ' + idea.name);
+            editBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              startEditGiftIdea(idea);
+            });
+
+            var deleteBtn = document.createElement('button');
+            deleteBtn.type = 'button';
+            deleteBtn.className =
+              (classes.giftIdeaIconBtn || 'autogifter-wishlist-icon-btn') + ' is-danger';
+            deleteBtn.textContent = '×';
+            deleteBtn.title = 'Delete gift idea';
+            deleteBtn.setAttribute('aria-label', 'Delete gift idea ' + idea.name);
+            deleteBtn.addEventListener('click', function (e) {
+              e.stopPropagation();
+              activeGiftIdeas = activeGiftIdeas.filter(function (entry) {
+                return entry.id !== idea.id;
+              });
+              if (editingIdeaId === idea.id) {
+                resetIdeaForm();
+              }
+              renderGiftIdeas();
+              persistProfileNow({ giftIdeas: activeGiftIdeas });
+            });
+
+            actionsCol.appendChild(markOrderedBtn);
+            actionsCol.appendChild(editBtn);
+            actionsCol.appendChild(deleteBtn);
+
+            row.appendChild(mainCol);
+            row.appendChild(actionsCol);
+            giftIdeasList.appendChild(row);
+          })(activeGiftIdeas[gi]);
+        }
+
+        if (!editingIdeaId && activeGiftIdeas.length >= maxGiftIdeas) {
+          addIdeaForm.classList.add('hidden');
+        } else {
+          addIdeaForm.classList.remove('hidden');
+        }
+      }
+
+      addIdeaForm.addEventListener('submit', function (e) {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        var name = String(ideaNameInput.value || '')
+          .replace(/[\r\n]+/g, ' ')
+          .trim()
+          .slice(0, maxGiftIdeaNameLength)
+          .trim();
+        if (!name) {
+          showIdeaError('Enter an item name to save this gift idea.');
+          return;
+        }
+        var rawUrl = String(ideaUrlInput.value || '').trim();
+        var cleanUrl = '';
+        if (rawUrl) {
+          cleanUrl = sanitizeHttpsUrl(rawUrl, DEFAULT_MAX_GIFT_URL_LENGTH);
+          if (!cleanUrl) {
+            showIdeaError('Product link must be a valid https:// URL.');
+            return;
+          }
+        }
+        var rawPrice = String(ideaPriceInput.value || '').trim();
+        var parsedPrice = undefined;
+        if (rawPrice) {
+          var numPrice = Number(rawPrice.replace(/[$,\s]/g, ''));
+          if (!isFinite(numPrice) || numPrice <= 0 || numPrice > 100000) {
+            showIdeaError('Enter a valid positive dollar amount.');
+            return;
+          }
+          parsedPrice = Math.round(numPrice * 100) / 100;
+        }
+        var cleanNote = String(ideaNoteInput.value || '')
+          .replace(/[\r\n]+/g, ' ')
+          .trim()
+          .slice(0, maxGiftIdeaNoteLength)
+          .trim();
+
+        showIdeaError('');
+        if (editingIdeaId) {
+          activeGiftIdeas = activeGiftIdeas.map(function (entry) {
+            if (entry.id !== editingIdeaId) return entry;
+            var updated = {
+              id: entry.id,
+              name: name,
+              status: entry.status === 'ordered' ? 'ordered' : formSelectedStatus,
+              updatedAt: Date.now(),
+            };
+            if (cleanUrl) updated.url = cleanUrl;
+            if (parsedPrice !== undefined) updated.estimatedPrice = parsedPrice;
+            if (cleanNote) updated.note = cleanNote;
+            return updated;
+          });
+        } else {
+          if (activeGiftIdeas.length >= maxGiftIdeas) {
+            showIdeaError('You can save up to ' + maxGiftIdeas + ' gift ideas per recipient.');
+            return;
+          }
+          var newIdea = {
+            id: 'idea-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+            name: name,
+            status: formSelectedStatus,
+            updatedAt: Date.now(),
+          };
+          if (cleanUrl) newIdea.url = cleanUrl;
+          if (parsedPrice !== undefined) newIdea.estimatedPrice = parsedPrice;
+          if (cleanNote) newIdea.note = cleanNote;
+          activeGiftIdeas = activeGiftIdeas.concat([newIdea]);
+        }
+
+        resetIdeaForm();
+        renderGiftIdeas();
+        persistProfileNow({ giftIdeas: activeGiftIdeas });
+      });
 
       function renderTagChips(focusOptions) {
         tagsRow.innerHTML = '';
@@ -1283,6 +2035,11 @@
           profile && typeof profile.notes === 'string' ? profile.notes.slice(0, maxNoteLength) : '';
         var nextTags =
           profile && Array.isArray(profile.tags) ? profile.tags.slice(0, maxProfileTags) : [];
+        var nextGiftIdeas =
+          profile && Array.isArray(profile.giftIdeas)
+            ? sanitizeLocalGiftIdeas(profile.giftIdeas)
+            : [];
+        var nextTargetBudget = profile ? sanitizeLocalTargetBudget(profile.targetBudget) : null;
         var greetingChanged = nextTone !== activeTone || nextRel !== activeRelationship;
         activeTone = nextTone;
         toneIndex = GREETING_TONES.indexOf(activeTone);
@@ -1313,6 +2070,14 @@
           if (wasAddTagFocused && typeof addTagBtn.focus === 'function') {
             addTagBtn.focus();
           }
+        }
+        if (nextTargetBudget !== activeTargetBudget && currentActiveEl !== customBudgetInput) {
+          activeTargetBudget = nextTargetBudget;
+          syncBudgetControlsUI();
+        }
+        if (!editingIdeaId && JSON.stringify(nextGiftIdeas) !== JSON.stringify(activeGiftIdeas)) {
+          activeGiftIdeas = nextGiftIdeas;
+          renderGiftIdeas();
         }
         var nextShipping = normalizeShippingAddressState(
           profile && profile.shippingAddress,
@@ -1348,7 +2113,6 @@
         });
         showDeliverySavedBadge();
         notifyCheckoutDetailsChanged();
-
         if (profile) {
           showSavedBadge();
         } else {
@@ -1358,8 +2122,14 @@
       }
 
       renderTagChips();
+      syncBudgetControlsUI();
+      syncFormStatusToggle();
+      renderGiftIdeas();
       notesSection.appendChild(notesHeader);
       notesSection.appendChild(tagsRow);
+      notesSection.appendChild(budgetSection);
+      notesSection.appendChild(giftIdeasList);
+      notesSection.appendChild(addIdeaForm);
       notesSection.appendChild(giftNotesInput);
 
       return {
@@ -1384,6 +2154,18 @@
           tagsRow: tagsRow,
           addTagBtn: addTagBtn,
           tagInput: tagInput,
+          budgetSection: budgetSection,
+          budgetChipsRow: budgetChipsRow,
+          customBudgetInput: customBudgetInput,
+          giftIdeasList: giftIdeasList,
+          addIdeaForm: addIdeaForm,
+          ideaNameInput: ideaNameInput,
+          ideaUrlInput: ideaUrlInput,
+          ideaPriceInput: ideaPriceInput,
+          ideaNoteInput: ideaNoteInput,
+          ideaErrorHint: ideaErrorHint,
+          ideaSaveBtn: ideaSaveBtn,
+          ideaCancelBtn: ideaCancelBtn,
           giftNotesInput: giftNotesInput,
           deliverySection: deliverySection,
           deliveryHeader: deliveryHeader,
