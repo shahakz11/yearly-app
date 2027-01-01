@@ -398,6 +398,35 @@ function updateToolbarBadge(events, settings, options) {
   }
 }
 
+async function runBackgroundStorageTask(phase, operation, fallbackValue, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    reportBackgroundIssue(
+      'ERROR',
+      operation + ' failed in ' + phase,
+      { phase: phase, operation: operation },
+      err instanceof Error ? err : new Error(formatStorageError(err, operation + ' failed'))
+    );
+    if (typeof fallbackValue === 'function') {
+      try {
+        return await fallbackValue(err);
+      } catch (fallbackErr) {
+        reportBackgroundIssue(
+          'ERROR',
+          operation + ' fallback failed in ' + phase,
+          { phase: phase, operation: operation + '_fallback' },
+          fallbackErr instanceof Error
+            ? fallbackErr
+            : new Error(formatStorageError(fallbackErr, operation + ' fallback failed'))
+        );
+        return {};
+      }
+    }
+    return fallbackValue;
+  }
+}
+
 async function recalculateToolbarBadge(storageOverride) {
   var storage = resolveBackgroundStorage(storageOverride);
   var events = await getCachedCelebrationsFromLocal(storage);
@@ -406,27 +435,47 @@ async function recalculateToolbarBadge(storageOverride) {
   var ignoredEvents = [];
   var snoozedEvents = {};
   if (storage && typeof storage.getSettings === 'function') {
-    try {
-      settings = await storage.getSettings();
-    } catch (_) {}
+    settings = await runBackgroundStorageTask(
+      'recalculateToolbarBadge',
+      'getSettings',
+      null,
+      function () {
+        return storage.getSettings();
+      }
+    );
   }
   if (storage && typeof storage.getCelebrationHistory === 'function') {
-    try {
-      giftHistory = await storage.getCelebrationHistory();
-    } catch (_) {}
+    giftHistory = await runBackgroundStorageTask(
+      'recalculateToolbarBadge',
+      'getCelebrationHistory',
+      [],
+      function () {
+        return storage.getCelebrationHistory();
+      }
+    );
   }
   if (storage && typeof storage.getIgnoredEvents === 'function') {
-    try {
-      ignoredEvents = await storage.getIgnoredEvents();
-    } catch (_) {}
+    ignoredEvents = await runBackgroundStorageTask(
+      'recalculateToolbarBadge',
+      'getIgnoredEvents',
+      [],
+      function () {
+        return storage.getIgnoredEvents();
+      }
+    );
   }
   if (storage && typeof storage.clearExpiredSnoozes === 'function') {
-    try {
-      var pruned = await storage.clearExpiredSnoozes(Date.now());
-      snoozedEvents = (pruned && pruned.remaining) || {};
-    } catch (_) {
-      snoozedEvents = await getSnoozedEventsFromLocal(storage);
-    }
+    snoozedEvents = await runBackgroundStorageTask(
+      'recalculateToolbarBadge',
+      'clearExpiredSnoozes',
+      function () {
+        return getSnoozedEventsFromLocal(storage);
+      },
+      async function () {
+        var pruned = await storage.clearExpiredSnoozes(Date.now());
+        return (pruned && pruned.remaining) || {};
+      }
+    );
   } else {
     snoozedEvents = await getSnoozedEventsFromLocal(storage);
   }
@@ -961,10 +1010,18 @@ function findMatchedCelebration(events, recEventId, eventKey) {
 async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
   var ts = resolveNowMs(nowMs);
   var storage = resolveBackgroundStorage(storageOverride);
+  var chromeStorage = getChromeStorage();
   var wokenRecords = [];
 
   if (storage && typeof storage.clearExpiredSnoozes === 'function') {
-    var pruned = await storage.clearExpiredSnoozes(ts, alarmName);
+    var pruned = await runBackgroundStorageTask(
+      'handleSnoozeWakeAlarm',
+      'clearExpiredSnoozes',
+      null,
+      function () {
+        return storage.clearExpiredSnoozes(ts, alarmName);
+      }
+    );
     if (pruned && Array.isArray(pruned.clearedRecords)) {
       wokenRecords = pruned.clearedRecords;
     } else if (pruned && Array.isArray(pruned.clearedKeys)) {
@@ -972,13 +1029,51 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
         return { eventKey: k, eventId: k };
       });
     }
+  } else if (
+    chromeStorage &&
+    chromeStorage.isAvailable('local', 'get') &&
+    chromeStorage.isAvailable('local', 'set')
+  ) {
+    await runBackgroundStorageTask(
+      'handleSnoozeWakeAlarm',
+      'clearExpiredSnoozesLocal',
+      null,
+      async function () {
+        var currentMap = await getSnoozedEventsFromLocal(null);
+        var keys = Object.keys(currentMap);
+        var changed = false;
+        for (var i = 0; i < keys.length; i++) {
+          var rec = currentMap[keys[i]];
+          if (!rec || rec.wakeAt <= ts || (alarmName && rec.alarmName === alarmName)) {
+            delete currentMap[keys[i]];
+            changed = true;
+          }
+        }
+        if (changed) {
+          var payload = {};
+          payload[SNOOZED_EVENTS_KEY] = currentMap;
+          var setRes = await chromeStorage.set('local', payload);
+          if (setRes && setRes.ok === false) {
+            var setErrMsg = formatStorageError(setRes.error, 'Storage write error');
+            reportBackgroundIssue('WARN', 'Failed to persist snooze wakeup cleanup: ' + setErrMsg, {
+              phase: 'handleSnoozeWakeAlarm',
+              operation: 'set',
+            });
+          }
+        }
+      }
+    );
   }
   await recalculateToolbarBadge(storageOverride);
 
   if (wokenRecords.length === 0) return;
 
   var settings =
-    storage && typeof storage.getSettings === 'function' ? await storage.getSettings() : null;
+    storage && typeof storage.getSettings === 'function'
+      ? await runBackgroundStorageTask('handleSnoozeWakeAlarm', 'getSettings', null, function () {
+          return storage.getSettings();
+        })
+      : null;
   if (
     !settings ||
     settings.remindersMuted === true ||
@@ -990,11 +1085,25 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
   var events = await getCachedCelebrationsFromLocal(storage);
   var giftHistory =
     storage && typeof storage.getCelebrationHistory === 'function'
-      ? await storage.getCelebrationHistory()
+      ? await runBackgroundStorageTask(
+          'handleSnoozeWakeAlarm',
+          'getCelebrationHistory',
+          [],
+          function () {
+            return storage.getCelebrationHistory();
+          }
+        )
       : [];
   var ignoredEvents =
     storage && typeof storage.getIgnoredEvents === 'function'
-      ? await storage.getIgnoredEvents()
+      ? await runBackgroundStorageTask(
+          'handleSnoozeWakeAlarm',
+          'getIgnoredEvents',
+          [],
+          function () {
+            return storage.getIgnoredEvents();
+          }
+        )
       : [];
 
   var dateKey = getLocalDateKey(ts);

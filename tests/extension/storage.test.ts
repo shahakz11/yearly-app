@@ -7652,4 +7652,205 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       }
     });
   });
+
+  describe('Telemetry boundaries for celebration mutations, undo restores, and batch imports', () => {
+    let Telemetry: any;
+
+    beforeEach(async () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      Telemetry = require('../../extension/core/telemetry.js');
+      (global as any).AutoGifterTelemetry = Telemetry;
+      await Telemetry.clearStoredLogs();
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('mock-token')
+      );
+    });
+
+    afterEach(() => {
+      delete (global as any).AutoGifterTelemetry;
+      jest.restoreAllMocks();
+    });
+
+    it('records PII-redacted Storage error telemetry on failures in create, update, delete, and undo restore helpers', async () => {
+      (global as any).fetch = jest.fn(async () => ({
+        ok: false,
+        status: 400,
+        headers: { get: () => null },
+        json: async () => ({ error: { message: 'Invalid request for alice@example.com' } }),
+      }));
+
+      const createRes = await storage.createCelebrationEvent(
+        {
+          recipientName: 'Alice Wonderland',
+          occasion: 'birthday',
+          month: 5,
+          day: 14,
+          repeatYearly: true,
+        },
+        { interactive: false }
+      );
+      expect(createRes.ok).toBe(false);
+
+      const updateRes = await storage.updateCelebrationEvent(
+        {
+          id: 'ev-upd-1',
+          calendarId: 'primary',
+          recipientName: 'Alice Wonderland',
+          rawTitle: "Alice Wonderland's Birthday",
+          celebrationType: 'birthday',
+          isReadOnly: false,
+        },
+        { recipientName: 'Alice W', month: 5, day: 15 },
+        { interactive: false }
+      );
+      expect(updateRes.ok).toBe(false);
+
+      const deleteRes = await storage.deleteCelebrationEvent(
+        {
+          id: 'ev-del-1',
+          calendarId: 'primary',
+          recipientName: 'Alice Wonderland',
+          rawTitle: "Alice Wonderland's Birthday",
+          isReadOnly: false,
+        },
+        { interactive: false }
+      );
+      expect(deleteRes.ok).toBe(false);
+
+      const restoreDelRes = await storage.restoreDeletedCelebrationEvent(
+        {
+          kind: 'delete',
+          calendarId: 'primary',
+          eventId: 'ev-del-1',
+          resource: { summary: "Alice Wonderland's Birthday" },
+          celebration: { id: 'ev-del-1', recipientName: 'Alice Wonderland' },
+        },
+        { interactive: false }
+      );
+      expect(restoreDelRes.ok).toBe(false);
+
+      const undoEditRes = await storage.undoCelebrationEdit(
+        {
+          kind: 'edit',
+          calendarId: 'primary',
+          eventId: 'ev-upd-1',
+          targetEventId: 'ev-upd-1',
+          previousPatch: { summary: "Alice Wonderland's Birthday" },
+        },
+        { interactive: false }
+      );
+      expect(undoEditRes.ok).toBe(false);
+
+      await Telemetry.flush();
+      const logs = await Telemetry.getStoredLogs();
+      const storageErrors = logs.filter(
+        (e: any) => e.component === 'Storage' && e.severity === 'ERROR'
+      );
+      const actions = storageErrors.map((e: any) => e.meta && e.meta.action);
+
+      expect(actions).toContain('createCelebrationEvent');
+      expect(actions).toContain('updateCelebrationEvent');
+      expect(actions).toContain('deleteCelebrationEvent');
+      expect(actions).toContain('restoreDeletedCelebrationEvent');
+      expect(actions).toContain('undoCelebrationEdit');
+
+      const serialized = JSON.stringify(storageErrors);
+      expect(serialized).not.toContain('alice@example.com');
+      expect(serialized).not.toContain('Alice Wonderland');
+    });
+
+    it('logs one bounded summary telemetry entry per failed or partially failed batch in createCelebrationEventsBatch', async () => {
+      // 1. All-failed batch of 5 rows -> exactly 1 Storage ERROR summary entry (not 5)
+      (global as any).fetch = jest.fn(async () => ({
+        ok: false,
+        status: 500,
+        headers: { get: () => null },
+        json: async () => ({ error: { message: 'Server error' } }),
+      }));
+
+      const rows = Array.from({ length: 5 }, (_, idx) => ({
+        recipientName: `Person ${idx + 1}`,
+        occasion: 'birthday',
+        month: 6,
+        day: idx + 1,
+        repeatYearly: true,
+      }));
+
+      const allFailedRes = await storage.createCelebrationEventsBatch(rows, {
+        interactive: false,
+        skipCacheUpdate: true,
+      });
+      expect(allFailedRes.ok).toBe(false);
+      expect(allFailedRes.failedCount).toBe(5);
+
+      await Telemetry.flush();
+      const logsAfterAllFail = await Telemetry.getStoredLogs();
+      const batchStorageLogs = logsAfterAllFail.filter(
+        (e: any) =>
+          e.component === 'Storage' && e.meta && e.meta.action === 'createCelebrationEventsBatch'
+      );
+      const perRowCreateLogs = logsAfterAllFail.filter(
+        (e: any) =>
+          e.component === 'Storage' && e.meta && e.meta.action === 'createCelebrationEvent'
+      );
+      expect(batchStorageLogs).toHaveLength(1);
+      expect(batchStorageLogs[0].severity).toBe('ERROR');
+      expect(batchStorageLogs[0].meta).toEqual(
+        expect.objectContaining({
+          action: 'createCelebrationEventsBatch',
+          totalRows: 5,
+          importedCount: 0,
+          failedCount: 5,
+        })
+      );
+      expect(perRowCreateLogs).toHaveLength(0);
+
+      // 2. Partially failed batch (1 ok, 1 failed) -> exactly 1 Storage WARN summary entry
+      await Telemetry.clearStoredLogs();
+      let callIdx = 0;
+      (global as any).fetch = jest.fn(async () => {
+        callIdx += 1;
+        if (callIdx === 1) {
+          return {
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            json: async () => ({ id: 'created-1', summary: "Person 1's Birthday" }),
+          };
+        }
+        return {
+          ok: false,
+          status: 500,
+          headers: { get: () => null },
+          json: async () => ({ error: { message: 'Row 2 failed' } }),
+        };
+      });
+
+      const partialRes = await storage.createCelebrationEventsBatch(rows.slice(0, 2), {
+        interactive: false,
+        skipCacheUpdate: true,
+        concurrency: 1,
+      });
+      expect(partialRes.ok).toBe(true);
+      expect(partialRes.importedCount).toBe(1);
+      expect(partialRes.failedCount).toBe(1);
+
+      await Telemetry.flush();
+      const logsAfterPartial = await Telemetry.getStoredLogs();
+      const partialBatchLogs = logsAfterPartial.filter(
+        (e: any) =>
+          e.component === 'Storage' && e.meta && e.meta.action === 'createCelebrationEventsBatch'
+      );
+      expect(partialBatchLogs).toHaveLength(1);
+      expect(partialBatchLogs[0].severity).toBe('WARN');
+      expect(partialBatchLogs[0].meta).toEqual(
+        expect.objectContaining({
+          totalRows: 2,
+          importedCount: 1,
+          failedCount: 1,
+        })
+      );
+    });
+  });
 });

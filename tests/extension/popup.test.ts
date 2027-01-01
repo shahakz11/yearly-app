@@ -8602,4 +8602,406 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(list.textContent).not.toContain('FloristOne');
     });
   });
+
+  describe('Telemetry boundaries and undo error feedback across popup workflows', () => {
+    it('captures PII-redacted telemetry for backup export/restore, quick add, bulk import (bounded), unsnooze, gift tracker, profile save, and upload tabs', async () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const Telemetry = require('../../extension/core/telemetry.js');
+      (global as any).AutoGifterTelemetry = Telemetry;
+      await Telemetry.clearStoredLogs();
+
+      const realStorage = require('../../extension/storage.js');
+      const sampleCelebration = {
+        id: 'evt-telemetry-1',
+        calendarId: 'primary',
+        rawTitle: "Alice's Birthday",
+        recipientName: 'Alice Secret',
+        celebrationType: 'birthday',
+        occasionCategory: 'everyday',
+        date: '2026-06-15',
+        daysUntil: 5,
+        isAllDay: true,
+        isReadOnly: false,
+      };
+      const mockStorage = Object.assign({}, realStorage, {
+        getSettings: jest.fn().mockResolvedValue({}),
+        getCachedCelebrations: jest.fn().mockReturnValue([sampleCelebration]),
+        getCachedCelebrationsAsync: jest.fn().mockResolvedValue([sampleCelebration]),
+        saveCachedCelebrations: jest.fn().mockResolvedValue(undefined),
+        getCelebrationHistory: jest.fn().mockResolvedValue([
+          {
+            id: 'gift-tele-1',
+            eventId: 'evt-telemetry-1',
+            recipientName: 'Alice Secret',
+            celebrationType: 'birthday',
+            eventDate: '2026-06-15',
+            year: 2026,
+            giftName: 'Roses',
+            status: 'ordered',
+            timestamp: '2026-06-01T10:00:00.000Z',
+          },
+        ]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        getSnoozedEvents: jest.fn().mockResolvedValue({}),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({ remaining: {} }),
+        listRecipientProfiles: jest.fn().mockResolvedValue({}),
+        listEnrichmentSnapshots: jest.fn().mockResolvedValue([]),
+        loadCelebrations: jest.fn().mockResolvedValue({ celebrations: [sampleCelebration] }),
+        exportFullBackupJson: jest
+          .fn()
+          .mockRejectedValue(new Error('JSON export failed for alice@example.com')),
+        exportCelebrationsCsv: jest.fn().mockRejectedValue(new Error('CSV export failed')),
+        exportCelebrationsIcs: jest.fn().mockRejectedValue(new Error('ICS export failed')),
+        parseAndValidateBackupJson: jest
+          .fn()
+          .mockReturnValueOnce({ ok: false, error: 'Corrupt backup JSON' })
+          .mockReturnValueOnce({
+            ok: true,
+            preview: {
+              celebrationsCount: 1,
+              profilesCount: 0,
+              giftHistoryCount: 0,
+              ignoredEventsCount: 0,
+            },
+          }),
+        restoreBackupData: jest
+          .fn()
+          .mockResolvedValue({ ok: false, error: 'Restore write failed' }),
+        createCelebrationEvent: jest
+          .fn()
+          .mockRejectedValueOnce(new Error('Quick add network drop')),
+        createCelebrationEventsBatch: jest.fn().mockResolvedValue({
+          ok: false,
+          error: 'Batch quota exceeded',
+          importedCount: 0,
+          failedCount: 3,
+          createdCelebrations: [],
+          results: [
+            { ok: false, error: 'Row 1 failed' },
+            { ok: false, error: 'Row 2 failed' },
+            { ok: false, error: 'Row 3 failed' },
+          ],
+        }),
+        unsnoozeEvent: jest.fn().mockRejectedValue(new Error('Unsnooze storage error')),
+        updateGiftHistoryRecord: jest
+          .fn()
+          .mockRejectedValue(new Error('Gift tracker write failed')),
+        saveRecipientProfile: jest
+          .fn()
+          .mockRejectedValue(new Error('Profile save failed for alice@example.com')),
+      });
+      (global as any).AutoGifterStorage = mockStorage;
+
+      // Make upload tab APIs fail
+      env.chrome.tabs = {
+        query: jest.fn().mockRejectedValue(new Error('tabs.query boom')),
+        create: jest.fn().mockRejectedValue(new Error('tabs.create boom')),
+        getCurrent: jest.fn().mockRejectedValue(new Error('tabs.getCurrent boom')),
+      };
+
+      (global as any).YearlyImportParser = require('../../extension/popup/importParser.js');
+      const nameInput = env.document.createElement('input');
+      nameInput.id = 'quickAddNameInput';
+      const monthSelect = env.document.createElement('select');
+      monthSelect.id = 'quickAddMonthSelect';
+      const daySelect = env.document.createElement('select');
+      daySelect.id = 'quickAddDaySelect';
+      const repeatCheckbox = env.document.createElement('input');
+      repeatCheckbox.id = 'quickAddRepeatCheckbox';
+      repeatCheckbox.type = 'checkbox';
+      repeatCheckbox.checked = true;
+      const quickFeedback = env.document.createElement('div');
+      quickFeedback.id = 'quickAddFeedback';
+      env.document.body.appendChild(nameInput);
+      env.document.body.appendChild(monthSelect);
+      env.document.body.appendChild(daySelect);
+      env.document.body.appendChild(repeatCheckbox);
+      env.document.body.appendChild(quickFeedback);
+
+      try {
+        await popup.init();
+
+        // 1. Backup export JSON, CSV, ICS
+        await popup.handleExportBackupJson();
+        await popup.handleExportBackupCsv();
+        await popup.handleExportBackupIcs();
+
+        // 2. Backup restore validation + confirm failure
+        popup.handleRestoreBackupFileContent('not-json', 'bad.json');
+        popup.handleRestoreBackupFileContent('{"version":1}', 'good.json');
+        await popup.handleConfirmRestoreBackup();
+
+        // 3. Quick add throw
+        nameInput.value = 'Alice Secret';
+        monthSelect.value = '6';
+        daySelect.value = '15';
+        const qaRes = await popup.handleQuickAddSubmit();
+        expect(qaRes.ok).toBe(false);
+
+        // 4. Bulk import (3 failed rows -> bounded to 1 Popup telemetry summary entry)
+        popup.handleImportFileContent(
+          'contacts.csv',
+          'Name,Date,Occasion\nDana Secret,06/18,Birthday\nBob Secret,07/20,Birthday\nCara Secret,08/10,Anniversary'
+        );
+        const importRes = await popup.handleImportConfirm();
+        expect(importRes.ok).toBe(false);
+        expect(importRes.failedCount).toBe(3);
+
+        // 5. Unsnooze failure
+        await popup.handleUnsnoozeCelebration(sampleCelebration);
+
+        // 6. Gift tracker update failure via status pill click
+        let sentHistorySection = env.document.getElementById('sentHistorySection');
+        if (!sentHistorySection) {
+          sentHistorySection = env.document.createElement('div');
+          sentHistorySection.id = 'sentHistorySection';
+          env.document.body.appendChild(sentHistorySection);
+        }
+        let sentHistoryTitle = env.document.getElementById('sentHistoryTitle');
+        if (!sentHistoryTitle) {
+          sentHistoryTitle = env.document.createElement('div');
+          sentHistoryTitle.id = 'sentHistoryTitle';
+          sentHistorySection.appendChild(sentHistoryTitle);
+        }
+        let sentHistoryList = env.document.getElementById('sentHistoryList');
+        if (!sentHistoryList) {
+          sentHistoryList = env.document.createElement('div');
+          sentHistoryList.id = 'sentHistoryList';
+          sentHistorySection.appendChild(sentHistoryList);
+        }
+        popup.renderSentGiftsHistory([
+          {
+            id: 'hist-1',
+            recipientName: 'Alice Secret',
+            eventId: 'evt-tel-1',
+            giftName: 'Roses',
+            status: 'ordered',
+            sentAt: '2026-06-01T12:00:00Z',
+          },
+        ]);
+        const statusPill = sentHistoryList.querySelector('.gift-tracker-status-pill');
+        expect(statusPill).toBeTruthy();
+        if (statusPill) {
+          statusPill.dispatchEvent(new MockEvent('click'));
+          await new Promise((r) => setTimeout(r, 15));
+        }
+
+        // 7. Recipient profile save failure via relationship select
+        const profileContainer = env.document.createElement('div');
+        const profileCard = popup.renderCelebrationCard(
+          {
+            id: 'evt-profile-1',
+            recipientName: 'Elena Profile',
+            rawTitle: "Elena Profile's Birthday",
+            celebrationType: 'birthday',
+            daysUntil: 5,
+          },
+          profileContainer
+        );
+        expandCard(profileCard);
+        const relSelect = profileContainer.querySelector('.popup-relationship-select');
+        expect(relSelect).toBeTruthy();
+        if (relSelect) {
+          relSelect.value = 'family';
+          relSelect.dispatchEvent(new MockEvent('change'));
+          await new Promise((r) => setTimeout(r, 15));
+        }
+
+        // 8. Upload tab helper failures
+        await popup.detectPopupViewMode();
+        await popup.openUploadTab('import-csv');
+
+        await Telemetry.flush();
+        const logs = await Telemetry.getStoredLogs();
+        const popupErrors = logs.filter((e: any) => e.component === 'Popup');
+        const actions = popupErrors.map((e: any) => e.meta && e.meta.action);
+
+        expect(actions).toContain('exportBackupJson');
+        expect(actions).toContain('exportBackupCsv');
+        expect(actions).toContain('exportBackupIcs');
+        expect(actions).toContain('validateBackupRestore');
+        expect(actions).toContain('restoreBackup');
+        expect(actions).toContain('quickAddCelebration');
+        expect(actions).toContain('bulkImportCelebrations');
+        expect(actions).toContain('unsnoozeCelebration');
+        expect(actions).toContain('updateGiftTracker');
+        expect(actions).toContain('saveRecipientProfile');
+        expect(actions).toContain('detectPopupViewMode');
+        expect(actions).toContain('openUploadTab');
+
+        // Verify bulk import logged exactly 1 bounded summary entry (not 3 per-row entries)
+        const bulkLogs = popupErrors.filter(
+          (e: any) => e.meta && e.meta.action === 'bulkImportCelebrations'
+        );
+        expect(bulkLogs).toHaveLength(1);
+        expect(bulkLogs[0].meta).toEqual(
+          expect.objectContaining({
+            totalRows: 3,
+            importedCount: 0,
+            failedCount: 3,
+          })
+        );
+
+        // Verify PII redaction across all recorded entries
+        const serialized = JSON.stringify(popupErrors);
+        expect(serialized).not.toContain('alice@example.com');
+        expect(serialized).not.toContain('Alice Secret');
+        expect(serialized).not.toContain('Loves tulips');
+      } finally {
+        delete (global as any).AutoGifterTelemetry;
+        delete (global as any).AutoGifterStorage;
+        warnSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
+
+    it('surfaces visible popup error feedback and logs telemetry when delete undo, edit undo, or custom undo throws', async () => {
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const Telemetry = require('../../extension/core/telemetry.js');
+      (global as any).AutoGifterTelemetry = Telemetry;
+      await Telemetry.clearStoredLogs();
+
+      const realStorage = require('../../extension/storage.js');
+      const targetCelebration = {
+        id: 'evt-undo-err-1',
+        calendarId: 'primary',
+        rawTitle: "Maya's Birthday",
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        occasionCategory: 'everyday',
+        date: '2026-06-20',
+        daysUntil: 6,
+        isAllDay: true,
+        isReadOnly: false,
+      };
+
+      const mockStorage = Object.assign({}, realStorage, {
+        getSettings: jest.fn().mockResolvedValue({}),
+        getCachedCelebrations: jest.fn().mockReturnValue([targetCelebration]),
+        getCachedCelebrationsAsync: jest.fn().mockResolvedValue([targetCelebration]),
+        saveCachedCelebrations: jest.fn().mockResolvedValue(undefined),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        getSnoozedEvents: jest.fn().mockResolvedValue({}),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({ remaining: {} }),
+        listRecipientProfiles: jest.fn().mockResolvedValue({}),
+        listEnrichmentSnapshots: jest.fn().mockResolvedValue([]),
+        loadCelebrations: jest.fn().mockResolvedValue({ celebrations: [targetCelebration] }),
+        deleteCelebrationEvent: jest
+          .fn()
+          .mockResolvedValueOnce({ ok: false, error: 'Delete API 500' })
+          .mockResolvedValueOnce({
+            ok: true,
+            eventId: targetCelebration.id,
+            targetEventId: targetCelebration.id,
+            calendarId: 'primary',
+            isRecurring: false,
+            undoSnapshot: { kind: 'delete', eventId: targetCelebration.id },
+          }),
+        restoreDeletedCelebrationEvent: jest
+          .fn()
+          .mockResolvedValueOnce({ ok: false, error: 'Calendar write permission expired' }),
+        updateCelebrationEvent: jest
+          .fn()
+          .mockResolvedValueOnce({ ok: false, error: 'Edit API 500' })
+          .mockResolvedValueOnce({
+            ok: true,
+            eventId: targetCelebration.id,
+            targetEventId: targetCelebration.id,
+            celebration: Object.assign({}, targetCelebration, { recipientName: 'Maya Updated' }),
+            undoSnapshot: { kind: 'edit', eventId: targetCelebration.id },
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            eventId: targetCelebration.id,
+            targetEventId: targetCelebration.id,
+            celebration: Object.assign({}, targetCelebration, { recipientName: 'Maya Throw' }),
+            undoSnapshot: { kind: 'edit', eventId: targetCelebration.id },
+          }),
+        undoCelebrationEdit: jest
+          .fn()
+          .mockResolvedValueOnce({ ok: false, error: 'Revert PATCH failed' })
+          .mockRejectedValueOnce(new Error('Unexpected revert crash')),
+      });
+      (global as any).AutoGifterStorage = mockStorage;
+
+      const syncFeedback = env.document.createElement('div');
+      syncFeedback.id = 'syncFeedback';
+      syncFeedback.className = 'sync-feedback hidden';
+      env.document.body.appendChild(syncFeedback);
+
+      try {
+        await popup.init();
+
+        // 1. Inline edit failure (!updateRes.ok) -> logs editCelebration
+        popup.setExpandedCelebrationId(targetCelebration.id);
+        popup.renderCelebrationsPage();
+        const editBtn1 = env.document.querySelector('[data-action="edit-event"]')!;
+        editBtn1.dispatchEvent(new MockEvent('click'));
+        const editForm1 = env.document.querySelector('.inline-edit-form')!;
+        editForm1.dispatchEvent(new MockEvent('submit'));
+        await new Promise((r) => setTimeout(r, 20));
+
+        // 2. Inline edit success -> Undo fails with !revertRes.ok -> visible error banner + undoEditCelebration telemetry
+        editForm1.dispatchEvent(new MockEvent('submit'));
+        await new Promise((r) => setTimeout(r, 20));
+        await popup.handleUndoDismiss();
+
+        expect(syncFeedback.classList.contains('hidden')).toBe(false);
+        expect(syncFeedback.classList.contains('error')).toBe(true);
+        expect(syncFeedback.textContent).toContain('Undo failed');
+        expect(syncFeedback.textContent).toContain('Revert PATCH failed');
+
+        // 3. Inline edit success -> Undo rejects/throws -> visible error banner + undoAction telemetry
+        popup.setExpandedCelebrationId(targetCelebration.id);
+        popup.renderCelebrationsPage();
+        const editBtn2 = env.document.querySelector('[data-action="edit-event"]')!;
+        editBtn2.dispatchEvent(new MockEvent('click'));
+        const editForm2 = env.document.querySelector('.inline-edit-form')!;
+        editForm2.dispatchEvent(new MockEvent('submit'));
+        await new Promise((r) => setTimeout(r, 20));
+        await popup.handleUndoDismiss();
+
+        expect(syncFeedback.classList.contains('hidden')).toBe(false);
+        expect(syncFeedback.classList.contains('error')).toBe(true);
+        expect(syncFeedback.textContent).toContain('Unexpected revert crash');
+
+        // 4. Inline delete failure (!delRes.ok) -> logs deleteCelebration
+        popup.setExpandedCelebrationId(targetCelebration.id);
+        popup.renderCelebrationsPage();
+        const delBtn1 = env.document.querySelector('[data-action="delete-event"]')!;
+        delBtn1.dispatchEvent(new MockEvent('click'));
+        const confirmDel1 = env.document.querySelector('[data-action="confirm-delete"]')!;
+        confirmDel1.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+
+        // 5. Inline delete success -> Undo fails with !restoreRes.ok -> visible error banner + undoDeleteCelebration telemetry
+        confirmDel1.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 20));
+        await popup.handleUndoDismiss();
+
+        expect(syncFeedback.classList.contains('hidden')).toBe(false);
+        expect(syncFeedback.classList.contains('error')).toBe(true);
+        expect(syncFeedback.textContent).toContain('Undo failed');
+        expect(syncFeedback.textContent).toContain('Calendar write permission expired');
+
+        await Telemetry.flush();
+        const logs = await Telemetry.getStoredLogs();
+        const popupActions = logs
+          .filter((e: any) => e.component === 'Popup')
+          .map((e: any) => e.meta && e.meta.action);
+
+        expect(popupActions).toContain('editCelebration');
+        expect(popupActions).toContain('undoEditCelebration');
+        expect(popupActions).toContain('undoAction');
+        expect(popupActions).toContain('deleteCelebration');
+        expect(popupActions).toContain('undoDeleteCelebration');
+      } finally {
+        delete (global as any).AutoGifterTelemetry;
+        delete (global as any).AutoGifterStorage;
+        errSpy.mockRestore();
+      }
+    });
+  });
 });
