@@ -78,6 +78,18 @@
       }
     }
 
+    function formatLabelInName(visibleLabel, contextSuffix) {
+      var a11y = getA11yHelpers();
+      if (a11y && typeof a11y.buildLabelInName === 'function') {
+        return a11y.buildLabelInName(visibleLabel, contextSuffix);
+      }
+      var cleanLabel = String(visibleLabel || '').trim();
+      var cleanSuffix = String(contextSuffix || '').trim();
+      if (!cleanLabel) return cleanSuffix;
+      if (!cleanSuffix) return cleanLabel;
+      return cleanLabel.replace(/:+$/, '').trim() + ': ' + cleanSuffix;
+    }
+
     function getAriaCompositeController() {
       if (typeof AutoGifterAriaCompositeController !== 'undefined')
         return AutoGifterAriaCompositeController;
@@ -4228,6 +4240,7 @@
 
       var modalZipInput = document.createElement('input');
       modalZipInput.id = 'autogifter-zip-input';
+      zipLabel.htmlFor = modalZipInput.id;
       modalZipInput.type = 'text';
       modalZipInput.className = 'autogifter-zip-input';
       modalZipInput.maxLength = 16;
@@ -4235,7 +4248,10 @@
       modalZipInput.value = activeDeliveryZip;
       modalZipInput.setAttribute(
         'aria-label',
-        'Recipient delivery ZIP or postal code for ' + recipientName
+        formatLabelInName(
+          'Sending to',
+          'recipient delivery ZIP or postal code for ' + recipientName
+        )
       );
 
       var modalZipSaveBtn = document.createElement('button');
@@ -5720,7 +5736,10 @@
         delTriggerBtn.className = 'autogifter-btn-modal-delete';
         delTriggerBtn.dataset.action = 'modal-delete-event';
         delTriggerBtn.textContent = 'Delete Event';
-        delTriggerBtn.setAttribute('aria-label', 'Delete ' + modalEventState.rawTitle);
+        delTriggerBtn.setAttribute(
+          'aria-label',
+          formatLabelInName('Delete Event', modalEventState.rawTitle)
+        );
         btnRow.appendChild(delTriggerBtn);
         form.appendChild(btnRow);
 
@@ -5911,7 +5930,7 @@
         modalEditBtn.className = 'autogifter-btn-modal-edit';
         modalEditBtn.dataset.action = 'modal-edit-event';
         modalEditBtn.textContent = '✎ Edit Event';
-        modalEditBtn.setAttribute('aria-label', 'Edit ' + cleanTitle);
+        modalEditBtn.setAttribute('aria-label', formatLabelInName('Edit Event', cleanTitle));
         modalEditBtn.addEventListener('click', function (ev) {
           ev.stopPropagation();
           openModalEditForm(false);
@@ -5925,7 +5944,7 @@
         modalDeleteBtn.className = 'autogifter-btn-modal-delete';
         modalDeleteBtn.dataset.action = 'modal-delete-event';
         modalDeleteBtn.textContent = '🗑 Delete Event';
-        modalDeleteBtn.setAttribute('aria-label', 'Delete ' + cleanTitle);
+        modalDeleteBtn.setAttribute('aria-label', formatLabelInName('Delete Event', cleanTitle));
         modalDeleteBtn.addEventListener('click', function (ev) {
           ev.stopPropagation();
           openModalEditForm(true);

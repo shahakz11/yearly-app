@@ -323,4 +323,37 @@ describe('Shared accessibility navigation, focus, landmarks, headings, tables, a
       );
     });
   });
+
+  test('every Order on FloristOne link across all discovered docs/ HTML pages satisfies WCAG 2.2 SC 2.5.3 Label in Name', () => {
+    let totalFloristOneLinks = 0;
+
+    for (const { relPath } of ALL_DOCS_PAGES) {
+      const html = fs.readFileSync(path.join(DOCS_DIR, relPath), 'utf8');
+      const anchorMatches = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+
+      for (const match of anchorMatches) {
+        const attrs = match[1];
+        const innerHtml = match[2];
+        const visibleText = innerHtml
+          .replace(/<[^>]*\baria-hidden="true"[^>]*>[\s\S]*?<\/[^>]+>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        if (!/Order on FloristOne/i.test(visibleText)) {
+          continue;
+        }
+
+        totalFloristOneLinks += 1;
+        const ariaLabelMatch = attrs.match(/\baria-label="([^"]*)"/i);
+        expect(ariaLabelMatch).not.toBeNull();
+
+        const ariaLabel = ariaLabelMatch![1].trim();
+        expect(ariaLabel).toContain('Order on FloristOne');
+        expect(ariaLabel.startsWith('Order on FloristOne:')).toBe(true);
+      }
+    }
+
+    expect(totalFloristOneLinks).toBeGreaterThanOrEqual(23);
+  });
 });

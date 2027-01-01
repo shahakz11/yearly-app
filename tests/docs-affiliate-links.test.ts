@@ -156,7 +156,9 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
       expect(match).toBeDefined();
       expect(getAttr(match!, 'target')).toBe('_blank');
       expect(getAttr(match!, 'rel')).toBe('noopener noreferrer sponsored');
-      expect(getAttr(match!, 'aria-label')).toMatch(/Order .+ on FloristOne/i);
+      expect(getAttr(match!, 'aria-label')).toMatch(
+        /^Order on FloristOne: .+ \(opens in a new tab\)$/i
+      );
     });
 
     expect(resultsSection).toMatch(/affiliate link/i);
@@ -203,7 +205,9 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
         expect(match).toBeDefined();
         expect(getAttr(match!, 'target')).toBe('_blank');
         expect(getAttr(match!, 'rel')).toBe('noopener noreferrer sponsored');
-        expect(getAttr(match!, 'aria-label')).toMatch(/Order .+ on FloristOne/i);
+        expect(getAttr(match!, 'aria-label')).toMatch(
+          /^Order on FloristOne: .+ \(opens in a new tab\)$/i
+        );
       });
 
       const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=${cfg.prefix}__general__browse`;

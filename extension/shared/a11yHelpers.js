@@ -7,6 +7,8 @@
  * - Polite live-region status announcements with frame-deferred re-announcement for
  *   repeated identical messages and optional debouncing for rapid search input
  *   (WCAG 2.2 SC 4.1.3 Status Messages, Technique ARIA22).
+ * - Accessible-name formatting that places visible label text at the start of aria-label
+ *   (WCAG 2.2 SC 2.5.3 Label in Name, Technique G208 & Technique G211).
  */
 (function (root, factory) {
   if (typeof exports === 'object' && typeof module !== 'undefined') {
@@ -198,6 +200,27 @@
       return String(message).replace(/\s+/g, ' ').trim();
     }
 
+    function cleanVisibleLabel(visibleLabel) {
+      var text = normalizeMessage(visibleLabel);
+      if (!text) return '';
+      return text
+        .replace(
+          /^(?:[\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{27BF}\u{1F300}-\u{1FAFF}]|\uFE0E|\uFE0F|\u200D|\s)+/u,
+          ''
+        )
+        .trim();
+    }
+
+    function buildLabelInName(visibleLabel, contextSuffix) {
+      var cleanLabel = cleanVisibleLabel(visibleLabel);
+      var cleanSuffix = normalizeMessage(contextSuffix);
+      if (!cleanLabel) return cleanSuffix;
+      if (!cleanSuffix) return cleanLabel;
+      var prefix = cleanLabel.replace(/:+$/, '').trim();
+      if (!prefix) return cleanSuffix;
+      return prefix + ': ' + cleanSuffix;
+    }
+
     function announcePolite(message, options) {
       var text = normalizeMessage(message);
       if (!text) return false;
@@ -291,6 +314,7 @@
       ensureLiveRegion: ensureLiveRegion,
       announcePolite: announcePolite,
       createDebouncedAnnouncer: createDebouncedAnnouncer,
+      buildLabelInName: buildLabelInName,
     };
   }
 );
