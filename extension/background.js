@@ -427,13 +427,14 @@ async function runBackgroundStorageTask(phase, operation, fallbackValue, fn) {
   }
 }
 
-async function recalculateToolbarBadge(storageOverride) {
+function isValidSnoozedEventsMap(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+async function recalculateToolbarBadge(storageOverride, options) {
   var storage = resolveBackgroundStorage(storageOverride);
-  var events = await getCachedCelebrationsFromLocal(storage);
+  var opts = options && typeof options === 'object' ? options : {};
   var settings = null;
-  var giftHistory = [];
-  var ignoredEvents = [];
-  var snoozedEvents = {};
   if (storage && typeof storage.getSettings === 'function') {
     settings = await runBackgroundStorageTask(
       'recalculateToolbarBadge',
@@ -444,28 +445,36 @@ async function recalculateToolbarBadge(storageOverride) {
       }
     );
   }
-  if (storage && typeof storage.getCelebrationHistory === 'function') {
-    giftHistory = await runBackgroundStorageTask(
-      'recalculateToolbarBadge',
-      'getCelebrationHistory',
-      [],
-      function () {
-        return storage.getCelebrationHistory();
-      }
-    );
+  if (settings && (settings.showBadge === false || settings.remindersMuted === true)) {
+    updateToolbarBadge([], settings, { storage: storage });
+    return;
   }
-  if (storage && typeof storage.getIgnoredEvents === 'function') {
-    ignoredEvents = await runBackgroundStorageTask(
-      'recalculateToolbarBadge',
-      'getIgnoredEvents',
-      [],
-      function () {
-        return storage.getIgnoredEvents();
-      }
-    );
-  }
-  if (storage && typeof storage.clearExpiredSnoozes === 'function') {
-    snoozedEvents = await runBackgroundStorageTask(
+
+  var eventsPromise = Promise.resolve(getCachedCelebrationsFromLocal(storage)).catch(function () {
+    return [];
+  });
+  var giftHistoryPromise =
+    storage && typeof storage.getCelebrationHistory === 'function'
+      ? runBackgroundStorageTask(
+          'recalculateToolbarBadge',
+          'getCelebrationHistory',
+          [],
+          function () {
+            return storage.getCelebrationHistory();
+          }
+        )
+      : Promise.resolve([]);
+  var ignoredEventsPromise =
+    storage && typeof storage.getIgnoredEvents === 'function'
+      ? runBackgroundStorageTask('recalculateToolbarBadge', 'getIgnoredEvents', [], function () {
+          return storage.getIgnoredEvents();
+        })
+      : Promise.resolve([]);
+  var snoozedEventsPromise;
+  if (isValidSnoozedEventsMap(opts.snoozedEvents)) {
+    snoozedEventsPromise = Promise.resolve(opts.snoozedEvents);
+  } else if (storage && typeof storage.clearExpiredSnoozes === 'function') {
+    snoozedEventsPromise = runBackgroundStorageTask(
       'recalculateToolbarBadge',
       'clearExpiredSnoozes',
       function () {
@@ -473,16 +482,27 @@ async function recalculateToolbarBadge(storageOverride) {
       },
       async function () {
         var pruned = await storage.clearExpiredSnoozes(Date.now());
-        return (pruned && pruned.remaining) || {};
+        if (pruned && isValidSnoozedEventsMap(pruned.remaining)) {
+          return pruned.remaining;
+        }
+        return getSnoozedEventsFromLocal(storage);
       }
     );
   } else {
-    snoozedEvents = await getSnoozedEventsFromLocal(storage);
+    snoozedEventsPromise = getSnoozedEventsFromLocal(storage);
   }
-  updateToolbarBadge(events, settings, {
-    giftHistory: giftHistory,
-    ignoredEvents: ignoredEvents,
-    snoozedEvents: snoozedEvents,
+
+  var results = await Promise.all([
+    eventsPromise,
+    giftHistoryPromise,
+    ignoredEventsPromise,
+    snoozedEventsPromise,
+  ]);
+
+  updateToolbarBadge(results[0], settings, {
+    giftHistory: results[1],
+    ignoredEvents: results[2],
+    snoozedEvents: results[3],
     storage: storage,
   });
 }
@@ -1012,6 +1032,7 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
   var storage = resolveBackgroundStorage(storageOverride);
   var chromeStorage = getChromeStorage();
   var wokenRecords = [];
+  var preloadedSnoozedEvents = null;
 
   if (storage && typeof storage.clearExpiredSnoozes === 'function') {
     var pruned = await runBackgroundStorageTask(
@@ -1022,6 +1043,9 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
         return storage.clearExpiredSnoozes(ts, alarmName);
       }
     );
+    if (pruned && isValidSnoozedEventsMap(pruned.remaining)) {
+      preloadedSnoozedEvents = pruned.remaining;
+    }
     if (pruned && Array.isArray(pruned.clearedRecords)) {
       wokenRecords = pruned.clearedRecords;
     } else if (pruned && Array.isArray(pruned.clearedKeys)) {
@@ -1061,10 +1085,14 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
             });
           }
         }
+        preloadedSnoozedEvents = currentMap;
       }
     );
   }
-  await recalculateToolbarBadge(storageOverride);
+  await recalculateToolbarBadge(
+    storageOverride,
+    preloadedSnoozedEvents ? { snoozedEvents: preloadedSnoozedEvents } : undefined
+  );
 
   if (wokenRecords.length === 0) return;
 
