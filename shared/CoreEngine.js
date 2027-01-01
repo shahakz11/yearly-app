@@ -597,6 +597,74 @@
       return null;
     }
 
+    var ignoreListIndexCache =
+      typeof WeakMap === 'function' && typeof Set === 'function' ? new WeakMap() : null;
+
+    function getIgnoreEntryToken(entry) {
+      if (!entry) return '';
+      if (typeof entry === 'string') return entry;
+      if (typeof entry === 'object') {
+        return (
+          '\x01' +
+          (entry.id ? String(entry.id) : '') +
+          '\x00' +
+          (entry.normalizedTitle || '') +
+          '\x00' +
+          (entry.title || '')
+        );
+      }
+      return '';
+    }
+
+    function getOrBuildIgnoreListIndex(list) {
+      var len = list.length;
+      var first = getIgnoreEntryToken(list[0]);
+      var mid = len > 2 ? getIgnoreEntryToken(list[len >> 1]) : '';
+      var last = len > 1 ? getIgnoreEntryToken(list[len - 1]) : '';
+      var cached = ignoreListIndexCache.get(list);
+      if (
+        cached &&
+        cached.length === len &&
+        cached.first === first &&
+        cached.mid === mid &&
+        cached.last === last
+      ) {
+        return cached;
+      }
+
+      var titles = new Set();
+      var ids = new Set();
+      for (var i = 0; i < len; i++) {
+        var entry = list[i];
+        if (!entry) continue;
+        if (typeof entry === 'string') {
+          var s = entry.trim();
+          if (!s) continue;
+          ids.add(s);
+          titles.add(s.toLowerCase().replace(/\s+/g, ' '));
+        } else if (typeof entry === 'object') {
+          var eid = entry.id ? String(entry.id).trim() : '';
+          if (eid) ids.add(eid);
+          var et = String(entry.normalizedTitle || entry.title || '')
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, ' ');
+          if (et) titles.add(et);
+        }
+      }
+
+      var index = {
+        length: len,
+        first: first,
+        mid: mid,
+        last: last,
+        titles: titles,
+        ids: ids,
+      };
+      ignoreListIndexCache.set(list, index);
+      return index;
+    }
+
     function isIgnoredByUserList(safeTitle, ignoreListOrOptions) {
       if (!ignoreListOrOptions) return false;
       var list = Array.isArray(ignoreListOrOptions)
@@ -607,8 +675,24 @@
         !Array.isArray(ignoreListOrOptions) && ignoreListOrOptions.eventId
           ? String(ignoreListOrOptions.eventId).trim()
           : '';
+      var normTitle = safeTitle ? safeTitle.toLowerCase().replace(/\s+/g, ' ') : '';
+      if (!evId && !normTitle) return false;
+
+      if (ignoreListIndexCache && typeof Set === 'function') {
+        var index = getOrBuildIgnoreListIndex(list);
+        if (evId) {
+          if (index.ids.has(evId)) return true;
+          var pos = 1;
+          var idx;
+          while ((idx = evId.indexOf('_', pos)) !== -1) {
+            if (index.ids.has(evId.slice(0, idx))) return true;
+            pos = idx + 1;
+          }
+        }
+        return Boolean(normTitle && index.titles.has(normTitle));
+      }
+
       var baseId = evId && evId.indexOf('_') !== -1 ? evId.split('_')[0] : '';
-      var normTitle = safeTitle.toLowerCase().replace(/\s+/g, ' ');
       for (var i = 0; i < list.length; i++) {
         var entry = list[i];
         if (!entry) continue;
@@ -679,7 +763,6 @@
       var combined = (safeTitle + ' ' + safeNotes).trim();
 
       if (!combined) return noMatch();
-      if (isIgnoredByUserList(safeTitle, ignOpts)) return noMatch();
 
       if (
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
@@ -687,6 +770,8 @@
       ) {
         return noMatch();
       }
+
+      if (isIgnoredByUserList(safeTitle, ignOpts)) return noMatch();
 
       if (HARD_NON_PERSONAL_CONTEXT_RE.test(safeTitle)) {
         return noMatch();

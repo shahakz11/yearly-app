@@ -3,6 +3,8 @@ import { getGitHubToken, getYearlyConstants } from './google_auth.mjs';
 import { safeFetch, UrlValidationError } from './url_guard.mjs';
 
 const CHECK_EXTERNAL_URLS_CONCURRENCY = 5;
+const DEFAULT_CHECK_EXTERNAL_URLS_TIMEOUT_MS = 10_000;
+const HEAD_FALLBACK_STATUSES = new Set([405, 501]);
 
 function requireGitHubHeaders() {
   const token = getGitHubToken();
@@ -221,18 +223,45 @@ export async function githubListArtifactsForRun(runId) {
 }
 
 export async function checkExternalUrls(urls, fetchOptions = {}) {
+  const options = fetchOptions || {};
+  const { method: callerMethod, ...restFetchOptions } = options;
+  const hasExplicitMethod =
+    callerMethod !== undefined && callerMethod !== null && String(callerMethod).trim() !== '';
+  const initialMethod = hasExplicitMethod ? callerMethod : 'HEAD';
+  const totalTimeoutMs =
+    typeof restFetchOptions.timeoutMs === 'number' &&
+    Number.isFinite(restFetchOptions.timeoutMs) &&
+    restFetchOptions.timeoutMs > 0
+      ? restFetchOptions.timeoutMs
+      : DEFAULT_CHECK_EXTERNAL_URLS_TIMEOUT_MS;
+
   const results = await mapWithConcurrency(
     urls.slice(0, 20),
     CHECK_EXTERNAL_URLS_CONCURRENCY,
     async (url) => {
       const start = Date.now();
       try {
-        const { response: resp, finalUrl } = await safeFetch(url, {
-          method: 'GET',
+        let { response: resp, finalUrl } = await safeFetch(url, {
           headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
-          ...fetchOptions,
+          ...restFetchOptions,
+          method: initialMethod,
         });
         await resp.body?.cancel?.().catch(() => {});
+
+        if (!hasExplicitMethod && HEAD_FALLBACK_STATUSES.has(resp.status)) {
+          const remainingTimeoutMs = totalTimeoutMs - (Date.now() - start);
+          if (remainingTimeoutMs <= 0) {
+            throw new Error(`Request timed out after ${totalTimeoutMs}ms.`);
+          }
+          ({ response: resp, finalUrl } = await safeFetch(url, {
+            headers: { 'User-Agent': 'YearlyOpsMCP/1.0' },
+            ...restFetchOptions,
+            method: 'GET',
+            timeoutMs: remainingTimeoutMs,
+          }));
+          await resp.body?.cancel?.().catch(() => {});
+        }
+
         return {
           url,
           finalUrl,

@@ -2126,10 +2126,15 @@ function getUserRecipientReminderOverrides(userPropsMap) {
   return out;
 }
 
-function getRecipientReminderDays(recipientName, userPropsMap) {
+function getRecipientReminderDays(recipientName, userPropsMap, reminderOverridesMap) {
   var key = normalizeRecipientReminderKey(recipientName);
   if (!key) return null;
-  var overrides = getUserRecipientReminderOverrides(userPropsMap);
+  var overrides =
+    reminderOverridesMap &&
+    typeof reminderOverridesMap === 'object' &&
+    !Array.isArray(reminderOverridesMap)
+      ? reminderOverridesMap
+      : getUserRecipientReminderOverrides(userPropsMap);
   return Array.isArray(overrides[key]) && overrides[key].length > 0 ? overrides[key].slice() : null;
 }
 
@@ -2196,8 +2201,13 @@ function saveRecipientReminderDays(recipientName, reminderDays) {
   }
 }
 
-function resolveEffectiveReminderDays(recipientName, fallbackReminders, userPropsMap) {
-  var override = getRecipientReminderDays(recipientName, userPropsMap);
+function resolveEffectiveReminderDays(
+  recipientName,
+  fallbackReminders,
+  userPropsMap,
+  reminderOverridesMap
+) {
+  var override = getRecipientReminderDays(recipientName, userPropsMap, reminderOverridesMap);
   if (override && override.length > 0) {
     return override;
   }
@@ -3874,7 +3884,11 @@ function resolveReminderOptions(reminders, prefs, timeZone, options) {
     if (Array.isArray(prefsObj.recipientReminderDays)) {
       recipientOverride = sanitizeRecipientReminderDays(prefsObj.recipientReminderDays);
     } else if (typeof prefsObj.recipientName === 'string' && prefsObj.recipientName.trim()) {
-      recipientOverride = getRecipientReminderDays(prefsObj.recipientName, prefsObj.userPropsMap);
+      recipientOverride = getRecipientReminderDays(
+        prefsObj.recipientName,
+        prefsObj.userPropsMap,
+        prefsObj.reminderOverridesMap
+      );
     }
   }
   var list =
@@ -4314,10 +4328,22 @@ function enrichCalendarEvent(
   var recipientName = classification.recipientName || 'Friend';
   var celebrationType = classification.celebrationType || 'birthday';
   var occasionCategory = classification.occasionCategory || celebrationType;
+  var reminderOverridesMap =
+    opts.reminderOverridesMap &&
+    typeof opts.reminderOverridesMap === 'object' &&
+    !Array.isArray(opts.reminderOverridesMap)
+      ? opts.reminderOverridesMap
+      : opts.reminderPrefs &&
+          opts.reminderPrefs.reminderOverridesMap &&
+          typeof opts.reminderPrefs.reminderOverridesMap === 'object' &&
+          !Array.isArray(opts.reminderPrefs.reminderOverridesMap)
+        ? opts.reminderPrefs.reminderOverridesMap
+        : undefined;
   var reminderDays = resolveEffectiveReminderDays(
     recipientName,
     Array.isArray(customReminders) ? customReminders : getUserReminderSettings(),
-    opts.userProps || (opts.reminderPrefs && opts.reminderPrefs.userPropsMap)
+    opts.userProps || (opts.reminderPrefs && opts.reminderPrefs.userPropsMap),
+    reminderOverridesMap
   );
 
   var targetCalId = calendarId || event._calendarId || (cal && cal.id) || 'primary';
@@ -4343,7 +4369,7 @@ function enrichCalendarEvent(
   var enrichUserProps = opts.userProps || (opts.reminderPrefs && opts.reminderPrefs.userPropsMap);
   var enrichDeliveryZip =
     (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
-    resolveGasRecipientDeliveryZip(recipientName, enrichUserProps);
+    resolveGasRecipientDeliveryZip(recipientName, enrichUserProps, opts.profilesMap);
   var enrichedDescription = core.buildEnrichedEventDescription({
     recipientName: recipientName,
     celebrationType: celebrationType,
@@ -4361,12 +4387,15 @@ function enrichCalendarEvent(
 
   var preloadedGiftHistory = Array.isArray(opts.giftHistory) ? opts.giftHistory : undefined;
   var isSentForYear = isEventMarkedGiftSent(event, classification, preloadedGiftHistory);
-  var reminderPrefs =
+  var baseReminderPrefs =
     opts.reminderPrefs && typeof opts.reminderPrefs === 'object'
       ? opts.reminderPrefs
       : !isSentForYear
         ? getUserReminderPreferences(reminderDays)
         : null;
+  var reminderPrefs = baseReminderPrefs
+    ? Object.assign({}, baseReminderPrefs, { recipientReminderDays: reminderDays })
+    : null;
   var remindersPayload = isSentForYear
     ? null
     : buildPopupRemindersPayload(event, reminderDays, reminderPrefs, fallbackTimeZone);
@@ -18999,6 +19028,10 @@ function onSyncAllCelebrations(e) {
         ? syncObs.getGiftHistory()
         : [];
     var syncAffiliateId = getConfiguredFloristAffiliateId(core, syncUserProps, syncScriptProps);
+    var syncReminderOverrides = syncUserProps
+      ? getUserRecipientReminderOverrides(syncUserProps)
+      : undefined;
+    var syncProfilesMap = syncUserProps ? getGasRecipientProfilesMap(syncUserProps) : undefined;
     var syncApplyPrefs = {
       reminders: userReminderPrefs.reminders,
       remindersMuted: userReminderPrefs.remindersMuted,
@@ -19006,6 +19039,9 @@ function onSyncAllCelebrations(e) {
       reminderChannel: userReminderPrefs.reminderChannel,
       giftHistory: syncGiftHistory,
     };
+    if (syncReminderOverrides) {
+      syncApplyPrefs.reminderOverridesMap = syncReminderOverrides;
+    }
     if (weeklyAutoSyncEnabled && !isPagination) {
       ensureWeeklyTriggerInstalled(false, defaultTimeZone);
     }
@@ -19040,6 +19076,7 @@ function onSyncAllCelebrations(e) {
                 Object.assign({}, syncApplyPrefs, {
                   recipientName: item.classification && item.classification.recipientName,
                   userPropsMap: syncUserProps,
+                  reminderOverridesMap: syncReminderOverrides,
                 }),
                 itemTimeZone
               );
@@ -19105,8 +19142,11 @@ function onSyncAllCelebrations(e) {
                 reminderPrefs: Object.assign({}, userReminderPrefs, {
                   recipientName: item.classification && item.classification.recipientName,
                   userPropsMap: syncUserProps,
+                  reminderOverridesMap: syncReminderOverrides,
                 }),
                 userProps: syncUserProps,
+                reminderOverridesMap: syncReminderOverrides,
+                profilesMap: syncProfilesMap,
                 giftHistory: syncGiftHistory,
                 snapshotBatch: syncSnapshotBatch,
               }
@@ -19645,6 +19685,12 @@ function autoSyncWeeklyTrigger() {
         weeklyUserProps,
         weeklyScriptProps
       );
+      var weeklyReminderOverrides = weeklyUserProps
+        ? getUserRecipientReminderOverrides(weeklyUserProps)
+        : undefined;
+      var weeklyProfilesMap = weeklyUserProps
+        ? getGasRecipientProfilesMap(weeklyUserProps)
+        : undefined;
       var weeklyApplyPrefs = {
         reminders: weeklyReminderPrefs.reminders,
         remindersMuted: weeklyReminderPrefs.remindersMuted,
@@ -19652,6 +19698,9 @@ function autoSyncWeeklyTrigger() {
         reminderChannel: weeklyReminderPrefs.reminderChannel,
         giftHistory: weeklyGiftHistory,
       };
+      if (weeklyReminderOverrides) {
+        weeklyApplyPrefs.reminderOverridesMap = weeklyReminderOverrides;
+      }
 
       var weeklySnapshotBatch = new SnapshotBatchContext(weeklyUserProps);
       var scanResult;
@@ -19761,8 +19810,11 @@ function autoSyncWeeklyTrigger() {
                   reminderPrefs: Object.assign({}, weeklyReminderPrefs, {
                     recipientName: match.classification && match.classification.recipientName,
                     userPropsMap: weeklyUserProps,
+                    reminderOverridesMap: weeklyReminderOverrides,
                   }),
                   userProps: weeklyUserProps,
+                  reminderOverridesMap: weeklyReminderOverrides,
+                  profilesMap: weeklyProfilesMap,
                   giftHistory: weeklyGiftHistory,
                   snapshotBatch: weeklySnapshotBatch,
                 }

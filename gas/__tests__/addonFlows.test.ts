@@ -4475,4 +4475,296 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(descProjected).toEqual({ description: fullSharedEvent.description });
     });
   });
+
+  describe('Hoisted reminder overrides and sharded recipient profiles in batch sync', () => {
+    const buildShardedProfilesAndOverridesProps = () => {
+      const overrides: Record<string, number[]> = {};
+      for (let i = 0; i < 40; i++) {
+        overrides[`recipient ${i}`] = [14, 3];
+      }
+      const shard0: Record<string, any> = {};
+      const shard1: Record<string, any> = {};
+      const shard2: Record<string, any> = {};
+      for (let i = 0; i < 90; i++) {
+        const key = `recipient ${i}`;
+        const entry = {
+          deliveryZip: String(10000 + i),
+          relationship: 'friend',
+          updatedAt: 1700000000000 + i,
+        };
+        if (i < 30) shard0[key] = entry;
+        else if (i < 60) shard1[key] = entry;
+        else shard2[key] = entry;
+      }
+      const rawOverrides = JSON.stringify(overrides);
+      const rawShard0 = JSON.stringify(shard0);
+      const rawShard1 = JSON.stringify(shard1);
+      const rawShard2 = JSON.stringify(shard2);
+
+      const propsMap: Record<string, string> = {
+        autogifter_reminders: JSON.stringify([7, 1]),
+        autogifter_reminders_muted: 'false',
+        autogifter_alert_hour: '11',
+        autogifter_reminder_channel: 'popup',
+        autogifter_auto_enrich_on_sync: 'true',
+        autogifter_sync_window_days: '365',
+        autogifter_recipient_reminders: rawOverrides,
+        [AddOn.RECIPIENT_PROFILES_PROP_KEY]: rawShard0,
+        [AddOn.RECIPIENT_PROFILES_SHARD_PREFIX + '1']: rawShard1,
+        [AddOn.RECIPIENT_PROFILES_SHARD_PREFIX + '2']: rawShard2,
+        [AddOn.RECIPIENT_PROFILES_SHARD_COUNT_KEY]: '3',
+      };
+      for (let k = 0; k < 30; k++) {
+        propsMap[`autogifter_extra_key_${k}`] = `v_${k}`;
+      }
+      return { propsMap, rawOverrides, rawShard0, rawShard1, rawShard2 };
+    };
+
+    it('enriches 100 events with hoisted maps using at most 4 JSON.parse calls and 1 Object.keys(userProps) scan with identical output', () => {
+      const { propsMap } = buildShardedProfilesAndOverridesProps();
+      const cal = { id: 'primary', accessRole: 'owner', timeZone: 'America/New_York' };
+      const reminderPrefsBase = {
+        reminders: [7, 1],
+        remindersMuted: false,
+        alertHour: 11,
+        reminderChannel: 'popup',
+      };
+
+      const makeEvent = (i: number) => ({
+        id: `evt_hoist_${i}`,
+        summary: `Recipient ${i % 90}'s Birthday`,
+        description: '',
+        start: { date: '2026-11-15' },
+        end: { date: '2026-11-16' },
+        reminders: { useDefault: true },
+      });
+
+      const makeClassification = (i: number) => ({
+        isCelebration: true,
+        recipientName: `Recipient ${i % 90}`,
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+      });
+
+      // Baseline single-event unhoisted enrichment for representative events across all 3 shards
+      // and both overridden (<40) and default (>=40) reminder recipients
+      const sampleIndices = [0, 15, 39, 40, 65, 89];
+      const baselineOutputs: Record<number, { description: string; reminders: any }> = {};
+      for (const idx of sampleIndices) {
+        const evt = makeEvent(idx);
+        MockCalendarAdvancedService.addEvent('primary', evt);
+        const ok = AddOn.enrichCalendarEvent(
+          evt,
+          cal,
+          'primary',
+          evt.id,
+          makeClassification(idx),
+          '',
+          AutoGifterCore,
+          [7, 1],
+          null,
+          {
+            timeZone: 'America/New_York',
+            affiliateId: '2026097209',
+            reminderPrefs: Object.assign({}, reminderPrefsBase, {
+              recipientName: `Recipient ${idx % 90}`,
+              userPropsMap: propsMap,
+            }),
+            userProps: propsMap,
+            giftHistory: [],
+            snapshotBatch: { getSnapshot: () => null, stageSnapshot: () => {} },
+          }
+        );
+        expect(ok).toBe(true);
+        baselineOutputs[idx] = {
+          description: evt.description,
+          reminders: evt.reminders,
+        };
+      }
+
+      // Now run hoisted batch enrichment of 100 events and instrument JSON.parse + Object.keys
+      const origJsonParse = JSON.parse;
+      const origObjectKeys = Object.keys;
+      let jsonParseCount = 0;
+      let userPropsKeyScanCount = 0;
+
+      const parseSpy = jest.spyOn(JSON, 'parse').mockImplementation((...args: any[]) => {
+        jsonParseCount++;
+        return (origJsonParse as any).apply(JSON, args);
+      });
+      const keysSpy = jest.spyOn(Object, 'keys').mockImplementation((obj: any) => {
+        if (obj === propsMap) {
+          userPropsKeyScanCount++;
+        }
+        return origObjectKeys.call(Object, obj);
+      });
+
+      const hoistedEvents: Record<number, any> = {};
+      try {
+        const hoistedOverrides = AddOn.getUserRecipientReminderOverrides(propsMap);
+        const hoistedProfiles = AddOn.getGasRecipientProfilesMap(propsMap);
+        const snapshotBatch = { getSnapshot: () => null, stageSnapshot: () => {} };
+
+        for (let i = 0; i < 100; i++) {
+          const evt = makeEvent(i);
+          MockCalendarAdvancedService.addEvent('primary', evt);
+          const ok = AddOn.enrichCalendarEvent(
+            evt,
+            cal,
+            'primary',
+            evt.id,
+            makeClassification(i),
+            '',
+            AutoGifterCore,
+            [7, 1],
+            null,
+            {
+              timeZone: 'America/New_York',
+              affiliateId: '2026097209',
+              reminderPrefs: Object.assign({}, reminderPrefsBase, {
+                recipientName: `Recipient ${i % 90}`,
+                userPropsMap: propsMap,
+                reminderOverridesMap: hoistedOverrides,
+              }),
+              userProps: propsMap,
+              reminderOverridesMap: hoistedOverrides,
+              profilesMap: hoistedProfiles,
+              giftHistory: [],
+              snapshotBatch,
+            }
+          );
+          expect(ok).toBe(true);
+          hoistedEvents[i] = evt;
+        }
+      } finally {
+        parseSpy.mockRestore();
+        keysSpy.mockRestore();
+      }
+
+      expect(jsonParseCount).toBeLessThanOrEqual(4);
+      expect(userPropsKeyScanCount).toBe(1);
+
+      for (const idx of sampleIndices) {
+        expect(hoistedEvents[idx].description).toBe(baselineOutputs[idx].description);
+        expect(hoistedEvents[idx].reminders).toEqual(baselineOutputs[idx].reminders);
+      }
+      // Verify deliveryZip from shard 2 (recipient 65 -> zip 10065) is preserved in description
+      expect(hoistedEvents[65].description).toContain('10065');
+    });
+
+    it('autoSyncWeeklyTrigger hoists reminder overrides and sharded profiles once across 100 events', () => {
+      const { propsMap, rawOverrides, rawShard0, rawShard1, rawShard2 } =
+        buildShardedProfilesAndOverridesProps();
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperties(propsMap, false);
+
+      const futureDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      const y = futureDate.getUTCFullYear();
+      const m = String(futureDate.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(futureDate.getUTCDate()).padStart(2, '0');
+      const dateIso = `${y}-${m}-${d}`;
+      const nextDate = new Date(futureDate.getTime() + 24 * 60 * 60 * 1000);
+      const endIso = `${nextDate.getUTCFullYear()}-${String(nextDate.getUTCMonth() + 1).padStart(2, '0')}-${String(nextDate.getUTCDate()).padStart(2, '0')}`;
+
+      for (let i = 0; i < 100; i++) {
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_weekly_hoist_${i}`,
+          summary: `Recipient ${i % 90}'s Birthday`,
+          description: '',
+          start: { date: dateIso },
+          end: { date: endIso },
+          reminders: { useDefault: true },
+        });
+      }
+
+      const targetRaws = new Set([rawOverrides, rawShard0, rawShard1, rawShard2]);
+      const origJsonParse = JSON.parse;
+      let targetParseCount = 0;
+      const parseSpy = jest.spyOn(JSON, 'parse').mockImplementation((...args: any[]) => {
+        if (typeof args[0] === 'string' && targetRaws.has(args[0])) {
+          targetParseCount++;
+        }
+        return (origJsonParse as any).apply(JSON, args);
+      });
+
+      try {
+        const summary = AddOn.autoSyncWeeklyTrigger();
+        expect(summary.newlyEnriched).toBe(100);
+      } finally {
+        parseSpy.mockRestore();
+      }
+
+      expect(targetParseCount).toBe(4);
+      const patched0 = MockCalendarAdvancedService.Events.get('primary', 'evt_weekly_hoist_0');
+      const patched65 = MockCalendarAdvancedService.Events.get('primary', 'evt_weekly_hoist_65');
+      expect(patched0.description).toContain('10000');
+      expect(patched65.description).toContain('10065');
+    });
+
+    it('onSyncAllCelebrations hoists reminder overrides and sharded profiles for both enrichment and reminder reconciliation', () => {
+      const { propsMap, rawOverrides, rawShard0, rawShard1, rawShard2 } =
+        buildShardedProfilesAndOverridesProps();
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperties(propsMap, false);
+
+      const futureDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      const dateIso = `${futureDate.getUTCFullYear()}-${String(futureDate.getUTCMonth() + 1).padStart(2, '0')}-${String(futureDate.getUTCDate()).padStart(2, '0')}`;
+      const nextDate = new Date(futureDate.getTime() + 24 * 60 * 60 * 1000);
+      const endIso = `${nextDate.getUTCFullYear()}-${String(nextDate.getUTCMonth() + 1).padStart(2, '0')}-${String(nextDate.getUTCDate()).padStart(2, '0')}`;
+
+      // Seed 10 unenriched events + 5 already-enriched events that need reminder reconciliation
+      for (let i = 0; i < 10; i++) {
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_sync_new_${i}`,
+          summary: `Recipient ${i}'s Birthday`,
+          description: '',
+          start: { date: dateIso },
+          end: { date: endIso },
+          reminders: { useDefault: true },
+        });
+      }
+      for (let i = 10; i < 15; i++) {
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_sync_active_${i}`,
+          summary: `Recipient ${i}'s Birthday`,
+          description: '🎁 Yearly Auto-Gifter Active',
+          start: { date: dateIso },
+          end: { date: endIso },
+          reminders: { useDefault: true },
+        });
+      }
+
+      const targetRaws = new Set([rawOverrides, rawShard0, rawShard1, rawShard2]);
+      const origJsonParse = JSON.parse;
+      let targetParseCount = 0;
+      const parseSpy = jest.spyOn(JSON, 'parse').mockImplementation((...args: any[]) => {
+        if (typeof args[0] === 'string' && targetRaws.has(args[0])) {
+          targetParseCount++;
+        }
+        return (origJsonParse as any).apply(JSON, args);
+      });
+
+      try {
+        const resp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '365' } });
+        expect(resp).toBeDefined();
+      } finally {
+        parseSpy.mockRestore();
+      }
+
+      // 4 parses hoisted once before the loop in onSyncAllCelebrations + 4 parses hoisted once in buildSyncResultsCard = at most 8
+      // (without hoisting, 10 enriched * 6 + 5 reconciled * 2 + 4 = 74 parses)
+      expect(targetParseCount).toBeLessThanOrEqual(8);
+    });
+
+    it('falls back safely to live reads when optional pre-parsed maps are omitted', () => {
+      const { propsMap } = buildShardedProfilesAndOverridesProps();
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperties(propsMap, false);
+
+      expect(AddOn.getRecipientReminderDays('Recipient 5')).toEqual([14, 3]);
+      expect(AddOn.resolveEffectiveReminderDays('Recipient 5', [7, 1])).toEqual([14, 3]);
+      expect(AddOn.resolveEffectiveReminderDays('Recipient 55', [7, 1])).toEqual([7, 1]);
+      expect(AddOn.getGasRecipientProfile('Recipient 65')?.deliveryZip).toBe('10065');
+    });
+  });
 });
