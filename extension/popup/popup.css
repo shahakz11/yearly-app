@@ -335,9 +335,9 @@ body {
 }
 
 .sync-feedback.info {
-  background: #e0f2fe;
-  color: #0369a1;
-  border: 1px solid #bae6fd;
+  background: var(--popup-surface-muted);
+  color: var(--popup-text-secondary);
+  border: 1px solid var(--popup-border-strong);
 }
 
 .sync-feedback.warning {
@@ -3484,9 +3484,9 @@ textarea:focus-visible,
 
   .sync-feedback.info,
   .feedback-box.info {
-    background: rgba(12, 74, 110, 0.55);
-    color: #bae6fd;
-    border-color: rgba(56, 189, 248, 0.4);
+    background: var(--yearly-dark-surface-muted);
+    color: var(--yearly-dark-text-secondary);
+    border-color: var(--yearly-dark-border-strong);
   }
 
   .sync-feedback.warning {
@@ -4703,23 +4703,24 @@ textarea:focus-visible,
 
 .data-backup-export-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .btn-backup-outline {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 7px 6px;
   border-radius: 8px;
   background: var(--popup-surface, #ffffff);
   border: 1px solid var(--popup-border-strong, #e5bdbe);
   color: var(--popup-text-primary, #131b2e);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -5242,9 +5243,9 @@ textarea:focus-visible,
 }
 
 .gift-tracker-status-pill--thanked {
-  background: var(--popup-status-thanked-bg, #e0e7ff);
-  color: var(--popup-status-thanked-text, #3730a3);
-  border-color: var(--popup-status-thanked-border, transparent);
+  background: var(--yearly-milestone-bg);
+  color: var(--yearly-milestone-text);
+  border-color: var(--yearly-milestone-border);
 }
 
 .gift-tracker-tracking-actions {
@@ -6510,9 +6511,9 @@ textarea:focus-visible,
   margin-top: 3px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  color: #0369a1;
+  background: var(--popup-surface-muted);
+  border: 1px solid var(--popup-border-strong);
+  color: var(--popup-text-secondary);
   font-size: 10px;
   font-weight: 600;
   width: fit-content;
@@ -7295,9 +7296,9 @@ body.full-tab-mode .import-dropzone {
   }
 
   .card-custom-reminders-pill {
-    background: rgba(3, 105, 161, 0.25);
-    border-color: rgba(56, 189, 248, 0.4);
-    color: #bae6fd;
+    background: var(--yearly-dark-surface-muted);
+    border-color: var(--yearly-dark-border-strong);
+    color: var(--yearly-dark-text-secondary);
   }
 
   .btn-unsnooze-card {

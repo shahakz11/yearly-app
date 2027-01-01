@@ -13,34 +13,6 @@
 // 1. CardService Mocks
 // ==========================================
 
-export class MockDatePicker {
-  type = 'DatePicker';
-  fieldName = '';
-  title = '';
-  valueInMsSinceEpoch: number | null = null;
-  onChangeAction: any = null;
-
-  setFieldName(name: string) {
-    this.fieldName = name;
-    return this;
-  }
-
-  setTitle(title: string) {
-    this.title = title;
-    return this;
-  }
-
-  setValueInMsSinceEpoch(ms: number) {
-    this.valueInMsSinceEpoch = ms;
-    return this;
-  }
-
-  setOnChangeAction(action: any) {
-    this.onChangeAction = action;
-    return this;
-  }
-}
-
 export class MockCardService {
   static Icon = {
     STAR: 'STAR',
@@ -319,6 +291,7 @@ export class MockDecoratedText {
   private wrapText = false;
   private onClickAction: any = null;
   private openLink: any = null;
+  private button: any = null;
 
   setTopLabel(l: string) {
     this.topLabel = l;
@@ -350,6 +323,11 @@ export class MockDecoratedText {
     return this;
   }
 
+  setButton(button: any) {
+    this.button = button;
+    return this;
+  }
+
   build() {
     return {
       type: 'DecoratedText',
@@ -365,6 +343,49 @@ export class MockDecoratedText {
         this.openLink && typeof this.openLink.build === 'function'
           ? this.openLink.build()
           : this.openLink,
+      button:
+        this.button && typeof this.button.build === 'function' ? this.button.build() : this.button,
+    };
+  }
+}
+
+export class MockDatePicker {
+  type = 'DatePicker';
+  fieldName = '';
+  title = '';
+  valueInMsSinceEpoch: number | null = null;
+  onChangeAction: any = null;
+
+  setFieldName(name: string) {
+    this.fieldName = name;
+    return this;
+  }
+
+  setTitle(title: string) {
+    this.title = title;
+    return this;
+  }
+
+  setValueInMsSinceEpoch(ms: number) {
+    this.valueInMsSinceEpoch = ms;
+    return this;
+  }
+
+  setOnChangeAction(action: any) {
+    this.onChangeAction = action;
+    return this;
+  }
+
+  build() {
+    return {
+      type: 'DatePicker',
+      fieldName: this.fieldName,
+      title: this.title,
+      valueInMsSinceEpoch: this.valueInMsSinceEpoch,
+      onChangeAction:
+        this.onChangeAction && typeof this.onChangeAction.build === 'function'
+          ? this.onChangeAction.build()
+          : this.onChangeAction,
     };
   }
 }

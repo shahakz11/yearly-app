@@ -1021,7 +1021,10 @@
         eventDate: String(payload.eventDate || '').trim(),
         year: resolveEventYear(payload),
         giftName: String(payload.giftName || '').trim(),
-        brand: String(payload.brand || 'FloristOne').trim(),
+        brand:
+          payload && payload.brand !== undefined && payload.brand !== null
+            ? String(payload.brand).trim()
+            : '',
         timestamp: new Date().toISOString(),
         status: 'sent',
       };
@@ -3487,8 +3490,8 @@
         '.autogifter-addressless-budget-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }',
         '.autogifter-addressless-chip { appearance: none; padding: 9px 6px; border-radius: 8px; border: 1px solid var(--ag-addressless-border); background: var(--ag-surface-bg); color: var(--ag-text-primary); font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; }',
         '.autogifter-addressless-chip.active { border-color: var(--ag-addressless-active-border); background: var(--ag-addressless-active-bg); color: var(--ag-addressless-active-text); }',
-        '.autogifter-btn-addressless-cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; box-sizing: border-box; padding: 11px 16px; border-radius: 9px; background: var(--yearly-rose-primary); color: #ffffff; font-size: 13px; font-weight: 600; text-decoration: none; }',
-        '.autogifter-btn-addressless-cta:hover { background: var(--yearly-rose-hover); }',
+        '.autogifter-btn-addressless-cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; box-sizing: border-box; padding: 11px 16px; border-radius: 9px; background: var(--ag-cta-bg); color: var(--ag-cta-text); font-size: 13px; font-weight: 600; text-decoration: none; }',
+        '.autogifter-btn-addressless-cta:hover { background: var(--ag-cta-bg-hover); }',
         '.autogifter-btn-copy, .autogifter-btn-whatsapp, .autogifter-btn-email { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }',
         '.autogifter-btn-copy { background: var(--ag-surface-bg); color: var(--ag-text-primary); border: 1px solid var(--ag-border-strong); }',
         '.autogifter-btn-copy:hover { background: var(--ag-surface-muted); }',
@@ -3870,9 +3873,13 @@
         }
       }
 
+      var initialIsNorthAmerica =
+        core && typeof core.isNorthAmericaRegion === 'function'
+          ? core.isNorthAmericaRegion(activeRegion)
+          : activeRegion === 'US' || activeRegion === 'CA';
       var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
-      var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
-      var selectedItemId = selectedItem ? selectedItem.id : 'B07';
+      var selectedItem = initialIsNorthAmerica && bestsellers.length > 0 ? bestsellers[0] : null;
+      var selectedItemId = selectedItem ? selectedItem.id : initialIsNorthAmerica ? 'B07' : '';
       var selectedPartner = null;
       var activeTab = 'all';
       var activeBudget = 'all';
@@ -3981,6 +3988,63 @@
         if (bouquetCheckoutCopyBar) bouquetCheckoutCopyBar.sync();
       }
 
+      function isModalNorthAmericaRegion() {
+        return core && typeof core.isNorthAmericaRegion === 'function'
+          ? core.isNorthAmericaRegion(activeRegion)
+          : activeRegion === 'US' || activeRegion === 'CA';
+      }
+
+      function isUsFloralBrandLabel(value) {
+        return /florist\s*one/i.test(String(value || ''));
+      }
+
+      function resolveModalGiftAttribution(overrideGiftName, opts) {
+        var options = opts || {};
+        var isNA = isModalNorthAmericaRegion();
+        var explicitName =
+          overrideGiftName !== undefined && overrideGiftName !== null
+            ? String(overrideGiftName).trim()
+            : '';
+
+        if (selectedPartner && selectedPartner.name) {
+          var partnerName = String(selectedPartner.name).trim();
+          return {
+            giftName: explicitName || partnerName,
+            brand: partnerName || 'Digital Gift',
+          };
+        }
+
+        if (!isNA) {
+          var safeIntlName = isUsFloralBrandLabel(explicitName) ? '' : explicitName;
+          return {
+            giftName: safeIntlName,
+            brand: 'Digital Gift',
+          };
+        }
+
+        if (activeTab === 'giftcards' && !options.isFloralOrder) {
+          return {
+            giftName: explicitName,
+            brand: 'Digital Gift',
+          };
+        }
+
+        if (selectedItem || options.isFloralOrder) {
+          var floralName =
+            explicitName ||
+            (selectedItem && selectedItem.name ? String(selectedItem.name).trim() : '');
+          return {
+            giftName: floralName,
+            brand: 'FloristOne',
+          };
+        }
+
+        return {
+          giftName: explicitName,
+          brand: '',
+        };
+      }
+
       function showQuickLogPrompt(bouquetName) {
         if (pinnedCheckoutCopyBar) {
           pinnedCheckoutCopyBar.sync();
@@ -4007,6 +4071,9 @@
           if (metadataResolvePromise) {
             await metadataResolvePromise;
           }
+          var attribution = resolveModalGiftAttribution(bouquetName || '', {
+            isFloralOrder: isModalNorthAmericaRegion() && !selectedPartner,
+          });
           modalSentRecord = await markGiftSentFromModal({
             eventId: modalEventState.id,
             rawEventId: rawDomEventIdParam,
@@ -4015,8 +4082,8 @@
             recipientName: recipientName,
             celebrationType: celebrationType,
             eventDate: modalEventState.date || eventDateParam,
-            giftName: bouquetName || '',
-            brand: 'FloristOne',
+            giftName: attribution.giftName,
+            brand: attribution.brand,
           });
           quickLogPrompt.classList.add('autogifter-panel-hidden');
           renderGiftStatusBar();
@@ -4033,7 +4100,12 @@
           giftStatusBar.classList.add('is-sent');
           var sentText = document.createElement('span');
           sentText.className = 'autogifter-gift-status-text';
-          var sentDetail = modalSentRecord.giftName || modalSentRecord.brand || '';
+          var isNA = isModalNorthAmericaRegion();
+          var rawGiftName = String(modalSentRecord.giftName || '').trim();
+          var rawBrand = String(modalSentRecord.brand || '').trim();
+          var visibleGiftName = !isNA && isUsFloralBrandLabel(rawGiftName) ? '' : rawGiftName;
+          var visibleBrand = !isNA && isUsFloralBrandLabel(rawBrand) ? '' : rawBrand;
+          var sentDetail = visibleGiftName || visibleBrand || '';
           sentText.textContent = sentDetail
             ? '✓ Gift Sent · Reminders paused · ' + sentDetail
             : '✓ Gift Sent · Reminders paused';
@@ -4085,6 +4157,7 @@
             if (metadataResolvePromise) {
               await metadataResolvePromise;
             }
+            var attribution = resolveModalGiftAttribution();
             modalSentRecord = await markGiftSentFromModal({
               eventId: modalEventState.id,
               rawEventId: rawDomEventIdParam,
@@ -4093,8 +4166,8 @@
               recipientName: recipientName,
               celebrationType: celebrationType,
               eventDate: modalEventState.date || eventDateParam,
-              giftName: selectedItem && selectedItem.name ? selectedItem.name : '',
-              brand: 'FloristOne',
+              giftName: attribution.giftName,
+              brand: attribution.brand,
             });
             quickLogPrompt.classList.add('autogifter-panel-hidden');
             renderGiftStatusBar();
@@ -5979,7 +6052,9 @@
           selectedItem = null;
           selectedItemId = '';
           activeTab = 'giftcards';
+          quickLogPrompt.classList.add('autogifter-panel-hidden');
         }
+        renderGiftStatusBar();
         renderCatalog();
         updateTabVisibility();
         updateShareLinks();

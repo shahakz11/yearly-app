@@ -99,12 +99,6 @@
   all: initial;
   position: fixed;
   z-index: 2147483647;
-  --ag-token-rose-primary: var(--yearly-rose-primary);
-  --ag-token-slate-neutral: var(--yearly-slate-neutral);
-  --ag-token-rose-accent: var(--yearly-text-rose-accent, #be123c);
-  --ag-token-whatsapp-bg: var(--yearly-whatsapp-bg, #117a3e);
-  --ag-token-whatsapp-fg: var(--yearly-whatsapp-fg, #ffffff);
-  --ag-token-text-muted: var(--yearly-text-muted, #475569);
 }
 
 /* 3. Scoped visually hidden utility for polite live-region announcements on host pages */
