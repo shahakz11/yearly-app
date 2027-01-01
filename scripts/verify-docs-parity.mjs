@@ -201,6 +201,21 @@ export function shortScopeName(scopeUri) {
   return String(scopeUri || '').replace(/^https:\/\/www\.googleapis\.com\/auth\//, '');
 }
 
+export function extractReferencedSourcePaths(markdown) {
+  const paths = new Set();
+  const backtickRe = /`([^`\r\n]+)`/g;
+  let match;
+  while ((match = backtickRe.exec(String(markdown || ''))) !== null) {
+    const raw = match[1].trim();
+    if (!raw || /[{}\s*?]/.test(raw)) continue;
+    const normalized = raw.replace(/[#:]L?\d+(?:-L?\d+)?$/i, '');
+    if (/^(?:gas|shared)\/[A-Za-z0-9._/-]+$/.test(normalized) && !normalized.endsWith('/')) {
+      paths.add(normalized);
+    }
+  }
+  return [...paths];
+}
+
 export function extractTableFirstColumnByAriaLabel(html, ariaLabel) {
   const escapedLabel = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regionRe = new RegExp(
@@ -953,7 +968,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       }
     }
 
-    // 6e. marketing-kit/gwm-store-listing.md Section 1 App Title & Section 4/5 GAS OAuth scope parity
+    // 6e. Marketplace review docs parity (marketing-kit/gwm-store-listing.md & internal-docs/OAUTH_SCOPE_JUSTIFICATION.md)
     const gwmListingPath = path.join(repoRoot, 'marketing-kit', 'gwm-store-listing.md');
     if (fs.existsSync(gwmListingPath)) {
       const gwmMarkdown = fs.readFileSync(gwmListingPath, 'utf8');
@@ -1126,6 +1141,38 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
             `marketing-kit/gwm-store-listing.md: Section 5 declared scope count matches gas/appsscript.json (${gasScopes.length})`
           );
         }
+      }
+    }
+
+    const marketplaceReviewDocs = [
+      'marketing-kit/gwm-store-listing.md',
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md',
+    ];
+    for (const relDocPath of marketplaceReviewDocs) {
+      const docPath = path.join(repoRoot, relDocPath);
+      if (!fs.existsSync(docPath)) {
+        continue;
+      }
+      const docContent = fs.readFileSync(docPath, 'utf8');
+      const staleHits = STALE_SYNC_PATTERNS.filter(({ pattern }) => pattern.test(docContent)).map(
+        ({ name }) => name
+      );
+      if (staleHits.length === 0) {
+        pass(`${relDocPath}: contains no stale 30-day sync window claims`);
+      } else {
+        fail(`${relDocPath}: contains stale sync claim(s): ${staleHits.join(', ')}`);
+      }
+
+      const referencedPaths = extractReferencedSourcePaths(docContent);
+      const missingPaths = referencedPaths.filter(
+        (refPath) => !fs.existsSync(path.join(repoRoot, refPath))
+      );
+      if (missingPaths.length === 0) {
+        pass(
+          `${relDocPath}: all ${referencedPaths.length} referenced gas/ and shared/ source path(s) exist`
+        );
+      } else {
+        fail(`${relDocPath}: references missing source file path(s): ${missingPaths.join(', ')}`);
       }
     }
   }

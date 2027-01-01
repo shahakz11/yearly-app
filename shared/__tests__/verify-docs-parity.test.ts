@@ -23,8 +23,12 @@ function createTempRepoCopy(): string {
     'README.md',
     'extension/manifest.json',
     'gas/appsscript.json',
+    'gas/AddOn.js',
+    'gas/ReminderHelper.js',
+    'shared/CoreEngine.js',
     'marketing-kit/cws-store-listing.md',
     'marketing-kit/gwm-store-listing.md',
+    'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md',
   ];
   for (const rel of files) {
     const src = path.join(REPO_ROOT, rel);
@@ -93,6 +97,18 @@ describe('verify-docs-parity.mjs', () => {
     );
     expect(res.stdout).toContain(
       'marketing-kit/gwm-store-listing.md: Section 5 declared scope count matches gas/appsscript.json (6)'
+    );
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md: contains no stale 30-day sync window claims'
+    );
+    expect(res.stdout).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: contains no stale 30-day sync window claims'
+    );
+    expect(res.stdout).toContain(
+      'marketing-kit/gwm-store-listing.md: all 3 referenced gas/ and shared/ source path(s) exist'
+    );
+    expect(res.stdout).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: all 3 referenced gas/ and shared/ source path(s) exist'
     );
   });
 
@@ -646,6 +662,66 @@ describe('verify-docs-parity.mjs', () => {
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain(
       'docs/index.html: comparison table exposes raw storage API name(s): localStorage, chrome.storage.sync'
+    );
+  });
+
+  it('exits non-zero when Marketplace review docs contain stale 30-day sync claims', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const gwmContent = fs.readFileSync(gwmPath, 'utf8');
+    const mutatedGwm = gwmContent.replace(
+      'across a 365-day Workspace scan window',
+      'across the next 30 days'
+    );
+    expect(mutatedGwm).not.toBe(gwmContent);
+    fs.writeFileSync(gwmPath, mutatedGwm, 'utf8');
+
+    const oauthPath = path.join(tmpRepo, 'internal-docs', 'OAUTH_SCOPE_JUSTIFICATION.md');
+    const oauthContent = fs.readFileSync(oauthPath, 'utf8');
+    const mutatedOauth = oauthContent.replace(
+      'across a 365-day Workspace scan window',
+      'with a 30-day lookahead'
+    );
+    expect(mutatedOauth).not.toBe(oauthContent);
+    fs.writeFileSync(oauthPath, mutatedOauth, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: contains stale sync claim(s): next 30 days'
+    );
+    expect(res.stderr).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: contains stale sync claim(s): 30-day lookahead'
+    );
+  });
+
+  it('exits non-zero when Marketplace review docs cite deleted source files', () => {
+    const tmpRepo = createTempRepoCopy();
+    tempDirs.push(tmpRepo);
+
+    const gwmPath = path.join(tmpRepo, 'marketing-kit', 'gwm-store-listing.md');
+    const gwmContent = fs.readFileSync(gwmPath, 'utf8');
+    const mutatedGwm = gwmContent.replace('`shared/CoreEngine.js`', '`gas/CoreEngine.js`');
+    expect(mutatedGwm).not.toBe(gwmContent);
+    fs.writeFileSync(gwmPath, mutatedGwm, 'utf8');
+
+    const oauthPath = path.join(tmpRepo, 'internal-docs', 'OAUTH_SCOPE_JUSTIFICATION.md');
+    const oauthContent = fs.readFileSync(oauthPath, 'utf8');
+    const mutatedOauth = oauthContent
+      .replace('`shared/CoreEngine.js`', '`gas/CoreEngine.js`')
+      .replace('in `gas/AddOn.js` to scan', 'in `gas/AddOn.js` and `gas/WebApp.js` to scan');
+    expect(mutatedOauth).not.toBe(oauthContent);
+    fs.writeFileSync(oauthPath, mutatedOauth, 'utf8');
+
+    const res = runParityScript(DOCS_DIR, tmpRepo);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain(
+      'marketing-kit/gwm-store-listing.md: references missing source file path(s): gas/CoreEngine.js'
+    );
+    expect(res.stderr).toContain(
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md: references missing source file path(s): gas/CoreEngine.js, gas/WebApp.js'
     );
   });
 });
