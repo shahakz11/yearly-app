@@ -368,6 +368,7 @@ var badgeUpdateSequence = 0;
 var inFlightBadgeRecalcPromise = null;
 var badgeRecalcDirty = false;
 var pendingBadgeRecalcStorageOverride = undefined;
+var pendingBadgeRecalcOptions = undefined;
 var badgeRecalcTrailingPromise = null;
 var badgeRecalcTrailingResolve = null;
 var badgeRecalcMicrotaskScheduled = false;
@@ -448,17 +449,41 @@ async function runBackgroundStorageTask(phase, operation, fallbackValue, fn) {
   }
 }
 
-async function executeToolbarBadgeRecalculation(storageOverride) {
+function isValidSnoozedEventsMap(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+async function executeToolbarBadgeRecalculation(storageOverride, options) {
   var runToken = ++badgeUpdateSequence;
   var storage = resolveBackgroundStorage(storageOverride);
+  var opts = options && typeof options === 'object' ? options : {};
+  var settings = null;
+  if (storage && typeof storage.getSettings === 'function') {
+    settings = await runBackgroundStorageTask(
+      'recalculateToolbarBadge',
+      'getSettings',
+      null,
+      function () {
+        return storage.getSettings();
+      }
+    );
+  }
 
-  var eventsPromise = getCachedCelebrationsFromLocal(storage);
-  var settingsPromise =
-    storage && typeof storage.getSettings === 'function'
-      ? runBackgroundStorageTask('recalculateToolbarBadge', 'getSettings', null, function () {
-          return storage.getSettings();
-        })
-      : Promise.resolve(null);
+  if (runToken < badgeUpdateSequence) {
+    return;
+  }
+
+  if (settings && (settings.showBadge === false || settings.remindersMuted === true)) {
+    updateToolbarBadge([], settings, {
+      storage: storage,
+      sequenceToken: runToken,
+    });
+    return;
+  }
+
+  var eventsPromise = Promise.resolve(getCachedCelebrationsFromLocal(storage)).catch(function () {
+    return [];
+  });
   var giftHistoryPromise =
     storage && typeof storage.getCelebrationHistory === 'function'
       ? runBackgroundStorageTask(
@@ -476,24 +501,30 @@ async function executeToolbarBadgeRecalculation(storageOverride) {
           return storage.getIgnoredEvents();
         })
       : Promise.resolve([]);
-  var snoozedEventsPromise =
-    storage && typeof storage.clearExpiredSnoozes === 'function'
-      ? runBackgroundStorageTask(
-          'recalculateToolbarBadge',
-          'clearExpiredSnoozes',
-          function () {
-            return getSnoozedEventsFromLocal(storage);
-          },
-          async function () {
-            var pruned = await storage.clearExpiredSnoozes(Date.now());
-            return (pruned && pruned.remaining) || {};
-          }
-        )
-      : getSnoozedEventsFromLocal(storage);
+  var snoozedEventsPromise;
+  if (isValidSnoozedEventsMap(opts.snoozedEvents)) {
+    snoozedEventsPromise = Promise.resolve(opts.snoozedEvents);
+  } else if (storage && typeof storage.clearExpiredSnoozes === 'function') {
+    snoozedEventsPromise = runBackgroundStorageTask(
+      'recalculateToolbarBadge',
+      'clearExpiredSnoozes',
+      function () {
+        return getSnoozedEventsFromLocal(storage);
+      },
+      async function () {
+        var pruned = await storage.clearExpiredSnoozes(Date.now());
+        if (pruned && isValidSnoozedEventsMap(pruned.remaining)) {
+          return pruned.remaining;
+        }
+        return getSnoozedEventsFromLocal(storage);
+      }
+    );
+  } else {
+    snoozedEventsPromise = getSnoozedEventsFromLocal(storage);
+  }
 
   var results = await Promise.all([
     eventsPromise,
-    settingsPromise,
     giftHistoryPromise,
     ignoredEventsPromise,
     snoozedEventsPromise,
@@ -503,10 +534,10 @@ async function executeToolbarBadgeRecalculation(storageOverride) {
     return;
   }
 
-  updateToolbarBadge(results[0], results[1], {
-    giftHistory: results[2],
-    ignoredEvents: results[3],
-    snoozedEvents: results[4],
+  updateToolbarBadge(results[0], settings, {
+    giftHistory: results[1],
+    ignoredEvents: results[2],
+    snoozedEvents: results[3],
     storage: storage,
     sequenceToken: runToken,
   });
@@ -529,12 +560,13 @@ function resolvePendingBadgeCoalesce(targetPromise) {
   }
 }
 
-function startSingleFlightBadgeRecalc(storageOverride) {
+function startSingleFlightBadgeRecalc(storageOverride, options) {
   if (inFlightBadgeRecalcPromise) {
     badgeRecalcDirty = true;
     if (storageOverride !== undefined) {
       pendingBadgeRecalcStorageOverride = storageOverride;
     }
+    pendingBadgeRecalcOptions = options !== undefined ? options : undefined;
     if (!badgeRecalcTrailingPromise) {
       badgeRecalcTrailingPromise = new Promise(function (resolve) {
         badgeRecalcTrailingResolve = resolve;
@@ -545,11 +577,12 @@ function startSingleFlightBadgeRecalc(storageOverride) {
 
   var runPromise = (async function () {
     var currentOverride = storageOverride;
+    var currentOptions = options;
     var activeTrailingResolve = null;
     try {
       while (true) {
         try {
-          await executeToolbarBadgeRecalculation(currentOverride);
+          await executeToolbarBadgeRecalculation(currentOverride, currentOptions);
         } catch (err) {
           reportBackgroundIssue(
             'ERROR',
@@ -570,6 +603,8 @@ function startSingleFlightBadgeRecalc(storageOverride) {
         badgeRecalcDirty = false;
         currentOverride = pendingBadgeRecalcStorageOverride;
         pendingBadgeRecalcStorageOverride = undefined;
+        currentOptions = pendingBadgeRecalcOptions;
+        pendingBadgeRecalcOptions = undefined;
         activeTrailingResolve = badgeRecalcTrailingResolve;
         badgeRecalcTrailingPromise = null;
         badgeRecalcTrailingResolve = null;
@@ -592,6 +627,7 @@ function scheduleToolbarBadgeRecalculation(storageOverride) {
   if (storageOverride !== undefined) {
     pendingBadgeRecalcStorageOverride = storageOverride;
   }
+  pendingBadgeRecalcOptions = undefined;
   if (inFlightBadgeRecalcPromise) {
     return startSingleFlightBadgeRecalc(storageOverride);
   }
@@ -609,23 +645,26 @@ function scheduleToolbarBadgeRecalculation(storageOverride) {
       badgeRecalcMicrotaskScheduled = false;
       var overrideToUse = pendingBadgeRecalcStorageOverride;
       pendingBadgeRecalcStorageOverride = undefined;
-      var runPromise = startSingleFlightBadgeRecalc(overrideToUse);
+      var optionsToUse = pendingBadgeRecalcOptions;
+      pendingBadgeRecalcOptions = undefined;
+      var runPromise = startSingleFlightBadgeRecalc(overrideToUse, optionsToUse);
       resolvePendingBadgeCoalesce(runPromise);
     });
   }
   return badgeRecalcCoalescePromise;
 }
 
-function recalculateToolbarBadge(storageOverride) {
+function recalculateToolbarBadge(storageOverride, options) {
   if (badgeRecalcMicrotaskScheduled) {
     var overrideToUse =
       storageOverride !== undefined ? storageOverride : pendingBadgeRecalcStorageOverride;
     pendingBadgeRecalcStorageOverride = undefined;
-    var runPromise = startSingleFlightBadgeRecalc(overrideToUse);
+    pendingBadgeRecalcOptions = undefined;
+    var runPromise = startSingleFlightBadgeRecalc(overrideToUse, options);
     resolvePendingBadgeCoalesce(runPromise);
     return runPromise;
   }
-  return startSingleFlightBadgeRecalc(storageOverride);
+  return startSingleFlightBadgeRecalc(storageOverride, options);
 }
 
 function resolveNowMs(nowMs) {
@@ -1153,6 +1192,7 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
   var storage = resolveBackgroundStorage(storageOverride);
   var chromeStorage = getChromeStorage();
   var wokenRecords = [];
+  var preloadedSnoozedEvents = null;
 
   if (storage && typeof storage.clearExpiredSnoozes === 'function') {
     var pruned = await runBackgroundStorageTask(
@@ -1163,6 +1203,9 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
         return storage.clearExpiredSnoozes(ts, alarmName);
       }
     );
+    if (pruned && isValidSnoozedEventsMap(pruned.remaining)) {
+      preloadedSnoozedEvents = pruned.remaining;
+    }
     if (pruned && Array.isArray(pruned.clearedRecords)) {
       wokenRecords = pruned.clearedRecords;
     } else if (pruned && Array.isArray(pruned.clearedKeys)) {
@@ -1202,10 +1245,14 @@ async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
             });
           }
         }
+        preloadedSnoozedEvents = currentMap;
       }
     );
   }
-  await recalculateToolbarBadge(storageOverride);
+  await recalculateToolbarBadge(
+    storageOverride,
+    preloadedSnoozedEvents ? { snoozedEvents: preloadedSnoozedEvents } : undefined
+  );
 
   if (wokenRecords.length === 0) return;
 

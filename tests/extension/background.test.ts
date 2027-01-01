@@ -3413,4 +3413,313 @@ describe('Startup/alarm sync gating and stale sync state recovery (extension/bac
       expect(setBadgeText).toHaveBeenLastCalledWith({ text: '' });
     });
   });
+
+  describe('Settings-gated badge refresh and parallel storage reads', () => {
+    let bg: any;
+
+    beforeEach(() => {
+      bg = loadBackground();
+    });
+
+    it.each([
+      { label: 'showBadge === false', settings: { showBadge: false, remindersMuted: false } },
+      { label: 'remindersMuted === true', settings: { showBadge: true, remindersMuted: true } },
+    ])(
+      'returns early after getSettings and clears badge without extra storage reads when $label',
+      async ({ settings }) => {
+        env.chrome.action._badgeText = '3';
+        env.chrome.storage._localMap.autogifter_cached_celebrations = [
+          { id: 'ev-muted-1', calendarId: 'primary', daysUntil: 1 },
+        ];
+        const localGetSpy = jest.spyOn(env.chrome.storage.local, 'get');
+        const setBadgeTextSpy = jest.spyOn(env.chrome.action, 'setBadgeText');
+
+        const gatedStorage = {
+          getSettings: jest.fn().mockResolvedValue(settings),
+          getCachedCelebrationsAsync: jest.fn().mockResolvedValue([]),
+          getCelebrationHistory: jest.fn().mockResolvedValue([]),
+          getIgnoredEvents: jest.fn().mockResolvedValue([]),
+          clearExpiredSnoozes: jest.fn().mockResolvedValue({ remaining: {} }),
+          getSnoozedEvents: jest.fn().mockResolvedValue({}),
+        };
+
+        await bg.recalculateToolbarBadge(gatedStorage);
+
+        expect(gatedStorage.getSettings).toHaveBeenCalledTimes(1);
+        expect(setBadgeTextSpy).toHaveBeenCalledWith({ text: '' });
+        expect(env.chrome.action._badgeText).toBe('');
+        expect(localGetSpy).not.toHaveBeenCalled();
+        expect(gatedStorage.getCachedCelebrationsAsync).not.toHaveBeenCalled();
+        expect(gatedStorage.getCelebrationHistory).not.toHaveBeenCalled();
+        expect(gatedStorage.getIgnoredEvents).not.toHaveBeenCalled();
+        expect(gatedStorage.clearExpiredSnoozes).not.toHaveBeenCalled();
+        expect(gatedStorage.getSnoozedEvents).not.toHaveBeenCalled();
+      }
+    );
+
+    it('starts celebrations, gift history, ignored events, and clearExpiredSnoozes in the same event-loop turn via Promise.all', async () => {
+      type Deferred<T> = { promise: Promise<T>; resolve: (val: T) => void };
+      const createDeferred = <T>(): Deferred<T> => {
+        let resolve!: (val: T) => void;
+        const promise = new Promise<T>((r) => {
+          resolve = r;
+        });
+        return { promise, resolve };
+      };
+
+      const settingsDeferred = createDeferred<any>();
+      const historyDeferred = createDeferred<any[]>();
+      const ignoredDeferred = createDeferred<any[]>();
+      const snoozeDeferred = createDeferred<any>();
+      let localGetCallback: ((res: any) => void) | null = null;
+
+      env.chrome.storage.local.get = jest.fn((_keys: any, cb?: (res: any) => void) => {
+        localGetCallback = cb || null;
+      }) as any;
+
+      const parallelStorage = {
+        getSettings: jest.fn(() => settingsDeferred.promise),
+        getCelebrationHistory: jest.fn(() => historyDeferred.promise),
+        getIgnoredEvents: jest.fn(() => ignoredDeferred.promise),
+        clearExpiredSnoozes: jest.fn(() => snoozeDeferred.promise),
+      };
+
+      const refreshPromise = bg.recalculateToolbarBadge(parallelStorage);
+
+      // Before settings resolve, none of the four post-settings reads should have started.
+      expect(parallelStorage.getSettings).toHaveBeenCalledTimes(1);
+      expect(env.chrome.storage.local.get).not.toHaveBeenCalled();
+      expect(parallelStorage.getCelebrationHistory).not.toHaveBeenCalled();
+      expect(parallelStorage.getIgnoredEvents).not.toHaveBeenCalled();
+      expect(parallelStorage.clearExpiredSnoozes).not.toHaveBeenCalled();
+
+      // Resolve settings and flush a single microtask tick.
+      settingsDeferred.resolve({ showBadge: true, remindersMuted: false });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // All four reads must be initiated before any of them resolves (fails if sequential).
+      expect(env.chrome.storage.local.get).toHaveBeenCalledTimes(1);
+      expect(parallelStorage.getCelebrationHistory).toHaveBeenCalledTimes(1);
+      expect(parallelStorage.getIgnoredEvents).toHaveBeenCalledTimes(1);
+      expect(parallelStorage.clearExpiredSnoozes).toHaveBeenCalledTimes(1);
+
+      // Now resolve all four concurrently-started reads.
+      if (localGetCallback) {
+        (localGetCallback as (res: any) => void)({
+          autogifter_cached_celebrations: [
+            { id: 'ev-1', calendarId: 'primary', daysUntil: 1 },
+            { id: 'ev-2', calendarId: 'primary', daysUntil: 2 },
+            { id: 'ev-3', calendarId: 'primary', daysUntil: 3 },
+            { id: 'ev-4', calendarId: 'primary', daysUntil: 4 },
+          ],
+        });
+      }
+      historyDeferred.resolve([{ eventId: 'ev-2', year: new Date().getFullYear() }]);
+      ignoredDeferred.resolve([{ id: 'ev-3' }]);
+      snoozeDeferred.resolve({
+        remaining: { 'primary::ev-4': { wakeAt: Date.now() + 3600_000 } },
+      });
+
+      await refreshPromise;
+      // Only ev-1 remains active after ev-2 (sent), ev-3 (ignored), ev-4 (snoozed).
+      expect(env.chrome.action._badgeText).toBe('1');
+      expect(env.chrome.action._badgeColor).toBe('#e11d48');
+    });
+
+    it('invokes storage.clearExpiredSnoozes only once in handleSnoozeWakeAlarm when a valid remaining map is returned', async () => {
+      const futureWake = Date.now() + 3600_000;
+      env.chrome.storage._localMap.autogifter_cached_celebrations = [
+        { id: 'ev-woke', calendarId: 'primary', daysUntil: 1 },
+        { id: 'ev-still-snoozed', calendarId: 'primary', daysUntil: 2 },
+      ];
+
+      const wakeStorage = {
+        getSettings: jest.fn().mockResolvedValue({
+          showBadge: true,
+          remindersMuted: false,
+          desktopNotificationsEnabled: false,
+        }),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({
+          clearedKeys: ['primary::ev-woke'],
+          clearedRecords: [],
+          remaining: {
+            'primary::ev-still-snoozed': { wakeAt: futureWake },
+          },
+        }),
+        getSnoozedEvents: jest.fn().mockResolvedValue({}),
+      };
+
+      await bg.handleSnoozeWakeAlarm('yearly_snooze_wake_ev_woke', wakeStorage);
+
+      expect(wakeStorage.clearExpiredSnoozes).toHaveBeenCalledTimes(1);
+      expect(wakeStorage.getSnoozedEvents).not.toHaveBeenCalled();
+      expect(env.chrome.action._badgeText).toBe('1');
+
+      // Also verify empty remaining map {} still avoids a second clearExpiredSnoozes call.
+      wakeStorage.clearExpiredSnoozes.mockClear();
+      wakeStorage.clearExpiredSnoozes.mockResolvedValueOnce({
+        clearedKeys: ['primary::ev-still-snoozed'],
+        clearedRecords: [],
+        remaining: {},
+      });
+
+      await bg.handleSnoozeWakeAlarm('yearly_snooze_wake_ev_still', wakeStorage);
+
+      expect(wakeStorage.clearExpiredSnoozes).toHaveBeenCalledTimes(1);
+      expect(env.chrome.action._badgeText).toBe('2');
+    });
+
+    it('keeps snooze pruning active in handleSnoozeWakeAlarm when badge is hidden or muted while skipping post-settings badge reads', async () => {
+      env.chrome.action._badgeText = '2';
+      const localGetSpy = jest.spyOn(env.chrome.storage.local, 'get');
+      const mutedWakeStorage = {
+        getSettings: jest.fn().mockResolvedValue({
+          showBadge: false,
+          remindersMuted: true,
+          desktopNotificationsEnabled: false,
+        }),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({
+          clearedKeys: ['primary::ev-1'],
+          clearedRecords: [],
+          remaining: {},
+        }),
+      };
+
+      await bg.handleSnoozeWakeAlarm('yearly_snooze_wake_ev_1', mutedWakeStorage);
+
+      expect(mutedWakeStorage.clearExpiredSnoozes).toHaveBeenCalledTimes(1);
+      expect(mutedWakeStorage.getSettings).toHaveBeenCalledTimes(1);
+      expect(env.chrome.action._badgeText).toBe('');
+      expect(localGetSpy).not.toHaveBeenCalled();
+      expect(mutedWakeStorage.getCelebrationHistory).not.toHaveBeenCalled();
+      expect(mutedWakeStorage.getIgnoredEvents).not.toHaveBeenCalled();
+    });
+
+    it('falls back to getSnoozedEventsFromLocal when clearExpiredSnoozes is missing, throws, or omits a valid remaining map', async () => {
+      const futureWake = Date.now() + 3600_000;
+      env.chrome.storage._localMap.autogifter_cached_celebrations = [
+        { id: 'ev-a', calendarId: 'primary', daysUntil: 1 },
+        { id: 'ev-b', calendarId: 'primary', daysUntil: 2 },
+      ];
+
+      // 1. Missing clearExpiredSnoozes in recalculateToolbarBadge
+      const missingPrunerStorage = {
+        getSettings: jest.fn().mockResolvedValue({ showBadge: true, remindersMuted: false }),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        getSnoozedEvents: jest.fn().mockResolvedValue({
+          'primary::ev-b': { wakeAt: futureWake },
+        }),
+      };
+      await bg.recalculateToolbarBadge(missingPrunerStorage);
+      expect(missingPrunerStorage.getSnoozedEvents).toHaveBeenCalledTimes(1);
+      expect(env.chrome.action._badgeText).toBe('1');
+
+      // 2. handleSnoozeWakeAlarm receives a result without a valid remaining map
+      const malformedPruneStorage = {
+        getSettings: jest.fn().mockResolvedValue({
+          showBadge: true,
+          remindersMuted: false,
+          desktopNotificationsEnabled: false,
+        }),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({
+          clearedKeys: [],
+          clearedRecords: [],
+          remaining: null,
+        }),
+        getSnoozedEvents: jest.fn().mockResolvedValue({
+          'primary::ev-b': { wakeAt: futureWake },
+        }),
+      };
+      await bg.handleSnoozeWakeAlarm('yearly_snooze_wake_ev_a', malformedPruneStorage);
+      expect(malformedPruneStorage.getSnoozedEvents).toHaveBeenCalledTimes(1);
+      expect(env.chrome.action._badgeText).toBe('1');
+    });
+
+    it('cuts synthetic 20 ms storage IPC latency from 5 sequential hops (>= 100 ms) down to 2 hops (< 65 ms) active and 1 hop (< 35 ms) muted', async () => {
+      const IPC_DELAY_MS = 20;
+      const now = Date.now();
+
+      env.chrome.storage._localMap.autogifter_cached_celebrations = [
+        { id: 'bench-1', calendarId: 'primary', daysUntil: 1 },
+        { id: 'bench-2', calendarId: 'primary', daysUntil: 3 },
+      ];
+      env.chrome.storage._localMap.autogifter_settings = {
+        showBadge: true,
+        remindersMuted: false,
+      };
+      env.chrome.storage._localMap.autogifter_gift_history = [];
+      env.chrome.storage._localMap.autogifter_ignored_events = [];
+      env.chrome.storage._localMap.autogifter_snoozed_events = {
+        'primary::bench-2': { wakeAt: now + 3600_000 },
+      };
+
+      let localGetCount = 0;
+      const origLocalGet = env.chrome.storage.local.get.bind(env.chrome.storage.local);
+      env.chrome.storage.local.get = jest.fn((keys: any, cb?: (res: any) => void) => {
+        localGetCount += 1;
+        setTimeout(() => {
+          origLocalGet(keys, cb);
+        }, IPC_DELAY_MS);
+      }) as any;
+
+      const readLocalKey = (key: string): Promise<any> =>
+        new Promise((resolve) => {
+          env.chrome.storage.local.get([key], (res: any) => {
+            resolve(res ? res[key] : undefined);
+          });
+        });
+
+      const delayedStorage = {
+        getSettings: jest.fn(() => readLocalKey('autogifter_settings')),
+        getCelebrationHistory: jest.fn(() => readLocalKey('autogifter_gift_history')),
+        getIgnoredEvents: jest.fn(() => readLocalKey('autogifter_ignored_events')),
+        clearExpiredSnoozes: jest.fn(async () => {
+          const remaining = (await readLocalKey('autogifter_snoozed_events')) || {};
+          return { remaining, clearedKeys: [], clearedRecords: [] };
+        }),
+      };
+
+      // Baseline: 5 strictly sequential storage IPC hops (previous implementation behavior)
+      const baselineStart = Date.now();
+      await readLocalKey('autogifter_cached_celebrations');
+      await delayedStorage.getSettings();
+      await delayedStorage.getCelebrationHistory();
+      await delayedStorage.getIgnoredEvents();
+      await delayedStorage.clearExpiredSnoozes();
+      const baselineMs = Date.now() - baselineStart;
+
+      // Active post-fix refresh: 1 hop (getSettings) + 1 parallel hop (4 concurrent reads) = 2 hops
+      localGetCount = 0;
+      const activeStart = Date.now();
+      await bg.recalculateToolbarBadge(delayedStorage);
+      const activeMs = Date.now() - activeStart;
+
+      expect(env.chrome.action._badgeText).toBe('1');
+      expect(localGetCount).toBe(5);
+      expect(baselineMs).toBeGreaterThanOrEqual(100);
+      expect(activeMs).toBeLessThan(65);
+
+      // Muted post-fix refresh: 1 hop (getSettings only), 0 extra reads
+      env.chrome.storage._localMap.autogifter_settings = {
+        showBadge: true,
+        remindersMuted: true,
+      };
+      localGetCount = 0;
+      const mutedStart = Date.now();
+      await bg.recalculateToolbarBadge(delayedStorage);
+      const mutedMs = Date.now() - mutedStart;
+
+      expect(env.chrome.action._badgeText).toBe('');
+      expect(localGetCount).toBe(1);
+      expect(mutedMs).toBeLessThan(35);
+    });
+  });
 });
