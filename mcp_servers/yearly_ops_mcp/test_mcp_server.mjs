@@ -1149,18 +1149,18 @@ test('cws_upload_from_github_artifact rejects tampered or missing SHA-256 checks
   );
 });
 
-test('extractZipEntries enforces decompression size bounds, entry count caps, and offset validation', () => {
+test('extractZipEntries enforces decompression size bounds, entry count caps, and offset validation', async () => {
   // 1. Oversized deflated entry (zip bomb) rejected by default 50 MiB limit
   const bombPayload = Buffer.alloc(52 * 1024 * 1024, 0);
   const bombZip = buildZipBuffer([{ name: 'bomb.bin', data: bombPayload, method: 8 }]);
-  assert.throws(
+  await assert.rejects(
     () => extractZipEntries(bombZip),
     /exceeds maximum decompressed size/i,
   );
 
   // 2. Oversized deflated entry rejected by custom limit
   const smallZip = buildZipBuffer([{ name: 'big.txt', data: Buffer.alloc(4096, 65), method: 8 }]);
-  assert.throws(
+  await assert.rejects(
     () => extractZipEntries(smallZip, { maxTotalBytes: 1024 }),
     /exceeds maximum decompressed size/i,
   );
@@ -1172,7 +1172,7 @@ test('extractZipEntries enforces decompression size bounds, entry count caps, an
     method: 0,
   }));
   const manyZip = buildZipBuffer(manyEntries);
-  assert.throws(
+  await assert.rejects(
     () => extractZipEntries(manyZip, { maxEntries: 3 }),
     /exceeds maximum allowed entry count/i,
   );
@@ -1181,10 +1181,77 @@ test('extractZipEntries enforces decompression size bounds, entry count caps, an
   const badCdZip = Buffer.from(smallZip);
   const eocdOffset = badCdZip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   badCdZip.writeUInt32LE(badCdZip.length + 100, eocdOffset + 16);
-  assert.throws(
+  await assert.rejects(
     () => extractZipEntries(badCdZip),
     /central directory bounds exceed archive size/i,
   );
+});
+
+test('extractZipEntries keeps the event loop and /health responsive while inflating a large archive', async () => {
+  // Build a 40 MiB semi-compressible deflated archive so inflation takes >100ms
+  // on the libuv threadpool, allowing timers and concurrent HTTP probes to run.
+  const payloadBytes = 40 * 1024 * 1024;
+  const payload = Buffer.allocUnsafe(payloadBytes);
+  const block = crypto.randomBytes(4096);
+  for (let i = 0; i < payloadBytes; i += 4096) {
+    block.copy(payload, i, 0, Math.min(4096, payloadBytes - i));
+    payload[i] = (i >>> 12) & 0xff;
+  }
+  const largeZip = buildZipBuffer([{ name: 'release-bundle.bin', data: payload, method: 8 }]);
+
+  const srv = await startTestServer();
+  try {
+    // Warm up /health so TCP/HTTP initialization does not skew latency
+    const warmupRes = await fetch(`${srv.baseUrl}/health`);
+    assert.equal(warmupRes.status, 200);
+    await warmupRes.text();
+
+    let ticksDuringExtract = 0;
+    let lastTick = performance.now();
+    let maxTimerGapMs = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      maxTimerGapMs = Math.max(maxTimerGapMs, now - lastTick);
+      lastTick = now;
+      ticksDuringExtract += 1;
+    }, 5);
+
+    try {
+      const extractPromise = extractZipEntries(largeZip);
+
+      // Issue a concurrent /health probe while DEFLATE inflation is in flight
+      const healthStart = performance.now();
+      const healthRes = await fetch(`${srv.baseUrl}/health`);
+      assert.equal(healthRes.status, 200);
+      await healthRes.text();
+      const healthLatencyMs = performance.now() - healthStart;
+
+      const entries = await extractPromise;
+      const observedTicks = ticksDuringExtract;
+
+      assert.equal(entries.length, 1);
+      assert.equal(entries[0].name, 'release-bundle.bin');
+      assert.equal(entries[0].data.length, payloadBytes);
+      assert.equal(entries[0].data[0], payload[0]);
+      assert.equal(entries[0].data[payloadBytes - 1], payload[payloadBytes - 1]);
+      assert.ok(
+        observedTicks >= 3,
+        `Expected timer callbacks to fire during async ZIP inflation, got ${observedTicks} ticks`,
+      );
+      assert.ok(
+        healthLatencyMs < 100,
+        `Expected concurrent GET /health to stay responsive (<100ms), got ${healthLatencyMs.toFixed(1)}ms`,
+      );
+      assert.ok(
+        maxTimerGapMs < 100,
+        `Expected event loop not to stall during async ZIP inflation (<100ms gap), got ${maxTimerGapMs.toFixed(1)}ms`,
+      );
+    } finally {
+      clearInterval(timer);
+    }
+  } finally {
+    await srv.close();
+  }
 });
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
