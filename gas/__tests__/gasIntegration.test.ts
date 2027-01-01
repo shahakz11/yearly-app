@@ -8728,4 +8728,115 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       }
     });
   });
+
+  describe('GAS Recipient Shipping Details & Checkout Copy Summary', () => {
+    it('saves shippingAddress and recipientPhone via onSaveRecipientProfile, syncs deliveryZip, and renders selectable Checkout Copy Summary inside floristSection', () => {
+      const saveResult = AddOn.onSaveRecipientProfile({
+        parameters: {
+          recipientName: 'Sarah',
+          eventTitle: "Sarah's Birthday",
+          eventId: 'evt-gas-ship-1',
+          calendarId: 'primary',
+          celebrationType: 'birthday',
+          region: 'US',
+        },
+        formInput: {
+          profileTone: 'warm',
+          profileRelationship: 'friend',
+          shippingStreet: '742 Evergreen Terrace',
+          shippingUnit: 'Apt 2B',
+          shippingCity: 'Springfield',
+          shippingState: 'IL',
+          deliveryZip: '62704',
+          recipientPhone: '217-555-0192',
+        },
+      });
+
+      expect(saveResult.notification.text).toContain('Saved');
+      expect(saveResult.notification.text).toContain('Sarah');
+
+      const stored = AddOn.getGasRecipientProfile('Sarah');
+      expect(stored).toBeDefined();
+      expect(stored.deliveryZip).toBe('62704');
+      expect(stored.shippingAddress).toEqual({
+        street: '742 Evergreen Terrace',
+        unit: 'Apt 2B',
+        city: 'Springfield',
+        state: 'IL',
+        postalCode: '62704',
+      });
+      expect(stored.recipientPhone).toBe('217-555-0192');
+
+      const card =
+        saveResult.navigation && saveResult.navigation.card
+          ? saveResult.navigation.card
+          : AddOn.buildCelebrationCard(
+              { id: 'evt-gas-ship-1', summary: "Sarah's Birthday", start: { date: '2026-10-16' } },
+              {
+                isCelebration: true,
+                celebrationType: 'birthday',
+                recipientName: 'Sarah',
+                occasionCategory: 'birthday',
+              },
+              'primary',
+              false,
+              'US'
+            );
+
+      // Checkout Copy Summary fields appear inside floristSection
+      const floristSection = card.sections.find(
+        (s: any) => s.header && s.header.includes('FloristOne')
+      );
+      expect(floristSection).toBeDefined();
+      const addressField = floristSection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'checkoutCopyAddress'
+      );
+      const phoneField = floristSection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'checkoutCopyPhone'
+      );
+      const noteField = floristSection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'checkoutCopyCardNote'
+      );
+      expect(addressField).toBeDefined();
+      expect(addressField.value).toContain('742 Evergreen Terrace');
+      expect(addressField.value).toContain('Apt 2B');
+      expect(addressField.value).toContain('62704');
+      expect(phoneField).toBeDefined();
+      expect(phoneField.value).toBe('217-555-0192');
+      expect(noteField).toBeDefined();
+      expect(noteField.value).toContain('Sarah');
+
+      // Expandable Delivery ZIP & Floral Filters section contains Delivery Details inputs
+      const deliverySection = card.sections.find(
+        (s: any) => s.header && s.header.includes('Delivery ZIP & Floral Filters')
+      );
+      expect(deliverySection).toBeDefined();
+      const streetInput = deliverySection.widgets.find(
+        (w: any) => w.type === 'TextInput' && w.fieldName === 'shippingStreet'
+      );
+      expect(streetInput).toBeDefined();
+      expect(streetInput.value).toBe('742 Evergreen Terrace');
+    });
+
+    it('truncates oversized shipping fields and stays backward compatible with deliveryZip-only GAS profiles', () => {
+      const legacy = AddOn.saveGasRecipientProfile('Legacy GAS', {
+        deliveryZip: '10001',
+        shippingAddress: {
+          street: 'A'.repeat(200),
+          unit: 'B'.repeat(80),
+          city: 'C'.repeat(120),
+          state: 'D'.repeat(80),
+          postalCode: '10001',
+        },
+        recipientPhone: '5'.repeat(80),
+      });
+
+      expect(legacy.shippingAddress.street.length).toBeLessThanOrEqual(100);
+      expect(legacy.shippingAddress.unit.length).toBeLessThanOrEqual(30);
+      expect(legacy.shippingAddress.city.length).toBeLessThanOrEqual(60);
+      expect(legacy.shippingAddress.state.length).toBeLessThanOrEqual(30);
+      expect(legacy.recipientPhone.length).toBeLessThanOrEqual(30);
+      expect(legacy.deliveryZip).toBe('10001');
+    });
+  });
 });

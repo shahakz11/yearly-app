@@ -81,6 +81,7 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.js).toContain('shared/a11yHelpers.js');
     expect(script.js).toContain('shared/ariaCompositeController.js');
     expect(script.js).toContain('shared/greetingShareProfileUI.js');
+    expect(script.js).toContain('shared/floralControlsUI.js');
     expect(script.js).toContain('content/dialogController.js');
     expect(script.js).toContain('content/calendarDomAdapter.js');
     expect(script.js).toContain('content/content.js');
@@ -93,6 +94,9 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.js.indexOf('shared/greetingShareProfileUI.js')).toBeLessThan(
       script.js.indexOf('content/content.js')
     );
+    expect(script.js.indexOf('shared/floralControlsUI.js')).toBeLessThan(
+      script.js.indexOf('content/content.js')
+    );
     expect(script.js.indexOf('content/dialogController.js')).toBeLessThan(
       script.js.indexOf('content/content.js')
     );
@@ -102,7 +106,7 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(script.css).toContain('content/content.css');
   });
 
-  it('loads shared/a11yHelpers.js, shared/ariaCompositeController.js, and shared/greetingShareProfileUI.js before popup.js in extension/popup/popup.html', () => {
+  it('loads shared/a11yHelpers.js, shared/ariaCompositeController.js, shared/greetingShareProfileUI.js, and shared/floralControlsUI.js before popup.js in extension/popup/popup.html', () => {
     const popupHtmlPath = path.resolve(__dirname, '../../extension/popup/popup.html');
     const popupHtml = fs.readFileSync(popupHtmlPath, 'utf-8');
     const a11yScriptIdx = popupHtml.indexOf('<script src="../shared/a11yHelpers.js"></script>');
@@ -112,14 +116,19 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     const sharedUiScriptIdx = popupHtml.indexOf(
       '<script src="../shared/greetingShareProfileUI.js"></script>'
     );
+    const floralUiScriptIdx = popupHtml.indexOf(
+      '<script src="../shared/floralControlsUI.js"></script>'
+    );
     const popupScriptIdx = popupHtml.indexOf('<script src="popup.js"></script>');
     expect(a11yScriptIdx).toBeGreaterThan(-1);
     expect(compositeScriptIdx).toBeGreaterThan(-1);
     expect(sharedUiScriptIdx).toBeGreaterThan(-1);
+    expect(floralUiScriptIdx).toBeGreaterThan(-1);
     expect(popupScriptIdx).toBeGreaterThan(-1);
     expect(a11yScriptIdx).toBeLessThan(popupScriptIdx);
     expect(compositeScriptIdx).toBeLessThan(popupScriptIdx);
     expect(sharedUiScriptIdx).toBeLessThan(popupScriptIdx);
+    expect(floralUiScriptIdx).toBeLessThan(popupScriptIdx);
   });
 
   it('configures the action default_popup to popup/popup.html', () => {

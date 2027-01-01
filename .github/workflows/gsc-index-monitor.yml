@@ -1,0 +1,51 @@
+name: GSC Index Monitor
+
+on:
+  schedule:
+    # Weekly index coverage audit every Monday at 08:00 UTC (respects GSC URL Inspection daily quota)
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+    inputs:
+      grace_days:
+        description: 'Grace window in days before flagging unindexed canonical URLs'
+        required: false
+        default: '14'
+        type: string
+      fail_on_unindexed:
+        description: 'Fail workflow when canonical URLs remain unindexed past the grace window'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gsc-index-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor-index-coverage:
+    name: Inspect Canonical URL Index Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Inspect canonical URLs in Google Search Console
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GSC_SERVICE_ACCOUNT_JSON: ${{ secrets.GSC_SERVICE_ACCOUNT_JSON }}
+          GSC_CLIENT_ID: ${{ secrets.GSC_CLIENT_ID }}
+          GSC_CLIENT_SECRET: ${{ secrets.GSC_CLIENT_SECRET }}
+          GSC_REFRESH_TOKEN: ${{ secrets.GSC_REFRESH_TOKEN }}
+          GSC_SITE_URL: ${{ vars.GSC_SITE_URL || secrets.GSC_SITE_URL }}
+          GSC_GRACE_DAYS: ${{ inputs.grace_days || '14' }}
+          GSC_FAIL_ON_UNINDEXED: ${{ inputs.fail_on_unindexed == false && 'false' || 'true' }}
+        run: node scripts/gsc-sitemap-monitor.mjs inspect
