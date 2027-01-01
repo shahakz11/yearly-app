@@ -373,6 +373,110 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
         true
       );
     });
+
+    it('treats HTTP 404 on DELETE as an error while retaining HTTP 410 as already-gone success', async () => {
+      const cached = [
+        {
+          id: 'evt-404-test',
+          calendarId: 'primary',
+          rawTitle: "Maya's Birthday",
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+          date: '2026-05-18',
+          isReadOnly: false,
+        },
+      ];
+      storage.saveCachedCelebrations(cached);
+
+      (global as any).fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { code: 404, message: 'Not Found' } }),
+      });
+
+      const res404 = await storage.deleteCelebrationEvent(cached[0]);
+      expect(res404.ok).toBe(false);
+      expect(res404.error).toContain('404');
+      // Cache must still retain the event after failed 404 delete
+      expect(storage.getCachedCelebrations().some((e: any) => e.id === 'evt-404-test')).toBe(true);
+
+      // HTTP 410 (Gone) is still treated as already deleted
+      (global as any).fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 410,
+        json: async () => ({}),
+      });
+      const res410 = await storage.deleteCelebrationEvent(cached[0]);
+      expect(res410.ok).toBe(true);
+      expect(storage.getCachedCelebrations().some((e: any) => e.id === 'evt-404-test')).toBe(false);
+    });
+
+    it('resolves celebration event metadata from cache first and falls back to Google Calendar API v3 on cache miss', async () => {
+      storage.saveCachedCelebrations([
+        {
+          id: 'cached-evt-1',
+          calendarId: 'family@group.calendar.google.com',
+          isReadOnly: false,
+          description: 'Loves orchids',
+          recurrence: ['RRULE:FREQ=YEARLY'],
+        },
+      ]);
+
+      const fetchSpy = jest.fn();
+      (global as any).fetch = fetchSpy;
+
+      // Missing ID returns error
+      const missing = await storage.resolveCelebrationEvent({});
+      expect(missing.ok).toBe(false);
+
+      // Cache hit does not hit network
+      const hit = await storage.resolveCelebrationEvent({
+        eventId: 'cached-evt-1',
+        calendarId: 'family@group.calendar.google.com',
+      });
+      expect(hit.ok).toBe(true);
+      expect(hit.source).toBe('cache');
+      expect(hit.celebration.description).toBe('Loves orchids');
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Cache miss fetches calendarList permissions and live event metadata
+      const apiFetch = jest.fn().mockImplementation((url: string) => {
+        if (url.includes('/users/me/calendarList/')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              id: 'addressbook#contacts@group.v.calendar.google.com',
+              accessRole: 'reader',
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'live-bday-1',
+            summary: "Dad's Birthday",
+            description: 'Born 1960',
+            start: { date: '2026-06-10' },
+            end: { date: '2026-06-11' },
+            recurrence: ['RRULE:FREQ=YEARLY'],
+            htmlLink: 'https://calendar.google.com/event?eid=dad',
+          }),
+        });
+      });
+      (global as any).fetch = apiFetch;
+
+      const miss = await storage.resolveCelebrationEvent({
+        eventId: 'live-bday-1',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+      });
+      expect(miss.ok).toBe(true);
+      expect(miss.source).toBe('api');
+      expect(miss.celebration.isReadOnly).toBe(true);
+      expect(miss.celebration.calendarId).toBe('addressbook#contacts@group.v.calendar.google.com');
+      expect(miss.celebration.recurrence).toEqual(['RRULE:FREQ=YEARLY']);
+    });
   });
 
   // =========================================================================
@@ -396,6 +500,15 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
           .fn()
           .mockResolvedValue([{ id: 'e1', recipientName: 'Sarah', daysUntil: 3 }]),
         updateCelebrationEvent: jest.fn().mockResolvedValue({ ok: true, event: { id: 'e1' } }),
+        resolveCelebrationEvent: jest.fn().mockResolvedValue({
+          ok: true,
+          source: 'api',
+          celebration: {
+            id: 'e1',
+            calendarId: 'family@group.calendar.google.com',
+            isReadOnly: true,
+          },
+        }),
         deleteCelebrationEvent: jest.fn().mockResolvedValue({ ok: true, masterEventId: 'e1' }),
         restoreDeletedCelebrationEvent: jest
           .fn()
@@ -456,6 +569,39 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
 
       const res = await sendMsg({ type: 'DELETE_CELEBRATION_EVENT', eventObj: { id: 'e1' } });
       expect(res.ok).toBe(false);
+
+      const resolveUnavailable = await sendMsg({
+        type: 'RESOLVE_CELEBRATION_EVENT',
+        eventId: 'e1',
+      });
+      expect(resolveUnavailable.ok).toBe(false);
+    });
+
+    it('handles RESOLVE_CELEBRATION_EVENT and catches storage errors', async () => {
+      const sendMsg = (msg: any) =>
+        new Promise<any>((resolve) => {
+          env.chrome.runtime.onMessage._trigger(msg, {}, resolve);
+        });
+
+      const resolved = await sendMsg({
+        type: 'RESOLVE_CELEBRATION_EVENT',
+        eventId: 'e1',
+        calendarId: 'family@group.calendar.google.com',
+      });
+      expect(resolved.ok).toBe(true);
+      expect(mockStorage.resolveCelebrationEvent).toHaveBeenCalledWith(
+        { eventId: 'e1', calendarId: 'family@group.calendar.google.com' },
+        { interactive: false }
+      );
+
+      mockStorage.resolveCelebrationEvent.mockRejectedValueOnce(new Error('network boom'));
+      const failed = await sendMsg({
+        type: 'RESOLVE_CELEBRATION_EVENT',
+        event: { id: 'e2', calendarId: 'primary' },
+        interactive: true,
+      });
+      expect(failed.ok).toBe(false);
+      expect(failed.error).toContain('network boom');
     });
   });
 
@@ -1251,6 +1397,145 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
       expect(modal.querySelector('.autogifter-btn-modal-edit')).toBeNull();
       expect(modal.querySelector('.autogifter-btn-modal-delete')).toBeNull();
       expect(modal.querySelector('.autogifter-modal-readonly-label')).toBeTruthy();
+    });
+
+    it('decodes base64 data-eventid on badge click, hydrates from cache, and shows error instead of Deleted banner on HTTP 404', async () => {
+      const b64EventId = Buffer.from('evt-maya-123 family@group.calendar.google.com').toString(
+        'base64'
+      );
+      env.chrome.storage.local.set({
+        autogifter_cached_celebrations: [
+          {
+            id: 'evt-maya-123',
+            calendarId: 'family@group.calendar.google.com',
+            isReadOnly: false,
+            recurringEventId: 'evt-maya-master',
+            recurrence: ['RRULE:FREQ=YEARLY'],
+            description: 'Loves sunflowers',
+            hasYearlyLinks: true,
+            htmlLink: 'https://calendar.google.com/event?eid=maya',
+            date: '2026-05-18',
+          },
+        ],
+      });
+
+      const sentMessages: any[] = [];
+      (env.chrome.runtime as any).sendMessage = jest.fn((msg: any, cb: any) => {
+        sentMessages.push(msg);
+        if (msg.type === 'UPDATE_CELEBRATION_EVENT') {
+          cb({
+            ok: true,
+            celebration: {
+              id: 'evt-maya-123',
+              recipientName: 'Maya Lin',
+              rawTitle: "Maya Lin's Birthday",
+            },
+            undoSnapshot: { kind: 'edit' },
+          });
+        } else if (msg.type === 'DELETE_CELEBRATION_EVENT') {
+          cb({ ok: false, error: 'Failed to delete celebration (HTTP 404)' });
+        } else {
+          cb({ ok: true });
+        }
+      });
+
+      const container = env.document.createElement('div');
+      const chip = env.document.createElement('div');
+      chip.setAttribute('data-eventid', b64EventId);
+      chip.setAttribute('aria-label', "Maya's Birthday, May 18, 2026");
+      container.appendChild(chip);
+      env.document.body.appendChild(container);
+
+      const badge = content.injectBadge(
+        chip,
+        { recipientName: 'Maya', celebrationType: 'birthday', confidenceScore: 95 },
+        "Maya's Birthday",
+        { extracted: true, date: '2026-05-18', daysUntil: 5 }
+      );
+      expect(badge).toBeTruthy();
+      badge.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const shadowHost = env.document.getElementById('autogifter-modal-host') as any;
+      const modal = shadowHost.shadowRoot.querySelector('#autogifter-modal');
+      expect(modal).toBeTruthy();
+
+      // Open Edit form -> hydrated notes & recurring series
+      modal
+        .querySelector('.autogifter-btn-modal-edit')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      const notesInput = modal.querySelector('#autogifter-modal-edit-notes');
+      expect(notesInput.value).toBe('Loves sunflowers');
+      modal
+        .querySelector('.autogifter-modal-edit-form')
+        .dispatchEvent(new MockEvent('submit', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      const updMsg = sentMessages.find((m) => m.type === 'UPDATE_CELEBRATION_EVENT');
+      expect(updMsg).toBeTruthy();
+      expect(updMsg.event.id).toBe('evt-maya-123');
+      expect(updMsg.event.calendarId).toBe('family@group.calendar.google.com');
+      expect(updMsg.event.recurringEventId).toBe('evt-maya-master');
+
+      // Delete returns HTTP 404 -> error box visible, undo banner stays hidden
+      modal
+        .querySelector('.autogifter-btn-modal-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+      modal
+        .querySelector('.autogifter-btn-modal-confirm-delete')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 15));
+
+      const delMsg = sentMessages.find((m) => m.type === 'DELETE_CELEBRATION_EVENT');
+      expect(delMsg.event.id).toBe('evt-maya-123');
+      expect(delMsg.event.calendarId).toBe('family@group.calendar.google.com');
+
+      const errBox = modal.querySelector('.autogifter-modal-edit-error');
+      expect(errBox.classList.contains('autogifter-panel-hidden')).toBe(false);
+      expect(errBox.textContent).toContain('HTTP 404');
+      const undoBanner = modal.querySelector('.autogifter-modal-undo-banner');
+      expect(undoBanner.textContent).not.toContain('Deleted');
+    });
+
+    it('renders read-only bar and blocks edit form when background fallback resolves a read-only calendar', async () => {
+      const roB64 = Buffer.from('bday-contact-42 addressbook#contacts@group.v.calendar.google.com')
+        .toString('base64')
+        .replace(/=+$/, '');
+
+      (env.chrome.runtime as any).sendMessage = jest.fn((msg: any, cb: any) => {
+        if (msg.type === 'RESOLVE_CELEBRATION_EVENT') {
+          cb({
+            ok: true,
+            source: 'api',
+            celebration: {
+              id: 'bday-contact-42',
+              calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+              isReadOnly: true,
+            },
+          });
+          return;
+        }
+        cb({ ok: true });
+      });
+
+      const modal = content.openGiftModal({
+        eventId: roB64,
+        recipientName: 'Dad',
+        celebrationType: 'birthday',
+        eventDate: '2026-06-10',
+      });
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(modal.querySelector('.autogifter-btn-modal-edit')).toBeNull();
+      expect(modal.querySelector('.autogifter-btn-modal-delete')).toBeNull();
+      expect(modal.querySelector('.autogifter-modal-readonly-label')?.textContent).toContain(
+        'Read-only calendar'
+      );
+      expect(modal.querySelector('.autogifter-btn-modal-link')?.href).toBe(
+        'https://contacts.google.com/'
+      );
     });
   });
 });

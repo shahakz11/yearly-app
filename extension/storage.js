@@ -6981,9 +6981,16 @@
       if (!endDate && startDate) {
         var parsedStart = parseLocalDateString(startDate);
         if (parsedStart) {
-          var nextDay = new Date(
-            Date.UTC(parsedStart.getFullYear(), parsedStart.getMonth(), parsedStart.getDate() + 1)
-          );
+          var nextDay =
+            parsedStart instanceof Date
+              ? new Date(
+                  Date.UTC(
+                    parsedStart.getFullYear(),
+                    parsedStart.getMonth(),
+                    parsedStart.getDate() + 1
+                  )
+                )
+              : new Date(Date.UTC(parsedStart.year, parsedStart.month - 1, parsedStart.day + 1));
           endDate =
             String(nextDay.getUTCFullYear()) +
             '-' +
@@ -7030,6 +7037,183 @@
         resource.reminders = cloneRemindersForSnapshot(item.reminders);
       }
       return resource;
+    }
+
+    function isKnownReadOnlyCalendarId(calendarId) {
+      var lower = String(calendarId || '')
+        .trim()
+        .toLowerCase();
+      return (
+        lower.indexOf('#contacts@group.v.calendar.google.com') !== -1 ||
+        lower.indexOf('#holiday@group.v.calendar.google.com') !== -1
+      );
+    }
+
+    function findMatchingCachedCelebration(list, eventId, calendarId) {
+      if (!Array.isArray(list) || !eventId) return null;
+      var targetId = String(eventId).trim();
+      var targetCal = String(calendarId || '')
+        .trim()
+        .toLowerCase();
+      var fallbackMatch = null;
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        if (!item) continue;
+        var itemId = String(item.id || '').trim();
+        var itemMasterId = String(item.recurringEventId || '').trim();
+        var idMatches =
+          itemId === targetId ||
+          (itemMasterId && itemMasterId === targetId) ||
+          (itemId && targetId.indexOf(itemId + '_') === 0);
+        if (!idMatches) continue;
+        var itemCal = String(item.calendarId || '')
+          .trim()
+          .toLowerCase();
+        if (!targetCal || targetCal === 'primary' || itemCal === targetCal) {
+          return item;
+        }
+        if (!fallbackMatch) {
+          fallbackMatch = item;
+        }
+      }
+      return fallbackMatch;
+    }
+
+    /**
+     * Resolves live event metadata and calendar write permissions for an event ID and calendar ID.
+     * Checks autogifter_cached_celebrations first, then falls back to Google Calendar API v3.
+     */
+    async function resolveCelebrationEvent(query, options) {
+      var opts = options || {};
+      var q = query || {};
+      var eventId = String(q.eventId || q.id || '').trim();
+      var calendarId = String(q.calendarId || 'primary').trim() || 'primary';
+      if (!eventId) {
+        return { ok: false, error: 'Missing calendar event ID.' };
+      }
+
+      if (opts.skipCache !== true) {
+        var cachedList = await getCachedCelebrationsAsync();
+        var cachedMatch = findMatchingCachedCelebration(cachedList, eventId, calendarId);
+        if (cachedMatch) {
+          return {
+            ok: true,
+            source: 'cache',
+            celebration: cachedMatch,
+          };
+        }
+      }
+
+      var auth = await resolveCalendarAuthState(opts, {
+        defaultInteractive: false,
+        defaultError: 'Google authorization unavailable.',
+      });
+      if (!auth.ok) {
+        return { ok: false, error: auth.error };
+      }
+      var authState = auth.authState;
+
+      var accessRole = '';
+      var isReadOnly = isKnownReadOnlyCalendarId(calendarId);
+      var resolvedCalendarId = calendarId;
+
+      var cachedCalendars = await getCachedCalendarsAsync();
+      if (Array.isArray(cachedCalendars)) {
+        var targetCalLower = calendarId.toLowerCase();
+        for (var cIdx = 0; cIdx < cachedCalendars.length; cIdx++) {
+          var cal = cachedCalendars[cIdx];
+          if (!cal || !cal.id) continue;
+          if (
+            cal.id.toLowerCase() === targetCalLower ||
+            (targetCalLower === 'primary' && cal.primary === true)
+          ) {
+            accessRole = cal.accessRole || (cal.isReadOnly ? 'reader' : 'owner');
+            isReadOnly =
+              typeof cal.isReadOnly === 'boolean'
+                ? cal.isReadOnly
+                : accessRole !== 'owner' && accessRole !== 'writer';
+            resolvedCalendarId = cal.id;
+            break;
+          }
+        }
+      }
+
+      if (!accessRole) {
+        try {
+          var calMetaUrl =
+            'https://www.googleapis.com/calendar/v3/users/me/calendarList/' +
+            encodeURIComponent(calendarId);
+          var calMetaRes = await sendCalendarEventRequest(
+            calMetaUrl,
+            {
+              method: 'GET',
+              parseJson: true,
+              errorPrefix: 'Failed to resolve calendar permissions',
+            },
+            authState
+          );
+          if (calMetaRes.ok && calMetaRes.data) {
+            accessRole = calMetaRes.data.accessRole || 'reader';
+            isReadOnly = accessRole !== 'owner' && accessRole !== 'writer';
+            if (calMetaRes.data.id) {
+              resolvedCalendarId = calMetaRes.data.id;
+            }
+          }
+        } catch (_) {}
+      }
+
+      try {
+        var eventRes = await sendCalendarEventRequest(
+          buildCalendarEventUrl(resolvedCalendarId, eventId),
+          {
+            method: 'GET',
+            parseJson: true,
+            errorPrefix: 'Failed to resolve celebration event',
+          },
+          authState
+        );
+        if (!eventRes.ok) {
+          return {
+            ok: false,
+            status: eventRes.status,
+            error: eventRes.error,
+          };
+        }
+
+        var item = eventRes.data || {};
+        var core = getCoreEngine();
+        var rawDescription = typeof item.description === 'string' ? item.description : '';
+        var startDate =
+          item.start && item.start.date
+            ? item.start.date
+            : item.start && item.start.dateTime
+              ? String(item.start.dateTime).slice(0, 10)
+              : '';
+        var resolvedCelebration = {
+          id: item.id || eventId,
+          calendarId: resolvedCalendarId,
+          accessRole: accessRole || (isReadOnly ? 'reader' : 'owner'),
+          isReadOnly: Boolean(isReadOnly),
+          rawTitle: item.summary || '',
+          description: cleanCachedDescription(rawDescription, core),
+          hasYearlyLinks: rawDescription.indexOf('autogifter:start') !== -1,
+          recurringEventId: item.recurringEventId || null,
+          recurrence: Array.isArray(item.recurrence) ? item.recurrence.slice() : null,
+          htmlLink: item.htmlLink || null,
+          start: item.start || null,
+          end: item.end || null,
+          date: startDate || undefined,
+          reminders: item.reminders || null,
+        };
+
+        return {
+          ok: true,
+          source: 'api',
+          celebration: resolvedCelebration,
+        };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
     }
 
     /**
@@ -7329,7 +7513,7 @@
           buildCalendarEventUrl(calendarId, targetEventId),
           {
             method: 'DELETE',
-            allowedStatuses: [404, 410],
+            allowedStatuses: [410],
             errorPrefix: 'Failed to delete celebration',
           },
           authState
@@ -8215,6 +8399,7 @@
       getCelebrationUndoSnapshot: getCelebrationUndoSnapshot,
       clearCelebrationUndoSnapshot: clearCelebrationUndoSnapshot,
       updateCelebrationEvent: updateCelebrationEvent,
+      resolveCelebrationEvent: resolveCelebrationEvent,
       undoCelebrationEdit: undoCelebrationEdit,
       deleteCelebrationEvent: deleteCelebrationEvent,
       restoreDeletedCelebrationEvent: restoreDeletedCelebrationEvent,
