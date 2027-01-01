@@ -19,6 +19,36 @@
   --popup-chip-active-bg: var(--yearly-rose-active-bg, #ffe4e6);
   --popup-chip-active-border: var(--yearly-rose-active-border, #e11d48);
   --popup-chip-active-text: var(--yearly-rose-active-text, #9f1239);
+  --popup-accent-surface: var(--yearly-rose-surface, #fff1f2);
+  --popup-accent-text: var(--yearly-accent-text, #be123c);
+  --popup-accent-border: var(--yearly-accent-border, #e11d48);
+  --popup-accent-tag-border: var(--yearly-accent-tag-border, #fecdd3);
+  --popup-accent-btn-hover: var(--yearly-accent-button-hover-bg, rgba(255, 218, 218, 0.35));
+  --popup-success-bg: var(--yearly-success-surface, #ecfdf5);
+  --popup-success-border: var(--yearly-success-border, #a7f3d0);
+  --popup-success-text: var(--yearly-success-text, #065f46);
+  --popup-warning-bg: var(--yearly-warning-surface, #fffbeb);
+  --popup-warning-border: var(--yearly-warning-border, #fde68a);
+  --popup-warning-text: var(--yearly-warning-text, #92400e);
+  --popup-warning-btn-bg: var(--yearly-warning-button-bg, #ffffff);
+  --popup-warning-btn-border: var(--yearly-warning-button-border, #d97706);
+  --popup-warning-btn-text: var(--yearly-warning-button-text, #92400e);
+  --popup-status-ordered-bg: var(--yearly-status-ordered-bg, #f2f3ff);
+  --popup-status-ordered-text: var(--yearly-status-ordered-text, #5c3f40);
+  --popup-status-ordered-border: var(--yearly-status-ordered-border, transparent);
+  --popup-status-shipped-bg: var(--yearly-status-shipped-bg, rgba(255, 218, 218, 0.7));
+  --popup-status-shipped-text: var(--yearly-status-shipped-text, #b80035);
+  --popup-status-shipped-border: var(--yearly-status-shipped-border, transparent);
+  --popup-status-delivered-bg: var(--yearly-status-delivered-bg, rgba(130, 245, 193, 0.4));
+  --popup-status-delivered-text: var(--yearly-status-delivered-text, #00714e);
+  --popup-status-delivered-border: var(--yearly-status-delivered-border, transparent);
+  --popup-status-thanked-bg: var(--yearly-status-thanked-bg, #e0e7ff);
+  --popup-status-thanked-text: var(--yearly-status-thanked-text, #3730a3);
+  --popup-status-thanked-border: var(--yearly-status-thanked-border, transparent);
+  --popup-note-bg: var(--yearly-note-surface, rgba(255, 218, 218, 0.3));
+  --popup-note-border: var(--yearly-note-border, #ffdada);
+  --popup-feedback-success: var(--yearly-feedback-success-text, #00714e);
+  --popup-feedback-error: var(--yearly-feedback-error-text, #ba1a1a);
   --focus-ring: var(--yearly-focus-ring, #be123c);
   --focus-ring-inner: var(--yearly-focus-ring-inner, #ffffff);
   --sticky-header-offset: 60px;
@@ -2848,23 +2878,53 @@ textarea:focus-visible,
 /* System Dark Mode (WCAG 2.2 AA Contrast) */
 @media (prefers-color-scheme: dark) {
   :root {
-    --popup-bg: #0f172a;
-    --popup-surface: #1e293b;
-    --popup-surface-subtle: #162032;
-    --popup-surface-muted: #334155;
-    --popup-border: #334155;
-    --popup-border-strong: #475569;
-    --popup-text-primary: #f8fafc;
+    --popup-bg: var(--yearly-slate-900, #0f172a);
+    --popup-surface: var(--yearly-dark-surface, #1e293b);
+    --popup-surface-subtle: var(--yearly-dark-surface-subtle, #162032);
+    --popup-surface-muted: var(--yearly-dark-surface-muted, #334155);
+    --popup-border: var(--yearly-dark-border, #334155);
+    --popup-border-strong: var(--yearly-dark-border-strong, #475569);
+    --popup-text-primary: var(--yearly-dark-text-primary, #f8fafc);
     --popup-text-body: #f1f5f9;
-    --popup-text-secondary: #e2e8f0;
-    --popup-text-muted: #cbd5e1;
+    --popup-text-secondary: var(--yearly-dark-text-secondary, #e2e8f0);
+    --popup-text-muted: var(--yearly-dark-text-muted, #cbd5e1);
     --popup-text-subtle: #94a3b8;
-    --popup-count-bg: #1e293b;
-    --popup-count-text: #e2e8f0;
-    --popup-count-border: #334155;
+    --popup-count-bg: var(--yearly-dark-surface, #1e293b);
+    --popup-count-text: var(--yearly-dark-text-secondary, #e2e8f0);
+    --popup-count-border: var(--yearly-dark-border, #334155);
     --popup-chip-active-bg: var(--yearly-dark-rose-active-bg, #4c1629);
     --popup-chip-active-border: var(--yearly-dark-rose-active-border, #fb7185);
     --popup-chip-active-text: var(--yearly-dark-rose-active-text, #ffe4e6);
+    --popup-accent-surface: var(--yearly-dark-rose-surface, #3b1322);
+    --popup-accent-text: var(--yearly-dark-accent-text, #fda4af);
+    --popup-accent-border: var(--yearly-dark-accent-border, #fb7185);
+    --popup-accent-tag-border: var(--yearly-dark-accent-tag-border, #9f1239);
+    --popup-accent-btn-hover: var(--yearly-dark-accent-button-hover-bg, #4c1629);
+    --popup-success-bg: var(--yearly-dark-success-surface, #064e3b);
+    --popup-success-border: var(--yearly-dark-success-border, #10b981);
+    --popup-success-text: var(--yearly-dark-success-text, #a7f3d0);
+    --popup-warning-bg: var(--yearly-dark-warning-surface, #452a08);
+    --popup-warning-border: var(--yearly-dark-warning-border, #b45309);
+    --popup-warning-text: var(--yearly-dark-warning-text, #fde68a);
+    --popup-warning-btn-bg: var(--yearly-dark-warning-button-bg, #1e293b);
+    --popup-warning-btn-border: var(--yearly-dark-warning-button-border, #f59e0b);
+    --popup-warning-btn-text: var(--yearly-dark-warning-button-text, #fde68a);
+    --popup-status-ordered-bg: var(--yearly-dark-status-ordered-bg, #334155);
+    --popup-status-ordered-text: var(--yearly-dark-status-ordered-text, #e2e8f0);
+    --popup-status-ordered-border: var(--yearly-dark-status-ordered-border, #475569);
+    --popup-status-shipped-bg: var(--yearly-dark-status-shipped-bg, #4c1629);
+    --popup-status-shipped-text: var(--yearly-dark-status-shipped-text, #ffe4e6);
+    --popup-status-shipped-border: var(--yearly-dark-status-shipped-border, #fb7185);
+    --popup-status-delivered-bg: var(--yearly-dark-status-delivered-bg, #064e3b);
+    --popup-status-delivered-text: var(--yearly-dark-status-delivered-text, #a7f3d0);
+    --popup-status-delivered-border: var(--yearly-dark-status-delivered-border, #10b981);
+    --popup-status-thanked-bg: var(--yearly-dark-status-thanked-bg, #312e81);
+    --popup-status-thanked-text: var(--yearly-dark-status-thanked-text, #e0e7ff);
+    --popup-status-thanked-border: var(--yearly-dark-status-thanked-border, #6366f1);
+    --popup-note-bg: var(--yearly-dark-note-surface, #3b1322);
+    --popup-note-border: var(--yearly-dark-note-border, #9f1239);
+    --popup-feedback-success: var(--yearly-dark-feedback-success-text, #6ee7b7);
+    --popup-feedback-error: var(--yearly-dark-feedback-error-text, #fda4af);
     --focus-ring: var(--yearly-focus-ring-dark, #fb7185);
     --focus-ring-inner: var(--yearly-focus-ring-inner-dark, #0f172a);
   }
@@ -4676,23 +4736,27 @@ textarea:focus-visible,
 }
 
 .gift-tracker-status-pill--ordered {
-  background: #f2f3ff;
-  color: #5c3f40;
+  background: var(--popup-status-ordered-bg, #f2f3ff);
+  color: var(--popup-status-ordered-text, #5c3f40);
+  border-color: var(--popup-status-ordered-border, transparent);
 }
 
 .gift-tracker-status-pill--shipped {
-  background: rgba(255, 218, 218, 0.7);
-  color: #b80035;
+  background: var(--popup-status-shipped-bg, rgba(255, 218, 218, 0.7));
+  color: var(--popup-status-shipped-text, #b80035);
+  border-color: var(--popup-status-shipped-border, transparent);
 }
 
 .gift-tracker-status-pill--delivered {
-  background: rgba(130, 245, 193, 0.4);
-  color: #00714e;
+  background: var(--popup-status-delivered-bg, rgba(130, 245, 193, 0.4));
+  color: var(--popup-status-delivered-text, #00714e);
+  border-color: var(--popup-status-delivered-border, transparent);
 }
 
 .gift-tracker-status-pill--thanked {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: var(--popup-status-thanked-bg, #e0e7ff);
+  color: var(--popup-status-thanked-text, #3730a3);
+  border-color: var(--popup-status-thanked-border, transparent);
 }
 
 .gift-tracker-tracking-actions {
@@ -4709,7 +4773,7 @@ textarea:focus-visible,
 }
 
 .gift-tracker-track-link:hover {
-  color: var(--yearly-rose-hover, #b80035);
+  color: var(--popup-accent-text, #be123c);
   text-decoration: underline;
 }
 
@@ -4724,13 +4788,13 @@ textarea:focus-visible,
 }
 
 .gift-tracker-inline-link:hover {
-  color: var(--yearly-rose-hover, #b80035);
+  color: var(--popup-accent-text, #be123c);
   text-decoration: underline;
 }
 
 .gift-tracker-note-box {
-  background: rgba(255, 218, 218, 0.3);
-  border: 1px solid #ffdada;
+  background: var(--popup-note-bg, rgba(255, 218, 218, 0.3));
+  border: 1px solid var(--popup-note-border, #ffdada);
   border-radius: 8px;
   padding: 7px 10px;
   display: flex;
@@ -4755,7 +4819,7 @@ textarea:focus-visible,
   padding: 0;
   font-size: 11px;
   font-weight: 600;
-  color: var(--yearly-rose-hover, #b80035);
+  color: var(--popup-accent-text, #be123c);
   cursor: pointer;
 }
 
@@ -4816,11 +4880,11 @@ textarea:focus-visible,
 .gift-tracker-feedback {
   font-size: 11px;
   font-weight: 600;
-  color: #00714e;
+  color: var(--popup-feedback-success, #00714e);
 }
 
 .gift-tracker-feedback--error {
-  color: #ba1a1a;
+  color: var(--popup-feedback-error, #ba1a1a);
 }
 
 .gift-tracker-card-footer {
@@ -4845,8 +4909,8 @@ textarea:focus-visible,
   height: 28px;
   padding: 0 12px;
   border-radius: 8px;
-  border: 1px solid var(--yearly-rose-primary, #e11d48);
-  color: var(--yearly-rose-hover, #b80035);
+  border: 1px solid var(--popup-accent-border, #e11d48);
+  color: var(--popup-accent-text, #be123c);
   background: transparent;
   font-size: 12px;
   font-weight: 600;
@@ -4855,7 +4919,7 @@ textarea:focus-visible,
 }
 
 .gift-tracker-send-again-btn:hover {
-  background: rgba(255, 218, 218, 0.35);
+  background: var(--popup-accent-btn-hover, rgba(255, 218, 218, 0.35));
 }
 
 .gift-tracker-undo-btn {
@@ -7153,8 +7217,9 @@ body.full-tab-mode .import-dropzone {
   padding: 8px;
   margin-bottom: 8px;
   border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--popup-surface-subtle, #f8fafc);
+  border: 1px solid var(--popup-border, #e2e8f0);
+  color: var(--popup-text-body, #1e293b);
 }
 
 .popup-zip-input-row {
@@ -7166,7 +7231,7 @@ body.full-tab-mode .import-dropzone {
 .popup-zip-label {
   font-size: 11px;
   font-weight: 600;
-  color: #475569;
+  color: var(--popup-text-muted, #475569);
   white-space: nowrap;
 }
 
@@ -7175,18 +7240,18 @@ body.full-tab-mode .import-dropzone {
   min-width: 0;
   padding: 4px 8px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--popup-border-strong, #cbd5e1);
+  background: var(--yearly-inline-input-bg, #ffffff);
+  color: var(--yearly-inline-input-text, #0f172a);
   font-size: 11.5px;
 }
 
 .popup-zip-save-btn {
   padding: 4px 8px;
   border-radius: 6px;
-  border: 1px solid #e11d48;
-  background: #fff1f2;
-  color: #be123c;
+  border: 1px solid var(--popup-accent-border, #e11d48);
+  background: var(--popup-accent-surface, #fff1f2);
+  color: var(--popup-accent-text, #be123c);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -7204,21 +7269,21 @@ body.full-tab-mode .import-dropzone {
 }
 
 .popup-zip-status.is-supported {
-  background: #ecfdf5;
-  color: #065f46;
-  border: 1px solid #a7f3d0;
+  background: var(--popup-success-bg, #ecfdf5);
+  color: var(--popup-success-text, #065f46);
+  border: 1px solid var(--popup-success-border, #a7f3d0);
 }
 
 .popup-zip-status.is-warning {
-  background: #fffbeb;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  background: var(--popup-warning-bg, #fffbeb);
+  color: var(--popup-warning-text, #92400e);
+  border: 1px solid var(--popup-warning-border, #fde68a);
 }
 
 .popup-zip-fallback-btn {
-  border: 1px solid #d97706;
-  background: #ffffff;
-  color: #92400e;
+  border: 1px solid var(--popup-warning-btn-border, #d97706);
+  background: var(--popup-warning-btn-bg, #ffffff);
+  color: var(--popup-warning-btn-text, #92400e);
   border-radius: 9999px;
   padding: 2px 8px;
   font-size: 10.5px;
@@ -7235,9 +7300,9 @@ body.full-tab-mode .import-dropzone {
   text-align: left;
   padding: 6px 10px;
   border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
-  color: #334155;
+  border: 1px solid var(--popup-border, #e2e8f0);
+  background: var(--popup-surface, #ffffff);
+  color: var(--popup-text-secondary, #334155);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
@@ -7247,8 +7312,9 @@ body.full-tab-mode .import-dropzone {
   margin-top: 6px;
   padding: 8px;
   border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border: 1px solid var(--popup-border, #e2e8f0);
+  background: var(--popup-surface-subtle, #f8fafc);
+  color: var(--popup-text-body, #1e293b);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -7265,7 +7331,7 @@ body.full-tab-mode .import-dropzone {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: #64748b;
+  color: var(--popup-text-muted, #475569);
 }
 
 .popup-facet-pills {
@@ -7277,18 +7343,18 @@ body.full-tab-mode .import-dropzone {
 .popup-facet-pill {
   padding: 3px 8px;
   border-radius: 9999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
+  border: 1px solid var(--popup-border-strong, #cbd5e1);
+  background: var(--popup-surface, #ffffff);
+  color: var(--popup-text-secondary, #334155);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
 }
 
 .popup-facet-pill.active {
-  background: #e11d48;
-  border-color: #e11d48;
-  color: #ffffff;
+  background: var(--yearly-action-primary-bg, #e11d48);
+  border-color: var(--yearly-action-primary-bg, #e11d48);
+  color: var(--yearly-action-primary-text, #ffffff);
 }
 
 .popup-facet-actions {
@@ -7296,7 +7362,7 @@ body.full-tab-mode .import-dropzone {
   justify-content: flex-end;
   gap: 6px;
   padding-top: 4px;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--popup-border, #e2e8f0);
 }
 
 .popup-facet-save-btn,
@@ -7309,15 +7375,15 @@ body.full-tab-mode .import-dropzone {
 }
 
 .popup-facet-save-btn {
-  border: 1px solid #e11d48;
-  background: #e11d48;
-  color: #ffffff;
+  border: 1px solid var(--yearly-action-primary-bg, #e11d48);
+  background: var(--yearly-action-primary-bg, #e11d48);
+  color: var(--yearly-action-primary-text, #ffffff);
 }
 
 .popup-facet-clear-btn {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--popup-border-strong, #cbd5e1);
+  background: var(--popup-surface, #ffffff);
+  color: var(--popup-text-muted, #475569);
 }
 
 .popup-zip-input:focus-visible,
@@ -7344,16 +7410,17 @@ body.full-tab-mode .import-dropzone {
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 9999px;
-  background: #fff1f2;
-  color: #be123c;
-  border: 1px solid #fecdd3;
+  background: var(--popup-accent-surface, #fff1f2);
+  color: var(--popup-accent-text, #be123c);
+  border: 1px solid var(--popup-accent-tag-border, #fecdd3);
 }
 
 .popup-floral-empty-state {
   padding: 12px;
   border-radius: 8px;
-  border: 1px dashed #cbd5e1;
-  background: #f8fafc;
+  border: 1px dashed var(--popup-border-strong, #cbd5e1);
+  background: var(--popup-surface-subtle, #f8fafc);
+  color: var(--popup-text-secondary, #334155);
   text-align: center;
   display: flex;
   flex-direction: column;

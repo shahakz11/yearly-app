@@ -26,6 +26,7 @@
         "core/telemetry.js",
         "core/CoreEngine.js",
         "core/partnerConfig.js",
+        "shared/chromeStorage.js",
         "shared/a11yHelpers.js",
         "shared/ariaCompositeController.js",
         "shared/greetingShareProfileUI.js",
