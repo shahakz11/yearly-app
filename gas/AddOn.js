@@ -3239,6 +3239,70 @@ function hydratePartnerCredentialsFromScriptProperties(coreArg, preloadedScriptP
 }
 
 /**
+ * Provisions supported partner affiliate credentials into Apps Script ScriptProperties
+ * and hydrates CoreEngine immediately so GAS achieves parity with Chrome extension builds.
+ * Ignores unknown keys, blank values, and placeholder IDs without logging secret values.
+ *
+ * @param {Object<string, string>} credentialsMap
+ * @param {Object|null} [coreArg]
+ * @return {{ configuredKeys: string[], activeNonFloralPartners: string[] }}
+ */
+function provisionPartnerScriptProperties(credentialsMap, coreArg) {
+  var configuredKeys = [];
+  var activeNonFloralPartners = [];
+  var core = coreArg || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  if (!credentialsMap || typeof credentialsMap !== 'object') {
+    return { configuredKeys: configuredKeys, activeNonFloralPartners: activeNonFloralPartners };
+  }
+  try {
+    if (
+      typeof PropertiesService === 'undefined' ||
+      !PropertiesService ||
+      typeof PropertiesService.getScriptProperties !== 'function'
+    ) {
+      return { configuredKeys: configuredKeys, activeNonFloralPartners: activeNonFloralPartners };
+    }
+    var scriptProps = PropertiesService.getScriptProperties();
+    if (!scriptProps) {
+      return { configuredKeys: configuredKeys, activeNonFloralPartners: activeNonFloralPartners };
+    }
+    var allowedKeys = PARTNER_CREDENTIAL_SCRIPT_PROP_KEYS.slice();
+    var toStore = {};
+    allowedKeys.forEach(function (key) {
+      var raw = credentialsMap[key];
+      if (typeof raw === 'string') {
+        var trimmed = raw.trim();
+        if (trimmed) {
+          toStore[key] = trimmed;
+          configuredKeys.push(key);
+        }
+      }
+    });
+    if (configuredKeys.length > 0) {
+      if (typeof scriptProps.setProperties === 'function') {
+        scriptProps.setProperties(toStore, false);
+      } else if (typeof scriptProps.setProperty === 'function') {
+        configuredKeys.forEach(function (k) {
+          scriptProps.setProperty(k, toStore[k]);
+        });
+      }
+    }
+    hydratePartnerCredentialsFromScriptProperties(core);
+    if (core && typeof core.getActivePartners === 'function') {
+      activeNonFloralPartners = core
+        .getActivePartners()
+        .filter(function (p) {
+          return p && p.category !== 'flowers';
+        })
+        .map(function (p) {
+          return p.id;
+        });
+    }
+  } catch (_) {}
+  return { configuredKeys: configuredKeys, activeNonFloralPartners: activeNonFloralPartners };
+}
+
+/**
  * Resolves the HTTPS FloristOne browse URL with configured affiliate attribution
  * and optional tracking options, falling back safely if CoreEngine is unavailable.
  *
@@ -9416,14 +9480,24 @@ function buildCelebrationCard(
   // Helper to build the CardService budget filter dropdown widget
   function buildBudgetFilterDropdownWidget() {
     if (typeof CardService.newSelectionInput !== 'function') return null;
+    var gasBudgetTiers =
+      core && typeof core.getAvailableBudgetTiers === 'function'
+        ? core.getAvailableBudgetTiers({ region: surfaceInfo.region })
+        : null;
     var budgetDropdown = CardService.newSelectionInput()
       .setType(CardService.SelectionInputType.DROPDOWN)
       .setTitle('Budget Filter')
       .setFieldName('budgetFilter')
-      .addItem('All Budgets', 'all', activeBudgetFilter === 'all')
-      .addItem('Under $30', 'under_30', activeBudgetFilter === 'under_30')
-      .addItem('Under $60', 'under_60', activeBudgetFilter === 'under_60')
-      .addItem('$80+', '80_plus', activeBudgetFilter === '80_plus');
+      .addItem('All Budgets', 'all', activeBudgetFilter === 'all');
+    if (!gasBudgetTiers || gasBudgetTiers.under_30 || activeBudgetFilter === 'under_30') {
+      budgetDropdown.addItem('Under $30', 'under_30', activeBudgetFilter === 'under_30');
+    }
+    if (!gasBudgetTiers || gasBudgetTiers.under_60 || activeBudgetFilter === 'under_60') {
+      budgetDropdown.addItem('Under $60', 'under_60', activeBudgetFilter === 'under_60');
+    }
+    if (!gasBudgetTiers || gasBudgetTiers['80_plus'] || activeBudgetFilter === '80_plus') {
+      budgetDropdown.addItem('$80+', '80_plus', activeBudgetFilter === '80_plus');
+    }
     if (typeof budgetDropdown.setOnChangeAction === 'function') {
       budgetDropdown.setOnChangeAction(
         CardService.newAction()
@@ -16796,6 +16870,7 @@ if (typeof module !== 'undefined' && module.exports) {
     CALENDAR_LIST_MAX_RESULTS: CALENDAR_LIST_MAX_RESULTS,
     CALENDAR_LIST_FIELDS: CALENDAR_LIST_FIELDS,
     hydratePartnerCredentialsFromScriptProperties: hydratePartnerCredentialsFromScriptProperties,
+    provisionPartnerScriptProperties: provisionPartnerScriptProperties,
     formatContextualActionLabel: formatContextualActionLabel,
     validateQuickAddOriginYear: validateQuickAddOriginYear,
   };

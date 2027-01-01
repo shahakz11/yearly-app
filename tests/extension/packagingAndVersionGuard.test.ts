@@ -232,8 +232,65 @@ describe('scripts/package-extension.mjs', () => {
       );
       expect(sourcePartnerConfigAfter).toBe(sourcePartnerConfigBefore);
       expect(sourcePartnerConfigAfter).not.toContain('ci_goody_partner_1');
+      expect(run1.stdout).toContain('3 active non-floral partner(s)');
+      expect(run1.stdout).toContain('giftcards_com');
+      expect(run1.stdout).toContain('amazon_egift');
+      expect(run1.stdout).toContain('goody');
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('warns when production releases package zero active non-floral partners and verifies CI workflows pass partner secrets', () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-pkg-warn-'));
+    const distDir = path.join(tempRoot, 'dist');
+    const cleanEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      GIFTCARDS_COM_AFFILIATE_ID: '',
+      AMAZON_ASSOCIATES_TAG: '',
+      IMPACT_PARTNER_ID: '',
+      CJ_PUBLISHER_ID: '',
+      TARGET_IMPACT_PARTNER_ID: '',
+      GOODY_PARTNER_ID: '',
+      FLORISTONE_AFFILIATE_ID: '',
+      YEARLY_PRODUCTION_RELEASE: 'true',
+      GITHUB_ACTIONS: 'true',
+    };
+    try {
+      const res = spawnSync(
+        process.execPath,
+        [PACKAGE_SCRIPT, '--ext-dir', EXT_DIR, '--dist-dir', distDir],
+        { cwd: ROOT_DIR, encoding: 'utf8', env: cleanEnv }
+      );
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('0 active non-floral partner(s)');
+      expect(res.stderr).toContain('::warning::');
+      expect(res.stderr).toContain('0 active non-floral partners');
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+
+    const expectedSecretKeys = [
+      'GIFTCARDS_COM_AFFILIATE_ID',
+      'AMAZON_ASSOCIATES_TAG',
+      'IMPACT_PARTNER_ID',
+      'CJ_PUBLISHER_ID',
+      'TARGET_IMPACT_PARTNER_ID',
+      'GOODY_PARTNER_ID',
+      'FLORISTONE_AFFILIATE_ID',
+    ];
+    const deployYml = fs.readFileSync(
+      path.join(ROOT_DIR, '.github', 'workflows', 'deploy.yml'),
+      'utf8'
+    );
+    const releaseYml = fs.readFileSync(
+      path.join(ROOT_DIR, '.github', 'workflows', 'release-extension.yml'),
+      'utf8'
+    );
+    for (const key of expectedSecretKeys) {
+      const secretRef = `${key}: \${{ secrets.${key} }}`;
+      expect(deployYml.split(secretRef).length - 1).toBeGreaterThanOrEqual(2);
+      expect(releaseYml).toContain(secretRef);
     }
   });
 });

@@ -1160,10 +1160,11 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         locale: 'en-GB',
       });
       const digitalIdx = enrichedIntl.indexOf('🌍 Global Digital Gift Cards');
-      const floralIdx = enrichedIntl.indexOf('🌸 FloristOne Flower Delivery');
       expect(digitalIdx).toBeGreaterThan(-1);
-      expect(floralIdx).toBeGreaterThan(digitalIdx);
-      expect(enrichedIntl).toContain('US & Canada delivery only');
+      expect(enrichedIntl).not.toContain('🌸 FloristOne Flower Delivery');
+      expect(enrichedIntl).not.toContain('floristone.com');
+      expect(enrichedIntl).toContain('https://www.giftcards.com/');
+      expect(enrichedIntl).toContain('https://www.amazon.com/');
 
       const complexDesc = [
         'Note before Auto-Gifter block',
@@ -2192,18 +2193,88 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(desc).not.toContain('amazon.com');
         expect(desc).not.toContain('target.com');
         expect(desc).not.toContain('Giftcards.com');
-        expect(desc).toContain('FloristOne');
+        if (region === 'US') {
+          expect(desc).toContain('FloristOne');
+        } else {
+          expect(desc).not.toContain('floristone.com');
+          expect(desc).toContain('International Gifting Note');
+        }
         expect(desc).not.toContain('autogifter-20');
         expect(desc).not.toContain('http://');
 
         // Idempotent when re-applied to an already enriched description
         const reEnriched = AutoGifterCore.buildEnrichedEventDescription({
-          existingDescription: desc,
+          existingNotes: desc,
           recipientName: 'Alex',
           celebrationType: 'birthday',
           region,
         });
         expect(reEnriched).toBe(desc);
+      }
+    });
+
+    it('emits zero floristone.com URLs in GLOBAL buildEnrichedEventDescription with and without active global partners', () => {
+      AutoGifterCore.resetPartnerCredentials();
+      const emptyGlobal = AutoGifterCore.buildEnrichedEventDescription({
+        recipientName: 'Sora',
+        celebrationType: 'birthday',
+        region: 'GLOBAL',
+      });
+      expect(emptyGlobal).toContain('<!-- autogifter:start -->');
+      expect(emptyGlobal).toContain('<!-- autogifter:end -->');
+      expect(emptyGlobal).not.toContain('floristone.com');
+      expect(emptyGlobal).toContain('International Gifting Note for Sora');
+
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'global_gc_1',
+        AMAZON_ASSOCIATES_TAG: 'globalamz-20',
+        GOODY_PARTNER_ID: 'global_goody_1',
+      });
+      try {
+        const activeGlobal = AutoGifterCore.buildEnrichedEventDescription({
+          recipientName: 'Sora',
+          celebrationType: 'birthday',
+          region: 'GLOBAL',
+        });
+        expect(activeGlobal).toContain('🌍 Global Digital Gift Cards for Sora');
+        expect(activeGlobal).toContain('https://www.giftcards.com/');
+        expect(activeGlobal).toContain('https://www.amazon.com/');
+        expect(activeGlobal).toContain('https://www.ongoody.com/');
+        expect(activeGlobal).not.toContain('floristone.com');
+        expect(activeGlobal).not.toContain('FloristOne');
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+    });
+
+    it('reports getAvailableBudgetTiers accurately for US and GLOBAL modes with and without active partners', () => {
+      AutoGifterCore.resetPartnerCredentials();
+      const usNoCards = AutoGifterCore.getAvailableBudgetTiers({ region: 'US' });
+      expect(usNoCards.under_30).toBe(false);
+      expect(usNoCards.under_60).toBe(false);
+      expect(usNoCards['80_plus']).toBe(true);
+      expect(usNoCards.hasAnyGift).toBe(true);
+
+      const globalNoCards = AutoGifterCore.getAvailableBudgetTiers({ region: 'GLOBAL' });
+      expect(globalNoCards.under_30).toBe(false);
+      expect(globalNoCards.under_60).toBe(false);
+      expect(globalNoCards['80_plus']).toBe(false);
+      expect(globalNoCards.hasAnyGift).toBe(false);
+
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'tier_gc_1',
+        AMAZON_ASSOCIATES_TAG: 'tieramz-20',
+        IMPACT_PARTNER_ID: 'unsupported_impact_1',
+      });
+      try {
+        const globalWithCards = AutoGifterCore.getAvailableBudgetTiers({ region: 'GLOBAL' });
+        expect(globalWithCards.under_30).toBe(true);
+        expect(globalWithCards.under_60).toBe(true);
+        expect(globalWithCards['80_plus']).toBe(true);
+        expect(globalWithCards.hasAnyGift).toBe(true);
+        expect(globalWithCards.activeDigitalCount).toBe(2);
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
       }
     });
 

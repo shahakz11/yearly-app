@@ -1186,14 +1186,13 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
           commonEventObject: { userLocale: 'en-GB' },
         });
 
-        // Enriched description preserves user notes and prioritizes global gift cards
+        // Enriched description preserves user notes, emits global gift cards, and omits US/CA-only FloristOne links
         const desc = event.description || '';
         expect(desc.startsWith('Bring birthday cake!')).toBe(true);
         expect(desc).toContain('🌍 Global Digital Gift Cards');
         expect(desc).toContain('https://www.giftcards.com/');
-        expect(desc.indexOf('🌍 Global Digital Gift Cards')).toBeLessThan(
-          desc.indexOf('🌸 FloristOne Flower Delivery')
-        );
+        expect(desc).not.toContain('🌸 FloristOne Flower Delivery');
+        expect(desc).not.toContain('floristone.com');
       } finally {
         AutoGifterCore.resetPartnerCredentials();
       }

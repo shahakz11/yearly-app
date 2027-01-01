@@ -6040,6 +6040,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         const emptyState = listEl.querySelector('.popup-intl-empty-state');
         expect(emptyState).toBeTruthy();
         expect(emptyState!.textContent).not.toContain('FloristOne');
+        expect(listEl.querySelector('.popup-budget-bar')).toBeNull();
+        expect(listEl.querySelector('.popup-gift-empty-state')).toBeNull();
 
         const switchBtn = listEl.querySelector('.popup-intl-switch-btn');
         expect(switchBtn).toBeTruthy();
@@ -6059,6 +6061,46 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         if (targetCore && origQueryUnified) {
           targetCore.queryUnifiedCatalog = origQueryUnified;
         }
+      }
+    });
+
+    it('hides under_30 and under_60 budget chips when no sub-$60 partners are active and shows them when digital partners hydrate', async () => {
+      await storage.saveSettings({ recipientRegion: 'US' });
+      const mockEvents = [
+        {
+          id: 'evt-budget-gate-1',
+          recipientName: 'Elena',
+          occasion: 'birthday',
+          celebrationType: 'birthday',
+          daysUntil: 4,
+          date: new Date(Date.now() + 4 * 86400000).toISOString(),
+        },
+      ];
+      const targetCore = (env.window as any).AutoGifterCore || core;
+      targetCore.resetPartnerCredentials();
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const cardNoPartners = expandCard(listEl.querySelectorAll('.celebration-card')[0]);
+      const chipsNoPartners = Array.from(
+        cardNoPartners?.querySelectorAll('.popup-budget-chip') || []
+      ).map((c: any) => c.dataset.budget);
+      expect(chipsNoPartners).toEqual(['all', '80_plus']);
+
+      targetCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'popup_gate_gc_1',
+        AMAZON_ASSOCIATES_TAG: 'popupgate-20',
+      });
+      try {
+        await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents), true);
+        const cardWithPartners = expandCard(listEl.querySelectorAll('.celebration-card')[0]);
+        const chipsWithPartners = Array.from(
+          cardWithPartners?.querySelectorAll('.popup-budget-chip') || []
+        ).map((c: any) => c.dataset.budget);
+        expect(chipsWithPartners).toEqual(['all', 'under_30', 'under_60', '80_plus']);
+      } finally {
+        targetCore.resetPartnerCredentials();
       }
     });
 
@@ -7469,47 +7511,55 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
   describe('recipient wishlist and saved target budget integration', () => {
     it('auto-selects matching catalog budget chip from saved targetBudget and allows per-session override without overwriting saved budget', async () => {
-      await storage.saveRecipientProfile('Maya Lin', {
-        tone: 'warm',
-        relationship: 'friend',
-        targetBudget: 'under_60',
-        giftIdeas: [
-          {
-            id: 'idea-1',
-            name: 'Ceramic Pour-Over Set',
-            url: 'https://fellowproducts.com/products/stagg-xf',
-            estimatedPrice: 48,
-            status: 'planned',
-            updatedAt: Date.now(),
-          },
-        ],
+      const targetCore = (env.window as any).AutoGifterCore || core;
+      targetCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'wishlist_budget_gc_1',
       });
+      try {
+        await storage.saveRecipientProfile('Maya Lin', {
+          tone: 'warm',
+          relationship: 'friend',
+          targetBudget: 'under_60',
+          giftIdeas: [
+            {
+              id: 'idea-1',
+              name: 'Ceramic Pour-Over Set',
+              url: 'https://fellowproducts.com/products/stagg-xf',
+              estimatedPrice: 48,
+              status: 'planned',
+              updatedAt: Date.now(),
+            },
+          ],
+        });
 
-      const container = env.document.createElement('div');
-      const item = {
-        id: 'evt-maya-budget',
-        calendarId: 'primary',
-        recipientName: 'Maya Lin',
-        rawTitle: "Maya Lin's Birthday",
-        celebrationType: 'birthday',
-        date: '2027-01-15',
-        daysUntil: 14,
-      };
+        const container = env.document.createElement('div');
+        const item = {
+          id: 'evt-maya-budget',
+          calendarId: 'primary',
+          recipientName: 'Maya Lin',
+          rawTitle: "Maya Lin's Birthday",
+          celebrationType: 'birthday',
+          date: '2027-01-15',
+          daysUntil: 14,
+        };
 
-      await popup.init();
-      const card = expandCard(popup.renderCelebrationCard(item, container));
-      const budgetChips = card.querySelectorAll('.popup-budget-chip');
-      const under60Chip = budgetChips.find((c: any) => c.dataset.budget === 'under_60');
-      const under30Chip = budgetChips.find((c: any) => c.dataset.budget === 'under_30');
+        await popup.init();
+        const card = expandCard(popup.renderCelebrationCard(item, container));
+        const budgetChips = card.querySelectorAll('.popup-budget-chip');
+        const under60Chip = budgetChips.find((c: any) => c.dataset.budget === 'under_60');
+        const under30Chip = budgetChips.find((c: any) => c.dataset.budget === 'under_30');
 
-      expect(under60Chip).toBeDefined();
-      expect(under60Chip.classList.contains('active')).toBe(true);
+        expect(under60Chip).toBeDefined();
+        expect(under60Chip.classList.contains('active')).toBe(true);
 
-      // Per-session override changes active chip without overwriting saved targetBudget
-      expect(under30Chip).toBeDefined();
-      under30Chip.dispatchEvent(new MockEvent('click', { bubbles: true }));
-      const updatedProfile = await storage.getRecipientProfile('Maya Lin');
-      expect(updatedProfile.targetBudget).toBe('under_60');
+        // Per-session override changes active chip without overwriting saved targetBudget
+        expect(under30Chip).toBeDefined();
+        under30Chip.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        const updatedProfile = await storage.getRecipientProfile('Maya Lin');
+        expect(updatedProfile.targetBudget).toBe('under_60');
+      } finally {
+        targetCore.resetPartnerCredentials();
+      }
     });
 
     it('logs a Gift Tracker record with prefilled name and HTTPS URL when clicking Mark Ordered on a wishlist item', async () => {

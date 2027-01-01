@@ -50,6 +50,48 @@
       }
     }
 
+    var settledPartnerConfigPromises = [];
+
+    function getPartnerConfig() {
+      if (typeof AutoGifterPartnerConfig !== 'undefined' && AutoGifterPartnerConfig) {
+        return AutoGifterPartnerConfig;
+      }
+      if (root && root.AutoGifterPartnerConfig) return root.AutoGifterPartnerConfig;
+      if (typeof window !== 'undefined' && window.AutoGifterPartnerConfig) {
+        return window.AutoGifterPartnerConfig;
+      }
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterPartnerConfig) {
+        return globalThis.AutoGifterPartnerConfig;
+      }
+      return null;
+    }
+
+    function isPartnerConfigReadySettled(promise) {
+      return settledPartnerConfigPromises.indexOf(promise) !== -1;
+    }
+
+    function markPartnerConfigReadySettled(promise) {
+      if (promise && settledPartnerConfigPromises.indexOf(promise) === -1) {
+        settledPartnerConfigPromises.push(promise);
+      }
+    }
+
+    (function trackInitialPartnerConfigReady() {
+      var initialPartnerConfig = getPartnerConfig();
+      if (
+        initialPartnerConfig &&
+        initialPartnerConfig.ready &&
+        typeof initialPartnerConfig.ready.then === 'function'
+      ) {
+        var trackedPromise = initialPartnerConfig.ready;
+        Promise.resolve(trackedPromise)
+          .catch(function () {})
+          .then(function () {
+            markPartnerConfigReadySettled(trackedPromise);
+          });
+      }
+    })();
+
     function getCalendarDomAdapter() {
       if (typeof AutoGifterCalendarDomAdapter !== 'undefined') return AutoGifterCalendarDomAdapter;
       if (root && root.AutoGifterCalendarDomAdapter) return root.AutoGifterCalendarDomAdapter;
@@ -5411,10 +5453,40 @@
           }
         }
 
-        // Update budget filter chips active state
+        // Update budget filter chips visibility & active state based on active partner tiers
+        var modalBudgetTiers =
+          core && typeof core.getAvailableBudgetTiers === 'function'
+            ? core.getAvailableBudgetTiers({ region: activeRegion })
+            : null;
+        var hideModalBudgetBar = Boolean(
+          modalBudgetTiers &&
+          !isNorthAmerica &&
+          !modalBudgetTiers.hasAnyGift &&
+          activeBudget === 'all'
+        );
+        if (hideModalBudgetBar) {
+          budgetBar.classList.add('autogifter-panel-hidden');
+          budgetBar.hidden = true;
+        } else {
+          budgetBar.classList.remove('autogifter-panel-hidden');
+          budgetBar.hidden = false;
+        }
         var bChips = budgetChipsWrap.querySelectorAll('.autogifter-budget-chip');
         for (var bc = 0; bc < bChips.length; bc++) {
-          var isSelectedBudget = bChips[bc].dataset.budget === activeBudget;
+          var chipBudget = bChips[bc].dataset.budget;
+          var isTierAvailable =
+            !modalBudgetTiers ||
+            chipBudget === 'all' ||
+            chipBudget === activeBudget ||
+            Boolean(modalBudgetTiers[chipBudget]);
+          if (isTierAvailable) {
+            bChips[bc].classList.remove('autogifter-panel-hidden');
+            bChips[bc].hidden = false;
+          } else {
+            bChips[bc].classList.add('autogifter-panel-hidden');
+            bChips[bc].hidden = true;
+          }
+          var isSelectedBudget = chipBudget === activeBudget;
           if (isSelectedBudget) {
             bChips[bc].classList.add('active');
             bChips[bc].setAttribute('aria-pressed', 'true');
@@ -5659,6 +5731,12 @@
       function applyModalRegionChange(nextRegion, shouldPersist) {
         var normalized = normalizeModalRecipientRegion(nextRegion) || 'US';
         activeRegion = normalized;
+        if (activeBudget !== 'all' && core && typeof core.getAvailableBudgetTiers === 'function') {
+          var nextRegionTiers = core.getAvailableBudgetTiers({ region: activeRegion });
+          if (nextRegionTiers && !nextRegionTiers[activeBudget]) {
+            activeBudget = 'all';
+          }
+        }
         if (shouldPersist) {
           persistRecipientRegion(normalized);
         }
@@ -5680,13 +5758,14 @@
         updateShareLinks();
       }
 
-      activeModalRegionController = {
+      var modalRegionController = {
         applyExternalRegion: function (nextRegion) {
           var normalized = normalizeModalRecipientRegion(nextRegion);
           if (!normalized || normalized === activeRegion) return;
           applyModalRegionChange(normalized, false);
         },
       };
+      activeModalRegionController = modalRegionController;
 
       usRegionBtn.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -5698,8 +5777,27 @@
         applyModalRegionChange('GLOBAL', true);
       });
 
-      renderCatalog();
-      updateTabVisibility();
+      var partnerConfig = getPartnerConfig();
+      if (
+        partnerConfig &&
+        partnerConfig.ready &&
+        typeof partnerConfig.ready.then === 'function' &&
+        !isPartnerConfigReadySettled(partnerConfig.ready)
+      ) {
+        var readyPromise = partnerConfig.ready;
+        Promise.resolve(readyPromise)
+          .catch(function () {})
+          .then(function () {
+            markPartnerConfigReadySettled(readyPromise);
+            if (activeModalRegionController !== modalRegionController) return;
+            renderCatalog();
+            updateTabVisibility();
+            updateShareLinks();
+          });
+      } else {
+        renderCatalog();
+        updateTabVisibility();
+      }
       if (!explicitRegion) {
         loadConfiguredRecipientRegion();
       }

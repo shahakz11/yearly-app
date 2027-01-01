@@ -12,6 +12,7 @@
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,7 @@ import {
   renderPartnerConfigScript,
 } from './partner-config-generator.mjs';
 
+const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -269,8 +271,42 @@ try {
   const digest = crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex');
   fs.writeFileSync(shaPath, `${digest}  ${zipName}\n`, 'utf8');
 
+  // Verify and report active non-floral partners packaged into core/partnerConfig.js
+  let activeNonFloralIds = [];
+  const coreEnginePath = path.join(ROOT_DIR, 'shared', 'CoreEngine.js');
+  if (fs.existsSync(coreEnginePath)) {
+    const coreEngine = require(coreEnginePath);
+    if (coreEngine && typeof coreEngine.getActivePartners === 'function') {
+      const activePartners = coreEngine.getActivePartners({
+        credentials: buildPartnerCredentials,
+      });
+      activeNonFloralIds = activePartners
+        .filter((partner) => partner && partner.category !== 'flowers')
+        .map((partner) => partner.id);
+    }
+  }
+
   console.log(`✓ Packaged ${zipName} (${stat.size} bytes, ${listing.length} entries)`);
   console.log(`✓ SHA-256: ${digest}`);
+  console.log(
+    `✓ Packaged partner config: ${activeNonFloralIds.length} active non-floral partner(s)${
+      activeNonFloralIds.length > 0 ? ` (${activeNonFloralIds.join(', ')})` : ''
+    }`
+  );
+  if (activeNonFloralIds.length === 0) {
+    const isProductionRelease =
+      process.env.YEARLY_PRODUCTION_RELEASE === 'true' ||
+      process.env.GITHUB_EVENT_NAME === 'release' ||
+      (typeof process.env.GITHUB_REF === 'string' &&
+        process.env.GITHUB_REF.startsWith('refs/tags/extension-v'));
+    const warnMsg =
+      'Packaged Chrome extension contains 0 active non-floral partners. Configure partner secrets (GIFTCARDS_COM_AFFILIATE_ID, AMAZON_ASSOCIATES_TAG, GOODY_PARTNER_ID) to enable global and sub-$60 gifting.';
+    if (process.env.GITHUB_ACTIONS === 'true' && isProductionRelease) {
+      console.warn(`::warning::${warnMsg}`);
+    } else if (isProductionRelease) {
+      console.warn(`Warning: ${warnMsg}`);
+    }
+  }
 } finally {
   fs.rmSync(stageDir, { recursive: true, force: true });
 }

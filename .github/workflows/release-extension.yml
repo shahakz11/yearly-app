@@ -39,6 +39,15 @@ jobs:
         run: node scripts/verify-extension-tag.mjs --tag "${TAG_NAME}"
 
       - name: Package deterministic Chrome extension archive & checksum
+        env:
+          GIFTCARDS_COM_AFFILIATE_ID: ${{ secrets.GIFTCARDS_COM_AFFILIATE_ID }}
+          AMAZON_ASSOCIATES_TAG: ${{ secrets.AMAZON_ASSOCIATES_TAG }}
+          IMPACT_PARTNER_ID: ${{ secrets.IMPACT_PARTNER_ID }}
+          CJ_PUBLISHER_ID: ${{ secrets.CJ_PUBLISHER_ID }}
+          TARGET_IMPACT_PARTNER_ID: ${{ secrets.TARGET_IMPACT_PARTNER_ID }}
+          GOODY_PARTNER_ID: ${{ secrets.GOODY_PARTNER_ID }}
+          FLORISTONE_AFFILIATE_ID: ${{ secrets.FLORISTONE_AFFILIATE_ID }}
+          YEARLY_PRODUCTION_RELEASE: 'true'
         run: npm run extension:package
 
       - name: Export release metadata

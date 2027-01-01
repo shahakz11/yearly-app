@@ -69,6 +69,19 @@ var TELEMETRY_LOGS_STORAGE_KEY = 'autogifter_telemetry_logs';
 var TELEMETRY_MAX_STORED_LOGS = 200;
 var telemetryWriteQueue = Promise.resolve();
 
+function waitForPartnerConfigReady() {
+  var partnerConfig =
+    typeof AutoGifterPartnerConfig !== 'undefined'
+      ? AutoGifterPartnerConfig
+      : typeof globalThis !== 'undefined' && globalThis.AutoGifterPartnerConfig
+        ? globalThis.AutoGifterPartnerConfig
+        : null;
+  if (partnerConfig && partnerConfig.ready && typeof partnerConfig.ready.then === 'function') {
+    return Promise.resolve(partnerConfig.ready).catch(function () {});
+  }
+  return null;
+}
+
 function redactTelemetryEntry(entry) {
   var redactor =
     typeof AutoGifterPiiRedactor !== 'undefined'
@@ -889,6 +902,11 @@ function performBackgroundSync(options) {
     var lockId = null;
 
     try {
+      var partnerConfigReady = waitForPartnerConfigReady();
+      if (partnerConfigReady) {
+        await partnerConfigReady;
+      }
+
       var storage = typeof AutoGifterStorage !== 'undefined' ? AutoGifterStorage : null;
       if (!storage && typeof require !== 'undefined') {
         try {

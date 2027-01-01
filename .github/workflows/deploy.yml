@@ -139,6 +139,14 @@ jobs:
           node-version: 22
 
       - name: Package & verify Chrome extension zip + checksum
+        env:
+          GIFTCARDS_COM_AFFILIATE_ID: ${{ secrets.GIFTCARDS_COM_AFFILIATE_ID }}
+          AMAZON_ASSOCIATES_TAG: ${{ secrets.AMAZON_ASSOCIATES_TAG }}
+          IMPACT_PARTNER_ID: ${{ secrets.IMPACT_PARTNER_ID }}
+          CJ_PUBLISHER_ID: ${{ secrets.CJ_PUBLISHER_ID }}
+          TARGET_IMPACT_PARTNER_ID: ${{ secrets.TARGET_IMPACT_PARTNER_ID }}
+          GOODY_PARTNER_ID: ${{ secrets.GOODY_PARTNER_ID }}
+          FLORISTONE_AFFILIATE_ID: ${{ secrets.FLORISTONE_AFFILIATE_ID }}
         run: npm run package:extension
 
       - name: Upload verified extension package artifact
@@ -477,6 +485,15 @@ jobs:
           node-version: 22
 
       - name: Package Chrome extension & SHA-256 checksum
+        env:
+          GIFTCARDS_COM_AFFILIATE_ID: ${{ secrets.GIFTCARDS_COM_AFFILIATE_ID }}
+          AMAZON_ASSOCIATES_TAG: ${{ secrets.AMAZON_ASSOCIATES_TAG }}
+          IMPACT_PARTNER_ID: ${{ secrets.IMPACT_PARTNER_ID }}
+          CJ_PUBLISHER_ID: ${{ secrets.CJ_PUBLISHER_ID }}
+          TARGET_IMPACT_PARTNER_ID: ${{ secrets.TARGET_IMPACT_PARTNER_ID }}
+          GOODY_PARTNER_ID: ${{ secrets.GOODY_PARTNER_ID }}
+          FLORISTONE_AFFILIATE_ID: ${{ secrets.FLORISTONE_AFFILIATE_ID }}
+          YEARLY_PRODUCTION_RELEASE: 'true'
         run: npm run package:extension
 
       - name: Generate build provenance attestation

@@ -168,4 +168,72 @@ describe('GAS Partner Credential Hydration Parity (all 8 entry points)', () => {
     expect(updated.description).toContain('partnerId=gas_gc_parity_1');
     expect(updated.description).toContain('tag=gasamz-20');
   });
+
+  it('provisions ScriptProperties via provisionPartnerScriptProperties and gates sub-$60 budget dropdown items accordingly', () => {
+    const sampleEvent = {
+      id: 'evt-budget-gate',
+      summary: "Maya's Birthday",
+      description: '',
+      start: { date: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10) },
+      end: { date: new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10) },
+    };
+    const sampleClassification = {
+      isCelebration: true,
+      recipientName: 'Maya',
+      celebrationType: 'birthday',
+      occasionCategory: 'birthday',
+    };
+    // With zero non-floral partners configured, Budget Filter dropdown omits Under $30 and Under $60
+    const cardNoPartners = AddOn.buildCelebrationCard(
+      sampleEvent,
+      sampleClassification,
+      AutoGifterCore,
+      'primary',
+      'evt-budget-gate',
+      'en-US'
+    );
+    const findBudgetDropdown = (card: any) => {
+      for (const sec of card.sections || []) {
+        for (const w of sec.widgets || []) {
+          if (w.type === 'SelectionInput' && w.fieldName === 'budgetFilter') return w;
+        }
+      }
+      return null;
+    };
+    const dropdownBefore = findBudgetDropdown(cardNoPartners);
+    expect(dropdownBefore).not.toBeNull();
+    expect(dropdownBefore.items.map((it: any) => it.value)).toEqual(['all', '80_plus']);
+
+    // Provisioning partner keys writes to ScriptProperties, hydrates CoreEngine, and unlocks sub-$60 tiers
+    const result = AddOn.provisionPartnerScriptProperties({
+      GIFTCARDS_COM_AFFILIATE_ID: 'prov_gc_1',
+      AMAZON_ASSOCIATES_TAG: 'provamz-20',
+      GOODY_PARTNER_ID: 'prov_goody_1',
+      UNKNOWN_KEY: 'ignored',
+      IMPACT_PARTNER_ID: '   ',
+    });
+    expect(result.configuredKeys).toEqual([
+      'GIFTCARDS_COM_AFFILIATE_ID',
+      'AMAZON_ASSOCIATES_TAG',
+      'GOODY_PARTNER_ID',
+    ]);
+    expect(result.activeNonFloralPartners).toEqual(['giftcards_com', 'amazon_egift', 'goody']);
+
+    const cardWithPartners = AddOn.buildCelebrationCard(
+      sampleEvent,
+      sampleClassification,
+      AutoGifterCore,
+      'primary',
+      'evt-budget-gate',
+      'en-US'
+    );
+    const dropdownAfter = findBudgetDropdown(cardWithPartners);
+    expect(dropdownAfter).not.toBeNull();
+    expect(dropdownAfter.items.map((it: any) => it.value)).toEqual([
+      'all',
+      'under_30',
+      'under_60',
+      '80_plus',
+    ]);
+  });
 });

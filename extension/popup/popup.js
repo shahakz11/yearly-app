@@ -94,6 +94,28 @@
       }
     }
 
+    function getPartnerConfig() {
+      if (typeof AutoGifterPartnerConfig !== 'undefined' && AutoGifterPartnerConfig) {
+        return AutoGifterPartnerConfig;
+      }
+      if (root && root.AutoGifterPartnerConfig) return root.AutoGifterPartnerConfig;
+      if (typeof window !== 'undefined' && window.AutoGifterPartnerConfig) {
+        return window.AutoGifterPartnerConfig;
+      }
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterPartnerConfig) {
+        return globalThis.AutoGifterPartnerConfig;
+      }
+      return null;
+    }
+
+    function waitForPartnerConfigReady() {
+      var partnerConfig = getPartnerConfig();
+      if (partnerConfig && partnerConfig.ready && typeof partnerConfig.ready.then === 'function') {
+        return Promise.resolve(partnerConfig.ready).catch(function () {});
+      }
+      return null;
+    }
+
     function getStorage() {
       if (typeof AutoGifterStorage !== 'undefined') return AutoGifterStorage;
       if (typeof window !== 'undefined' && window.AutoGifterStorage)
@@ -1435,6 +1457,17 @@
       var opts = options || {};
       var core = getCoreEngine();
       activeRegion = normalizePopupRegion(region, core);
+      if (
+        activeBudgetFilter &&
+        activeBudgetFilter !== 'all' &&
+        core &&
+        typeof core.getAvailableBudgetTiers === 'function'
+      ) {
+        var nextTiers = core.getAvailableBudgetTiers({ region: activeRegion });
+        if (nextTiers && !nextTiers[activeBudgetFilter]) {
+          activeBudgetFilter = 'all';
+        }
+      }
       if (currentSettings && typeof currentSettings === 'object') {
         currentSettings.recipientRegion = activeRegion;
       }
@@ -2802,7 +2835,24 @@
       }
     }
 
-    function buildInlineBudgetFilterBar(assignGlobalIds) {
+    function buildInlineBudgetFilterBar(assignGlobalIds, options) {
+      var opts = options || {};
+      var core = getCoreEngine();
+      var currentBudget = getActiveBudgetFilter();
+      var budgetTiers =
+        core && typeof core.getAvailableBudgetTiers === 'function'
+          ? core.getAvailableBudgetTiers({ region: opts.region || activeRegion || 'US' })
+          : null;
+
+      if (
+        budgetTiers &&
+        !budgetTiers.isNorthAmerica &&
+        !budgetTiers.hasAnyGift &&
+        currentBudget === 'all'
+      ) {
+        return null;
+      }
+
       var bar = document.createElement('div');
       bar.className = 'popup-budget-bar';
       if (assignGlobalIds) {
@@ -2814,13 +2864,17 @@
       var chipsWrap = document.createElement('div');
       chipsWrap.className = 'popup-budget-chips';
 
-      var budgetOptions = [
+      var allBudgetOptions = [
         { value: 'all', label: 'All' },
         { value: 'under_30', label: '<$30' },
         { value: 'under_60', label: '<$60' },
         { value: '80_plus', label: '$80+' },
       ];
-      var currentBudget = getActiveBudgetFilter();
+      var budgetOptions = allBudgetOptions.filter(function (opt) {
+        if (opt.value === 'all' || opt.value === currentBudget) return true;
+        if (!budgetTiers) return true;
+        return Boolean(budgetTiers[opt.value]);
+      });
       budgetOptions.forEach(function (opt) {
         var chip = document.createElement('button');
         chip.type = 'button';
@@ -3538,8 +3592,10 @@
           applyCardSubTabPanels(nextTab);
         };
 
-        inlineBudgetRefs = buildInlineBudgetFilterBar(true);
-        giftsSubPanel.appendChild(inlineBudgetRefs.bar);
+        inlineBudgetRefs = buildInlineBudgetFilterBar(true, { region: surfaceInfo.region });
+        if (inlineBudgetRefs && inlineBudgetRefs.bar) {
+          giftsSubPanel.appendChild(inlineBudgetRefs.bar);
+        }
 
         // Compact Delivery Policy Banner (US & Canada scope, service fee disclosure & cutoff guidance)
         var policyBanner = document.createElement('div');
@@ -5018,7 +5074,11 @@
         }
 
         // --- EMPTY STATE WHEN NO GIFTS MATCH ACTIVE BUDGET FILTER ---
-        if ((!bestsellers || bestsellers.length === 0) && unifiedGiftCards.length === 0) {
+        if (
+          (!bestsellers || bestsellers.length === 0) &&
+          unifiedGiftCards.length === 0 &&
+          (surfaceInfo.isNorthAmerica || budgetFilter !== 'all')
+        ) {
           emptyGiftsSection = document.createElement('div');
           emptyGiftsSection.className = 'popup-gift-empty-state';
           emptyGiftsSection.setAttribute('role', 'status');
@@ -9049,6 +9109,12 @@
       setupStickyHeaderOffsetObserver();
       var viewModePromise = detectPopupViewMode();
       var storage = getStorage();
+
+      // Ensure build-time and chrome.storage.local partner credentials hydrate before first catalog query
+      var partnerConfigReady = waitForPartnerConfigReady();
+      if (partnerConfigReady) {
+        await partnerConfigReady;
+      }
 
       // 1. Instant 0ms synchronous render from cache (or empty state when unsynced)
       var fastCached = storage.getCachedCelebrations();

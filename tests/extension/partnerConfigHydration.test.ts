@@ -134,4 +134,68 @@ describe('Chrome Extension Partner Credential Hydration (extension/core/partnerC
       core.buildAddresslessGiftUrl('goody', { amount: 50, surface: 'chrome_modal' })
     ).toContain('partner=build_goody_99');
   });
+
+  it('awaits AutoGifterPartnerConfig.ready in popup.js, content.js, and background.js before first catalog query', async () => {
+    let resolvePopupReady!: () => void;
+    const popupReadyPromise = new Promise<void>((resolve) => {
+      resolvePopupReady = resolve;
+    });
+    let popupReadyResolved = false;
+    (global as any).AutoGifterPartnerConfig = {
+      ready: popupReadyPromise.then(() => {
+        core.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: 'async_popup_gc_1',
+          AMAZON_ASSOCIATES_TAG: 'asyncpopup-20',
+        });
+        popupReadyResolved = true;
+      }),
+    };
+
+    const querySpy = jest.spyOn(core, 'queryUnifiedCatalog');
+    const storage = require('../../extension/storage.js');
+    (global as any).AutoGifterStorage = storage;
+    const popup = require('../../extension/popup/popup.js');
+    const initPromise = popup.init();
+    expect(querySpy).not.toHaveBeenCalled();
+    resolvePopupReady();
+    await initPromise;
+    expect(popupReadyResolved).toBe(true);
+    querySpy.mockRestore();
+
+    // Content script modal defers first renderCatalog() until AutoGifterPartnerConfig.ready settles
+    core.resetPartnerCredentials();
+    let resolveModalReady!: () => void;
+    const modalReadyPromise = new Promise<void>((resolve) => {
+      resolveModalReady = resolve;
+    });
+    (global as any).AutoGifterPartnerConfig = {
+      ready: modalReadyPromise.then(() => {
+        core.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: 'async_modal_gc_1',
+          AMAZON_ASSOCIATES_TAG: 'asyncmodal-20',
+        });
+      }),
+    };
+    const modalQuerySpy = jest.spyOn(core, 'queryUnifiedCatalog');
+    const content = require('../../extension/content/content.js');
+    const modal = content.openGiftModal({
+      recipientName: 'Nadia',
+      celebrationType: 'birthday',
+      region: 'GLOBAL',
+    });
+    expect(modalQuerySpy).not.toHaveBeenCalled();
+    resolveModalReady();
+    await (global as any).AutoGifterPartnerConfig.ready;
+    await new Promise((r) => setTimeout(r, 10));
+    expect(modalQuerySpy).toHaveBeenCalled();
+    const gcLinks = modal?.querySelectorAll('.autogifter-btn-giftcard') || [];
+    expect(gcLinks.length).toBe(2);
+    modalQuerySpy.mockRestore();
+    content.closeGiftModal();
+
+    // Background worker awaits AutoGifterPartnerConfig.ready in performBackgroundSync
+    const bgSrc = fs.readFileSync(path.join(EXT_DIR, 'background.js'), 'utf8');
+    expect(bgSrc).toContain('waitForPartnerConfigReady');
+    expect(bgSrc).toContain('await partnerConfigReady');
+  });
 });

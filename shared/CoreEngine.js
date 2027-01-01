@@ -2288,6 +2288,19 @@
       return computeFloralFacetCounts(budgetFiltered);
     }
 
+    // prettier-ignore
+    function getAvailableBudgetTiers(o) {
+      o = o || {};
+      var reg = o.region || o.locale ? detectUserRegion(o.region || o.locale) : 'US';
+      var isNA = isNorthAmericaRegion(reg), gc = getActivePartners({ category: 'digital_gift_card', region: reg, credentials: o.credentials });
+      var u30 = false, u60 = false, p80 = isNA;
+      for (var i = 0; i < gc.length; i++) {
+        var amts = Array.isArray(gc[i].supportedAmounts) ? gc[i].supportedAmounts : STANDARD_AMOUNTS;
+        for (var j = 0; j < amts.length; j++) { if (amts[j] <= 30) u30 = true; if (amts[j] <= 60) u60 = true; if (amts[j] >= 75) p80 = true; }
+      }
+      return { region: reg, isNorthAmerica: isNA, all: true, under_30: u30, under_60: u60, '80_plus': p80, hasAnyGift: isNA || gc.length > 0, activeDigitalCount: gc.length };
+    }
+
     function queryUnifiedCatalog(options) {
       var o = options || {};
       var occ = o.occasion || 'birthday';
@@ -2674,82 +2687,40 @@
       var giftCardAmt = options.giftCardAmount || DEFAULT_GIFT_CARD_AMOUNT;
       var aff = options.affiliateId || FLORIST_ONE_AFFILIATE_ID;
 
-      var bestsellers = getBestsellers(occasion, 5);
-      var digitalPartners = getActivePartners({
-        category: 'digital_gift_card',
-        region: region,
-      }).slice(0, 3);
+      // prettier-ignore
+      var digitalPartners = getActivePartners({ category: 'digital_gift_card', region: region, credentials: options.credentials }).slice(0, 3);
+      // prettier-ignore
+      if (!isNA && digitalPartners.length < 3) { getAddresslessPartners({ region: region, credentials: options.credentials }).forEach(function (gp) { if (gp && digitalPartners.length < 3 && !digitalPartners.some(function (dp) { return dp.id === gp.id; })) digitalPartners.push(gp); }); }
 
       var cleanedNotes = cleanExistingNotes(options.existingNotes);
 
-      var digitalLines = [];
+      var digitalLines = [],
+        dgNames = [];
+      // prettier-ignore
       if (digitalPartners.length > 0) {
-        digitalLines.push(
-          isNA
-            ? '🎁 Instant Digital Gift Cards for ' + recipient + ' ($15–$50 • Global Delivery):'
-            : '🌍 Global Digital Gift Cards for ' + recipient + ' ($15–$50 • Available Worldwide):'
-        );
-        digitalPartners.forEach(function (partner, idx) {
-          var amt =
-            partner.supportedAmounts.indexOf(giftCardAmt) !== -1
-              ? giftCardAmt
-              : partner.defaultAmount;
-          var partnerUrl = buildPartnerUrl(partner.id, {
-            amount: amt,
-            surface: surface,
-            occasion: occasion,
-          });
-          if (partnerUrl) {
-            digitalLines.push(
-              idx +
-                1 +
-                '. <a href="' +
-                partnerUrl +
-                '">' +
-                partner.logoEmoji +
-                ' Send ' +
-                partner.name +
-                ' ($' +
-                amt +
-                ' • ' +
-                partner.regionLabel +
-                ')</a>'
-            );
+        digitalLines.push(isNA ? '🎁 Instant Digital Gift Cards for ' + recipient + ' ($15–$50 • Global Delivery):' : '🌍 Global Digital Gift Cards for ' + recipient + ' ($15–$50 • Available Worldwide):');
+        digitalPartners.forEach(function (p, idx) {
+          var amt = p.supportedAmounts.indexOf(giftCardAmt) !== -1 ? giftCardAmt : p.defaultAmount;
+          var u = buildPartnerUrl(p.id, { amount: amt, surface: surface, occasion: occasion, credentials: options.credentials });
+          if (u) {
+            var sn = p.name.replace(/\s+(?:eGift(?:\s+Card)?|Gift\s+Link)$/i, '');
+            if (dgNames.indexOf(sn) === -1) dgNames.push(sn);
+            digitalLines.push(idx + 1 + '. <a href="' + u + '">' + p.logoEmoji + ' Send ' + p.name + ' ($' + amt + ' • ' + p.regionLabel + ')</a>');
           }
         });
+        if (digitalLines.length <= 1) digitalLines = [];
       }
 
       var floralLines = [];
-      floralLines.push('🌸 FloristOne Flower Delivery for ' + recipient + ' 🌸');
-      floralLines.push('Top 5 hand-delivered flower bouquets:');
-      floralLines.push(
-        isNA
-          ? '(US & Canada delivery • Starting at $79.95)\n'
-          : '(US & Canada delivery only • Starting at $79.95)\n'
-      );
-
-      bestsellers.forEach(function (item, index) {
-        var httpsCartUrl = getFloristOneCartUrl(item.id, {
-          affiliateId: aff,
-          surface: surface,
-          occasion: occasion,
-          slot: index + 1,
+      // prettier-ignore
+      if (isNA) {
+        floralLines.push('🌸 FloristOne Flower Delivery for ' + recipient + ' 🌸', 'Top 5 hand-delivered flower bouquets:', '(US & Canada delivery • Starting at $79.95)\n');
+        getBestsellers(occasion, 5).forEach(function (item, idx) {
+          var u = getFloristOneCartUrl(item.id, { affiliateId: aff, surface: surface, occasion: occasion, slot: idx + 1 });
+          floralLines.push(idx + 1 + '. <a href="' + u + '">💐 ' + formatFloristOneOrderLabel(item) + '</a>');
         });
-        var orderText = formatFloristOneOrderLabel(item);
-        floralLines.push(index + 1 + '. <a href="' + httpsCartUrl + '">💐 ' + orderText + '</a>');
-      });
-
-      var browseUrl = getFloristOneBrowseUrl({
-        affiliateId: aff,
-        surface: surface,
-        occasion: occasion,
-        slot: 'browse',
-      });
-      floralLines.push(
-        '\n🎁 <a href="' +
-          browseUrl +
-          '">Browse all other flowers, bouquets & gifts on FloristOne</a>'
-      );
+        floralLines.push('\n🎁 <a href="' + getFloristOneBrowseUrl({ affiliateId: aff, surface: surface, occasion: occasion, slot: 'browse' }) + '">Browse all other flowers, bouquets & gifts on FloristOne</a>');
+      }
 
       var suggestedGreeting =
         options.suggestedGreeting ||
@@ -2761,25 +2732,36 @@
           milestoneNumber: options.milestoneNumber,
         });
 
-      var giftLines = [];
-      giftLines.push('<!-- autogifter:start -->');
-      giftLines.push('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-      giftLines.push('💬 Suggested Greeting: "' + suggestedGreeting + '"');
-      giftLines.push('');
+      var giftLines = [
+        '<!-- autogifter:start -->',
+        '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+        '💬 Suggested Greeting: "' + suggestedGreeting + '"',
+        '',
+      ];
 
-      if (!isNA && digitalLines.length > 0) {
-        giftLines = giftLines.concat(digitalLines, [''], floralLines);
-      } else {
-        giftLines = giftLines.concat(floralLines);
+      if (!isNA) {
         if (digitalLines.length > 0) {
-          giftLines = giftLines.concat([''], digitalLines);
+          giftLines = giftLines.concat(digitalLines, [
+            '\nℹ️ Affiliate disclosure: Yearly may earn a commission from qualifying ' +
+              formatPartnerList(dgNames) +
+              ' purchases at no extra cost to you.',
+          ]);
+        } else {
+          giftLines.push(
+            '🌍 International Gifting Note for ' + recipient + ':',
+            'US & Canada local floral delivery is hidden in International mode. Send a digital gift card or greeting from Yearly.'
+          );
         }
+      } else {
+        giftLines = giftLines.concat(
+          floralLines,
+          digitalLines.length > 0 ? [''].concat(digitalLines) : [],
+          [
+            '\nℹ️ Affiliate disclosure: ' +
+              buildAffiliateDisclosure({ variant: 'calendar', credentials: options.credentials }),
+          ]
+        );
       }
-
-      giftLines.push(
-        '\nℹ️ Affiliate disclosure: ' +
-          buildAffiliateDisclosure({ variant: 'calendar', credentials: options.credentials })
-      );
       giftLines.push('<!-- autogifter:end -->');
 
       var giftBlock = giftLines.join('\n');
@@ -3533,6 +3515,7 @@
       sanitizeFloralPreferences: sanitizeFloralPreferences,
       validateDeliveryPostalCode: validateDeliveryPostalCode,
       getCatalogFacetCounts: getCatalogFacetCounts,
+      getAvailableBudgetTiers: getAvailableBudgetTiers,
       queryUnifiedCatalog: queryUnifiedCatalog,
       getBrand: getBrand,
       getCelebrationEmoji: getCelebrationEmoji,
