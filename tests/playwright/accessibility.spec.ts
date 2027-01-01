@@ -811,9 +811,12 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
         await guidePage.close();
       }
     }
+  });
 
+  test('Quiz intro, results FloristOne bouquet CTAs, and homepage pass WCAG 2.2 AA', async () => {
     const quizPage = await context.newPage();
     try {
+      await quizPage.emulateMedia({ reducedMotion: 'reduce' });
       await quizPage.goto(`http://127.0.0.1:${docsPort}/quiz/index.html`, {
         waitUntil: 'domcontentloaded',
       });
