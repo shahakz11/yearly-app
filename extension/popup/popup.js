@@ -9648,9 +9648,19 @@
         previewPanel.classList.add('hidden');
         listEl.innerHTML = '';
         if (clearBtn) clearBtn.textContent = 'Clear';
+        var skippedOnlyCount =
+          parsed && typeof parsed.skippedNoDateCount === 'number' && parsed.skippedNoDateCount > 0
+            ? parsed.skippedNoDateCount
+            : 0;
         setCreatorFeedback(
           'importFeedback',
-          'No celebration rows found in that file. Try a CSV with Name and Date columns or an .ics calendar export.',
+          skippedOnlyCount > 0
+            ? 'Found ' +
+                skippedOnlyCount +
+                ' contact' +
+                (skippedOnlyCount === 1 ? '' : 's') +
+                ', but none had a birthday or anniversary date.'
+            : 'No celebration rows found in that file. Try a Google Contacts CSV, vCard (.vcf), or .ics calendar export.',
           'error'
         );
         return;
@@ -9681,15 +9691,31 @@
           suffixSpan.textContent = ' — review and retry';
           summaryEl.appendChild(suffixSpan);
         } else {
-          summaryEl.textContent =
-            parsed.validCount +
-            ' ready · ' +
-            parsed.duplicateCount +
-            ' duplicate' +
-            (parsed.duplicateCount === 1 ? '' : 's') +
-            ' · ' +
-            parsed.invalidCount +
-            ' invalid';
+          var skippedNoDateCount =
+            typeof parsed.skippedNoDateCount === 'number' && parsed.skippedNoDateCount > 0
+              ? parsed.skippedNoDateCount
+              : 0;
+          if (skippedNoDateCount > 0) {
+            var summaryParts = [
+              parsed.validCount + ' ready',
+              parsed.duplicateCount + ' duplicate' + (parsed.duplicateCount === 1 ? '' : 's'),
+            ];
+            if (parsed.invalidCount > 0) {
+              summaryParts.push(parsed.invalidCount + ' invalid');
+            }
+            summaryParts.push(skippedNoDateCount + ' skipped (no birthday)');
+            summaryEl.textContent = summaryParts.join(' · ');
+          } else {
+            summaryEl.textContent =
+              parsed.validCount +
+              ' ready · ' +
+              parsed.duplicateCount +
+              ' duplicate' +
+              (parsed.duplicateCount === 1 ? '' : 's') +
+              ' · ' +
+              parsed.invalidCount +
+              ' invalid';
+          }
         }
       }
 
@@ -10229,6 +10255,20 @@
             return;
           }
           if (typeof fileInput.click === 'function') fileInput.click();
+        });
+      }
+
+      var emptyImportContactsBtn = document.getElementById('emptyImportContactsBtn');
+      if (emptyImportContactsBtn && !emptyImportContactsBtn.dataset.importSwitchBound) {
+        emptyImportContactsBtn.dataset.importSwitchBound = 'true';
+        emptyImportContactsBtn.addEventListener('click', function () {
+          setActiveCreatorTab('import');
+          var targetFocus =
+            document.getElementById('importDropZone') ||
+            document.getElementById('importSelectFileBtn');
+          if (targetFocus && typeof targetFocus.focus === 'function') {
+            targetFocus.focus();
+          }
         });
       }
 
