@@ -3283,11 +3283,12 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  transition: opacity 0.15s ease;
 }
 
-.desktop-alerts-sub-controls.muted {
-  opacity: 0.5;
+.desktop-alerts-sub-controls .reminder-channel-btn:disabled,
+.desktop-alerts-sub-controls .reminder-time-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .desktop-digest-row {
@@ -3307,11 +3308,6 @@ body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  transition: opacity 0.15s ease;
-}
-
-.desktop-quiet-hours-grid.muted {
-  opacity: 0.5;
 }
 
 .desktop-quiet-hours-label {

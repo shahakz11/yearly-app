@@ -1086,6 +1086,13 @@
           subControls.classList.add('muted');
         }
       }
+      var digestGroup = document.getElementById('digestCadenceGroup');
+      if (digestGroup && typeof digestGroup.querySelectorAll === 'function') {
+        var cadenceButtons = digestGroup.querySelectorAll('.reminder-channel-btn');
+        for (var d = 0; d < cadenceButtons.length; d++) {
+          cadenceButtons[d].disabled = !isActive;
+        }
+      }
       if (digestHourSelect) {
         digestHourSelect.disabled = !isActive || selectedDigestCadence === 'off';
       }

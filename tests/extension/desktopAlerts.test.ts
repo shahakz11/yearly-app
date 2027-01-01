@@ -813,6 +813,8 @@ describe('Chrome Desktop Alerts, Quiet Hours & Daily/Weekly Digest', () => {
       const quietEnd = env.document.getElementById('quietHoursEndSelect')!;
 
       toggle.checked = true;
+      await popup.handleDesktopNotificationsToggleChange();
+      expect(dailyBtn.disabled).toBe(false);
       dailyBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
       digestHour.value = '8';
       quietToggle.checked = true;
