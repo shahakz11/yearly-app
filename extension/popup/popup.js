@@ -8351,7 +8351,7 @@
           );
         });
       } else if (statusUiActive) {
-        var activeUnsnoozed = source.filter(function (item) {
+        candidates = source.filter(function (item) {
           if (
             !item ||
             isCelebrationSent(item) ||
@@ -8360,22 +8360,22 @@
           ) {
             return false;
           }
+          var daysUntil = getEffectiveDaysUntil(item);
+          if (typeof daysUntil === 'number' && daysUntil < 0) {
+            return false;
+          }
           return true;
         });
-        var overdueFirst = activeUnsnoozed
-          .filter(function (item) {
-            return isCelebrationOverdue(item);
-          })
-          .sort(function (a, b) {
-            return (getEffectiveDaysUntil(b) || 0) - (getEffectiveDaysUntil(a) || 0);
-          });
-        var nonOverdueRest = activeUnsnoozed.filter(function (item) {
-          return !isCelebrationOverdue(item);
-        });
-        candidates = overdueFirst.concat(nonOverdueRest);
       } else {
         candidates = source.filter(function (item) {
-          return item && !isCelebrationSnoozed(item);
+          if (!item || isCelebrationSnoozed(item)) {
+            return false;
+          }
+          var daysUntil = getEffectiveDaysUntil(item);
+          if (typeof daysUntil === 'number' && daysUntil < 0) {
+            return false;
+          }
+          return true;
         });
       }
 
@@ -9416,7 +9416,7 @@
       if (celebrationsList && toDisplay.length > 0) {
         var renderItem = isDismissedView ? renderDismissedCard : renderCelebrationCard;
         var shouldGroupOverdue =
-          !isDismissedView && normalizedStatus === 'upcoming' && !shouldAppend;
+          !isDismissedView && normalizedStatus === 'overdue' && !shouldAppend;
         var overdueItemsToRender = shouldGroupOverdue
           ? toDisplay.filter(function (item) {
               return isCelebrationOverdue(item);
