@@ -6117,4 +6117,224 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       }
     });
   });
+
+  describe('Guarded and debounced mainContainerObserver reattachment', () => {
+    it('skips querySelector and isSelfMutationRecord for tooltip removals and chip recycles inside a connected [role="main"]', () => {
+      jest.useFakeTimers();
+      const observedTargets: Array<{ target: any; options: any; instance: any }> = [];
+      const OrigMutationObserver = (global as any).MutationObserver;
+      (global as any).MutationObserver = class TrackingObserver extends OrigMutationObserver {
+        observe(target: any, options: any) {
+          observedTargets.push({ target, options, instance: this });
+          super.observe(target, options);
+        }
+      };
+
+      try {
+        const main = env.document.createElement('div');
+        main.setAttribute('role', 'main');
+        const grid = env.document.createElement('div');
+        const cell = env.document.createElement('div');
+        grid.appendChild(cell);
+        main.appendChild(grid);
+        env.document.body.appendChild(main);
+
+        content.initCalendarObserver();
+        const childListObserved = observedTargets.filter((t) => t.options && t.options.childList);
+        expect(childListObserved).toHaveLength(2);
+        const containerWatcher = childListObserved[1].instance;
+
+        const docQuerySpy = jest.spyOn(env.document, 'querySelector');
+        const selfCheckSpy = jest.spyOn(
+          (global as any).AutoGifterCalendarDomAdapter,
+          'isSelfMutationRecord'
+        );
+
+        // 250 tooltip removals inside connected [role="main"]
+        for (let i = 0; i < 250; i++) {
+          const tooltip = env.document.createElement('div');
+          containerWatcher.trigger([
+            {
+              type: 'childList',
+              target: cell,
+              addedNodes: [],
+              removedNodes: [tooltip],
+            },
+          ]);
+        }
+
+        // 150 event-chip recycles inside connected [role="main"]
+        for (let i = 0; i < 150; i++) {
+          const oldChip = env.document.createElement('div');
+          const newChip = env.document.createElement('div');
+          containerWatcher.trigger([
+            {
+              type: 'childList',
+              target: grid,
+              addedNodes: [newChip],
+              removedNodes: [oldChip],
+            },
+          ]);
+        }
+
+        jest.advanceTimersByTime(500);
+        expect(docQuerySpy).not.toHaveBeenCalled();
+        expect(selfCheckSpy).not.toHaveBeenCalled();
+
+        docQuerySpy.mockRestore();
+        selfCheckSpy.mockRestore();
+      } finally {
+        (global as any).MutationObserver = OrigMutationObserver;
+        jest.useRealTimers();
+      }
+    });
+
+    it('avoids synchronous addedNode.querySelector on outer popovers, debounces findCalendarMain once per burst, and catches replacement [role="main"] mounted before removal', () => {
+      jest.useFakeTimers();
+      const observedTargets: Array<{ target: any; options: any; instance: any }> = [];
+      const OrigMutationObserver = (global as any).MutationObserver;
+      (global as any).MutationObserver = class TrackingObserver extends OrigMutationObserver {
+        observe(target: any, options: any) {
+          observedTargets.push({ target, options, instance: this });
+          super.observe(target, options);
+        }
+      };
+
+      try {
+        const firstMain = env.document.createElement('div');
+        firstMain.setAttribute('role', 'main');
+        env.document.body.appendChild(firstMain);
+
+        content.initCalendarObserver();
+        const childListObserved = observedTargets.filter((t) => t.options && t.options.childList);
+        expect(childListObserved).toHaveLength(2);
+        const containerWatcher = childListObserved[1].instance;
+
+        const docQuerySpy = jest.spyOn(env.document, 'querySelector');
+        let addedNodeQueryCount = 0;
+
+        // 1. Self-mutation outside [role="main"] (#autogifter-modal-host) schedules zero checks
+        const modalHost = env.document.createElement('div');
+        modalHost.id = 'autogifter-modal-host';
+        containerWatcher.trigger([
+          {
+            type: 'childList',
+            target: env.document.body,
+            addedNodes: [modalHost],
+            removedNodes: [],
+          },
+        ]);
+        jest.advanceTimersByTime(300);
+        expect(docQuerySpy).not.toHaveBeenCalled();
+
+        // 2. Burst of 100 outer popover additions triggers 0 addedNode.querySelector calls and 0 synchronous doc queries
+        for (let i = 0; i < 100; i++) {
+          const popover = env.document.createElement('div');
+          const origPopoverQuery = popover.querySelector.bind(popover);
+          popover.querySelector = (sel: string) => {
+            if (sel === '[role="main"]') addedNodeQueryCount += 1;
+            return origPopoverQuery(sel);
+          };
+          containerWatcher.trigger([
+            {
+              type: 'childList',
+              target: env.document.body,
+              addedNodes: [popover],
+              removedNodes: [],
+            },
+          ]);
+        }
+
+        expect(addedNodeQueryCount).toBe(0);
+        expect(docQuerySpy).not.toHaveBeenCalled();
+
+        // After 150ms debounce settles, findCalendarMain runs exactly once and does not reinitialize
+        observedTargets.length = 0;
+        jest.advanceTimersByTime(150);
+        expect(docQuerySpy).toHaveBeenCalledTimes(1);
+        expect(docQuerySpy).toHaveBeenCalledWith('[role="main"]');
+        expect(observedTargets).toHaveLength(0);
+
+        // 3. Google Calendar mounts a replacement [role="main"] before removing the old one
+        docQuerySpy.mockClear();
+        const replacementMain = env.document.createElement('div');
+        replacementMain.setAttribute('role', 'main');
+        // Insert replacementMain ahead of firstMain so querySelector('[role="main"]') resolves to it
+        env.document.body.insertBefore(replacementMain, firstMain);
+        containerWatcher.trigger([
+          {
+            type: 'childList',
+            target: env.document.body,
+            addedNodes: [replacementMain],
+            removedNodes: [],
+          },
+        ]);
+
+        // Not yet reattached before debounce expires
+        expect(observedTargets).toHaveLength(0);
+        jest.advanceTimersByTime(150);
+
+        const reattachedChildList = observedTargets.filter((t) => t.options && t.options.childList);
+        expect(reattachedChildList.length).toBeGreaterThanOrEqual(1);
+        expect(reattachedChildList[0].target).toBe(replacementMain);
+
+        docQuerySpy.mockRestore();
+      } finally {
+        (global as any).MutationObserver = OrigMutationObserver;
+        jest.useRealTimers();
+      }
+    });
+
+    it('clears pending reattachment debounce timer when initCalendarObserver reinitializes or disconnects', () => {
+      jest.useFakeTimers();
+      const observedTargets: Array<{ target: any; options: any; instance: any }> = [];
+      const OrigMutationObserver = (global as any).MutationObserver;
+      (global as any).MutationObserver = class TrackingObserver extends OrigMutationObserver {
+        observe(target: any, options: any) {
+          observedTargets.push({ target, options, instance: this });
+          super.observe(target, options);
+        }
+      };
+
+      try {
+        const firstMain = env.document.createElement('div');
+        firstMain.setAttribute('role', 'main');
+        env.document.body.appendChild(firstMain);
+
+        content.initCalendarObserver();
+        const initialChildList = observedTargets.filter((t) => t.options && t.options.childList);
+        const containerWatcher = initialChildList[1].instance;
+
+        // Schedule a pending debounced outer check
+        const popover = env.document.createElement('div');
+        containerWatcher.trigger([
+          {
+            type: 'childList',
+            target: env.document.body,
+            addedNodes: [popover],
+            removedNodes: [],
+          },
+        ]);
+
+        // Reinitialize before the 150ms timer fires
+        const replacementMain = env.document.createElement('div');
+        replacementMain.setAttribute('role', 'main');
+        env.document.body.insertBefore(replacementMain, firstMain);
+        content.initCalendarObserver();
+
+        const docQuerySpy = jest.spyOn(env.document, 'querySelector');
+        observedTargets.length = 0;
+
+        // Advancing timers must NOT fire the stale reattachment timer
+        jest.advanceTimersByTime(500);
+        expect(docQuerySpy).not.toHaveBeenCalled();
+        expect(observedTargets).toHaveLength(0);
+
+        docQuerySpy.mockRestore();
+      } finally {
+        (global as any).MutationObserver = OrigMutationObserver;
+        jest.useRealTimers();
+      }
+    });
+  });
 });

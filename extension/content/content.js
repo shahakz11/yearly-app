@@ -177,6 +177,7 @@
     var themeMutationObserver = null;
     var observedMainElement = null;
     var debounceTimer = null;
+    var mainReattachTimer = null;
     var cacheRefreshTimer = null;
     var activeObserverScheduleRefresh = null;
     var lastCachedCelebrationsSignature = null;
@@ -2385,6 +2386,10 @@
       if (debounceTimer) {
         clearTimeout(debounceTimer);
         debounceTimer = null;
+      }
+      if (mainReattachTimer) {
+        clearTimeout(mainReattachTimer);
+        mainReattachTimer = null;
       }
       cancelScheduledCelebrationCacheRefresh();
       activeObserverScheduleRefresh = null;
@@ -7733,50 +7738,40 @@
         if (isObservingMain && doc && doc.body) {
           mainContainerObserver = new MutationObserver(function (mutations) {
             if (!mutations || mutations.length === 0) return;
-            var hasNonSelf = false;
-            var hasStructuralChange = false;
-            for (var i = 0; i < mutations.length; i++) {
-              var m = mutations[i];
-              if (!m || adapter.isSelfMutationRecord(m)) continue;
-              hasNonSelf = true;
-              var removed = m.removedNodes || [];
-              if (removed.length > 0) {
-                hasStructuralChange = true;
-                break;
-              }
-              if (
-                m.target !== target &&
-                !(typeof target.contains === 'function' && target.contains(m.target))
-              ) {
-                var added = m.addedNodes || [];
-                for (var a = 0; a < added.length; a++) {
-                  var addedNode = added[a];
-                  if (!addedNode || isAutoGifterUiNode(addedNode)) continue;
-                  if (
-                    (typeof addedNode.getAttribute === 'function' &&
-                      addedNode.getAttribute('role') === 'main') ||
-                    (typeof addedNode.querySelector === 'function' &&
-                      addedNode.querySelector('[role="main"]'))
-                  ) {
-                    hasStructuralChange = true;
-                    break;
-                  }
-                }
-              }
-              if (hasStructuralChange) break;
-            }
-            if (!hasNonSelf) return;
 
             if (!adapter.isNodeConnected(target, doc)) {
               initCalendarObserver();
               return;
             }
-            if (!hasStructuralChange) return;
 
-            var latestMain = adapter.findCalendarMain(doc);
-            if (latestMain && latestMain !== target) {
-              initCalendarObserver();
+            var hasOuterMutation = false;
+            for (var i = 0; i < mutations.length; i++) {
+              var m = mutations[i];
+              if (!m) continue;
+              if (
+                m.target === target ||
+                (m.target && typeof target.contains === 'function' && target.contains(m.target))
+              ) {
+                continue;
+              }
+              if (adapter.isSelfMutationRecord(m)) continue;
+              hasOuterMutation = true;
+              break;
             }
+            if (!hasOuterMutation) return;
+
+            if (mainReattachTimer) clearTimeout(mainReattachTimer);
+            mainReattachTimer = setTimeout(function () {
+              mainReattachTimer = null;
+              if (!adapter.isNodeConnected(target, doc)) {
+                initCalendarObserver();
+                return;
+              }
+              var latestMain = adapter.findCalendarMain(doc);
+              if (latestMain && latestMain !== target) {
+                initCalendarObserver();
+              }
+            }, 150);
           });
           mainContainerObserver.observe(doc.body, {
             childList: true,

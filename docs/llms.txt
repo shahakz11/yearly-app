@@ -7,7 +7,7 @@
 - **Canonical Name**: Yearly for Google Calendar
 - **Website**: https://yearly.click/
 - **Pricing**: Free to install and use (no subscriptions or hidden fees; optional flower purchases are billed at standard FloristOne retail prices)
-- **Chrome Extension Version**: 1.0.98 (Manifest V3)
+- **Chrome Extension Version**: 1.0.99 (Manifest V3)
 - **Chrome Web Store**: https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn
 - **Google Workspace Marketplace**: https://workspace.google.com/marketplace/app/yearly/729862306327 (Live, Free)
 - **Source Repository**: https://github.com/shahakz11/yearly-app
@@ -24,6 +24,7 @@
 - [How to Never Forget Birthdays](https://yearly.click/how-to-never-forget-birthdays/): Step-by-step Google Calendar milestone system replacing day-of panic with advance alerts and 1-click gifting.
 - [Yearly vs. Calendar Reminders & Florists](https://yearly.click/yearly-vs-calendar-reminders-and-florists/): Side-by-side comparison of Yearly against native Google Calendar alerts, Apple Reminders, Todoist, 1-800-Flowers, ProFlowers, and The Bouqs Co.
 - [Milestone Memory Quiz](https://yearly.click/quiz/): Interactive 6-question diagnostic quiz evaluating birthday and anniversary recall and milestone panic risk.
+- [About Yearly](https://yearly.click/about.html): Mission, local-first privacy architecture, Chrome Extension and Google Workspace Add-on overview, FloristOne fulfillment model, and open-source repository details.
 - [Support & FAQ](https://yearly.click/support.html): Comprehensive Help Center with 12 FAQs covering Google Calendar permissions, FloristOne checkout and delivery guarantees, and privacy controls.
 - [Privacy Policy](https://yearly.click/privacy.html): Official Privacy Policy, Google API Services User Data Policy (Limited Use) disclosure, OAuth scope explanations, and GDPR/CCPA rights.
 - [Terms of Service](https://yearly.click/terms.html): Terms of use, FTC 16 CFR Part 255 affiliate disclosure, and FloristOne merchant fulfillment terms.

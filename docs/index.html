@@ -48,6 +48,7 @@
     content="Yearly — Never miss a milestone. Smart birthday and anniversary reminders for Google Calendar™ with one-click FloristOne flower bouquet gifting.">
 
   <!-- Structured Data / JSON-LD -->
+  <!-- Note: #app intentionally omits aggregateRating/review until authentic user reviews exist on Chrome Web Store or Google Workspace Marketplace (per Google Search Central spam policies). -->
   <script type="application/ld+json" id="yearly-jsonld">
   {
     "@context": "https://schema.org",
@@ -82,17 +83,18 @@
       {
         "@type": "SoftwareApplication",
         "@id": "https://yearly.click/#app",
-        "name": "Yearly for Google Calendar™",
+        "name": "Yearly",
+        "alternateName": "Yearly for Google Calendar™",
         "url": "https://yearly.click/",
         "downloadUrl": "https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn",
         "screenshot": "https://yearly.click/assets/og-card-default.png",
         "softwareHelp": "https://yearly.click/support.html",
-        "softwareVersion": "1.0.98",
+        "softwareVersion": "1.0.99",
         "applicationCategory": "UtilitiesApplication",
         "applicationSubCategory": "Calendar & Event Reminders",
         "operatingSystem": "Google Workspace™ / Google Chrome™",
         "browserRequirements": "Requires Google Chrome™ (desktop) or any modern web browser with Google Calendar™",
-        "dateModified": "2026-12-31",
+        "dateModified": "2027-01-01",
         "publisher": {
           "@id": "https://yearly.click/#organization"
         },
@@ -1202,6 +1204,7 @@
         <div>
           <h3 class="text-xs font-semibold text-white uppercase tracking-wider mb-3">Support &amp; Trust</h3>
           <ul class="space-y-2 text-xs">
+            <li><a href="about.html" class="hover:text-white transition">About</a></li>
             <li><a href="#faq" class="hover:text-white transition">Quick FAQ</a></li>
             <li><a href="support.html" class="hover:text-white transition">Support &amp; FAQ</a></li>
             <li><a href="support.html#contact" class="hover:text-white transition">Contact Support</a></li>
