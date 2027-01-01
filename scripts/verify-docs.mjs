@@ -7,23 +7,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncDocsChrome } from './sync-docs-chrome.mjs';
-import { isValidIsoDate, parseSitemapEntries, syncSitemap } from './sync-sitemap.mjs';
+import {
+  SITEMAP_URL_FILE_MAP,
+  isValidIsoDate,
+  parseSitemapEntries,
+  syncSitemap,
+} from './sync-sitemap.mjs';
 import { checkDocsParity, decodeHtmlEntities, extractJsonLdBlocks } from './verify-docs-parity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 
+const HTML_PAGES = SITEMAP_URL_FILE_MAP.map((entry) => entry.file);
+
 const REQUIRED_FILES = [
-  'index.html',
-  'privacy.html',
-  'terms.html',
-  'support.html',
-  'quiz/index.html',
-  'google-calendar-birthday-reminders/index.html',
-  'send-flowers-from-google-calendar/index.html',
-  'how-to-never-forget-birthdays/index.html',
-  'yearly-vs-calendar-reminders-and-florists/index.html',
+  ...HTML_PAGES,
   'assets/styles.css',
   'assets/analytics.js',
   'assets/gwm-release-flag.js',
@@ -33,18 +32,6 @@ const REQUIRED_FILES = [
   'sitemap.xml',
   'llms.txt',
   'llms-full.txt',
-];
-
-const HTML_PAGES = [
-  'index.html',
-  'privacy.html',
-  'terms.html',
-  'support.html',
-  'quiz/index.html',
-  'google-calendar-birthday-reminders/index.html',
-  'send-flowers-from-google-calendar/index.html',
-  'how-to-never-forget-birthdays/index.html',
-  'yearly-vs-calendar-reminders-and-florists/index.html',
 ];
 
 const SITE_ORIGIN = 'https://yearly.click/';
@@ -64,17 +51,7 @@ const REQUIRED_HOMEPAGE_ANCHORS = [
   'install',
 ];
 
-const REQUIRED_SITEMAP_URLS = [
-  'https://yearly.click/',
-  'https://yearly.click/google-calendar-birthday-reminders/',
-  'https://yearly.click/send-flowers-from-google-calendar/',
-  'https://yearly.click/how-to-never-forget-birthdays/',
-  'https://yearly.click/yearly-vs-calendar-reminders-and-florists/',
-  'https://yearly.click/quiz/',
-  'https://yearly.click/support.html',
-  'https://yearly.click/privacy.html',
-  'https://yearly.click/terms.html',
-];
+const REQUIRED_SITEMAP_URLS = SITEMAP_URL_FILE_MAP.map((entry) => entry.url);
 
 const GOOGLE_LIMITED_USE_URL = 'https://developers.google.com/terms/api-services-user-data-policy';
 const GOOGLE_POLICY_PHRASE = 'api services user data policy';
@@ -103,16 +80,12 @@ function stripNonVisibleMarkup(html) {
 }
 
 function stripTagsAndNormalize(html) {
-  return html
+  const stripped = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&rsquo;|&#39;|&apos;/gi, "'")
-    .replace(/&ldquo;|&rdquo;|&quot;/gi, '"')
-    .replace(/[\u00a0\u201c\u201d]/g, ' ')
-    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/<[^>]+>/g, ' ');
+  return decodeHtmlEntities(stripped)
+    .replace(/\u00a0/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/\s+([,.:;?!])/g, '$1')
     .trim()
