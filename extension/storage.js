@@ -5561,17 +5561,21 @@
             error: 'No calendars selected. Open Settings and select at least one calendar to sync.',
           };
         }
+        var includeOverdueLookback = opts.includeOverdueLookback === true;
+        var lookbackDays = includeOverdueLookback ? OVERDUE_LOOKBACK_DAYS : 0;
+        var minAllowedDaysUntil = includeOverdueLookback ? -OVERDUE_LOOKBACK_DAYS : 0;
         var now = new Date();
-        // Cover overdue celebrations (past 7 days) and today's events across all time zones
-        var startOfLookback = new Date(
+        // Default to the start of today (local 00:00:00) to fetch today's and future events;
+        // only include the past 7-day overdue lookback window when explicitly requested.
+        var startOfWindow = new Date(
           now.getFullYear(),
           now.getMonth(),
-          now.getDate() - OVERDUE_LOOKBACK_DAYS,
+          now.getDate() - lookbackDays,
           0,
           0,
           0
         );
-        var timeMin = startOfLookback.toISOString();
+        var timeMin = startOfWindow.toISOString();
         var maxDate = new Date(now.getTime() + syncDays * 24 * 60 * 60 * 1000);
         var timeMax = maxDate.toISOString();
 
@@ -5913,7 +5917,7 @@
             }
 
             var daysUntil = startDate ? computeDaysUntilLocalDate(startDate, now) : null;
-            if (daysUntil !== null && daysUntil < -OVERDUE_LOOKBACK_DAYS) {
+            if (daysUntil !== null && daysUntil < minAllowedDaysUntil) {
               continue;
             }
 
@@ -6263,7 +6267,7 @@
                 : typeof cachedEntry.daysUntil === 'number'
                   ? cachedEntry.daysUntil
                   : null;
-              if (preservedDaysUntil !== null && preservedDaysUntil < -OVERDUE_LOOKBACK_DAYS) {
+              if (preservedDaysUntil !== null && preservedDaysUntil < minAllowedDaysUntil) {
                 continue;
               }
 
@@ -6477,6 +6481,9 @@
           if (opts.selectAccount === true) {
             bgMsg.selectAccount = true;
           }
+          if (opts.includeOverdueLookback === true) {
+            bgMsg.includeOverdueLookback = true;
+          }
           if (Array.isArray(selectedCalendarIds)) {
             bgMsg.selectedCalendarIds = selectedCalendarIds;
           }
@@ -6542,6 +6549,9 @@
             enrichEvents: opts.enrichEvents,
             selectAccount: opts.selectAccount === true,
           };
+          if (opts.includeOverdueLookback === true) {
+            oauthOpts.includeOverdueLookback = true;
+          }
           if (Array.isArray(selectedCalendarIds)) {
             oauthOpts.selectedCalendarIds = selectedCalendarIds;
           }

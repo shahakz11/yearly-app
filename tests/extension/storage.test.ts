@@ -1016,6 +1016,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
 
     const res = await storage.fetchCalendarEventsViaOAuth(30, true, {
       enrichEvents: true,
+      includeOverdueLookback: true,
       onProgress: (p: any) => progressUpdates.push(p),
     });
 
@@ -5487,7 +5488,9 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         };
       });
 
-      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false, {
+        includeOverdueLookback: true,
+      });
       expect(res.ok).toBe(true);
       expect(res.data.sync.events.map((e: any) => e.id)).toEqual([
         'evt-7-days-ago',
@@ -5517,6 +5520,90 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       const diffDays = (Date.now() - timeMin) / (24 * 60 * 60 * 1000);
       expect(diffDays).toBeGreaterThanOrEqual(6.5);
       expect(diffDays).toBeLessThanOrEqual(8.5);
+    });
+
+    it('defaults fetchCalendarEventsViaOAuth timeMin to start of today (00:00:00), retains today all-day event, and excludes past events', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('default-today-token')
+      );
+
+      const now = new Date();
+      const expectedStartOfToday = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        0,
+        0,
+        0
+      );
+      const formatDateOffset = (offsetDays: number) => {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays);
+        return storage.formatLocalDateString(d);
+      };
+
+      const capturedUrls: string[] = [];
+      (global as any).fetch = jest.fn(async (url: string) => {
+        capturedUrls.push(url);
+        if (url.includes('/users/me/calendarList')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            json: async () => ({
+              items: [{ id: 'primary', primary: true, selected: true, accessRole: 'owner' }],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            items: [
+              {
+                id: 'evt-yesterday',
+                summary: "Daniel's Birthday",
+                start: { date: formatDateOffset(-1) },
+              },
+              {
+                id: 'evt-today-allday',
+                summary: "Maya's Birthday",
+                start: { date: formatDateOffset(0) },
+                end: { date: formatDateOffset(1) },
+              },
+              {
+                id: 'evt-future',
+                summary: "Clara's Anniversary",
+                start: { date: formatDateOffset(4) },
+              },
+            ],
+          }),
+        };
+      });
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(res.ok).toBe(true);
+      expect(res.data.sync.events.map((e: any) => e.id)).toEqual([
+        'evt-today-allday',
+        'evt-future',
+      ]);
+      expect(res.data.sync.events[0]).toMatchObject({
+        daysUntil: 0,
+        isAllDay: true,
+        isOverdue: false,
+        overdueDays: 0,
+      });
+      expect(res.data.sync.events[1]).toMatchObject({
+        daysUntil: 4,
+        isOverdue: false,
+        overdueDays: 0,
+      });
+
+      const eventsUrl = capturedUrls.find((u) => u.includes('/events?'));
+      expect(eventsUrl).toBeDefined();
+      const parsedUrl = new URL(eventsUrl!);
+      const timeMinMs = new Date(parsedUrl.searchParams.get('timeMin') || '').getTime();
+      expect(Math.abs(timeMinMs - expectedStartOfToday.getTime())).toBeLessThan(60 * 1000);
     });
 
     it('computes snooze wake times for tonight, tomorrow at alertHour, and custom date', () => {

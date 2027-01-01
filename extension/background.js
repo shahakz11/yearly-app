@@ -2431,6 +2431,7 @@ function performBackgroundSync(options) {
     : null;
   var isInteractive = opts.interactive === true;
   var isSelectAccount = opts.selectAccount === true;
+  var includeOverdueLookback = opts.includeOverdueLookback === true;
   var isForced = opts.force === true || isSelectAccount;
   var shouldOpenCalendar = opts.openCalendar === true;
 
@@ -2609,6 +2610,9 @@ function performBackgroundSync(options) {
       };
       if (isSelectAccount) {
         oauthOpts.selectAccount = true;
+      }
+      if (includeOverdueLookback) {
+        oauthOpts.includeOverdueLookback = true;
       }
       if (selectedCalendarIds !== null) {
         oauthOpts.selectedCalendarIds = selectedCalendarIds;
@@ -2971,6 +2975,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           : undefined;
         var openCalendar = message.openCalendar === true;
         var selectAccount = message.selectAccount === true;
+        var includeOverdueLookback = message.includeOverdueLookback === true;
 
         (async function () {
           try {
@@ -2981,6 +2986,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
             };
             if (selectAccount) {
               syncPayload.selectAccount = true;
+            }
+            if (includeOverdueLookback) {
+              syncPayload.includeOverdueLookback = true;
             }
             if (days !== undefined) {
               syncPayload.days = days;
