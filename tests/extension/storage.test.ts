@@ -3586,6 +3586,64 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(saved.map((e: any) => e.id)).toEqual(['evt-shared-dup-id', 'sec-keep']);
     });
 
+    it('logs safe primary/secondary calendar scope instead of raw targetCalId to console.warn on fetch error', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('warn-scope-token')
+      );
+
+      const primaryEmail = 'owner.private@gmail.com';
+      const secondaryEmail = 'family.private@group.calendar.google.com';
+      const calendars = [
+        {
+          id: primaryEmail,
+          summary: 'Personal',
+          primary: true,
+          selected: true,
+          accessRole: 'owner',
+        },
+        {
+          id: secondaryEmail,
+          summary: 'Family',
+          selected: true,
+          accessRole: 'reader',
+        },
+      ];
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        if (url.includes(encodeURIComponent(primaryEmail))) {
+          throw new Error('Primary network timeout');
+        }
+        if (url.includes(encodeURIComponent(secondaryEmail))) {
+          throw new Error('Secondary network timeout');
+        }
+        return makeResponse(404, {});
+      });
+
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await storage.fetchCalendarEventsViaOAuth(30, false, {
+          selectedCalendarIds: [primaryEmail, secondaryEmail],
+        });
+
+        const fetchWarnMessages = warnSpy.mock.calls
+          .map((args) => String(args[0] || ''))
+          .filter((msg) => msg.includes('[Yearly] Fetch events error for'));
+
+        expect(fetchWarnMessages).toContain('[Yearly] Fetch events error for primary calendar:');
+        expect(fetchWarnMessages).toContain('[Yearly] Fetch events error for secondary calendar:');
+        for (const args of warnSpy.mock.calls) {
+          const joined = args.map((a) => String(a)).join(' ');
+          expect(joined).not.toContain(primaryEmail);
+          expect(joined).not.toContain(secondaryEmail);
+        }
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
     it('aborts and preserves cache when any calendar returns HTTP 401 or all selected calendars fail', async () => {
       mockChrome.identity.getAuthToken.mockImplementation(
         (_opts: any, cb: (token: string | null) => void) => cb('auth-abort-token')
@@ -6455,6 +6513,155 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(storage.escapeCsvCell('@SUM(A1)')).toBe("'@SUM(A1)");
     });
 
+    it('exports RFC 5545 .ics with escaping, 75-octet line folding, leap-day dates, control-char stripping, and importParser round-trip', async () => {
+      const importParser = require('../../extension/popup/importParser.js');
+
+      // Direct unit checks on escapeIcsText
+      expect(storage.escapeIcsText('Smith, Alice; Bob\\Jr\r\nLine 2\x00\x07\x1f')).toBe(
+        'Smith\\, Alice\\; Bob\\\\Jr\\nLine 2'
+      );
+
+      // Direct unit checks on foldIcsLine (75 UTF-8 octets max per line)
+      const longAscii = 'DESCRIPTION:' + 'A'.repeat(180);
+      const foldedAscii = storage.foldIcsLine(longAscii);
+      const asciiLines = foldedAscii.split('\r\n');
+      expect(asciiLines.length).toBeGreaterThan(2);
+      for (const line of asciiLines) {
+        expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
+      }
+      expect(foldedAscii.replace(/\r\n /g, '')).toBe(longAscii);
+
+      // Multi-byte UTF-8 / emoji folding never splits surrogate pairs or exceeds 75 octets
+      const longUnicode = 'SUMMARY:' + '🎂🎉'.repeat(25);
+      const foldedUnicode = storage.foldIcsLine(longUnicode);
+      for (const line of foldedUnicode.split('\r\n')) {
+        expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
+        expect(Buffer.from(line, 'utf8').toString('utf8')).toBe(line);
+      }
+      expect(foldedUnicode.replace(/\r\n /g, '')).toBe(longUnicode);
+
+      // Seed celebrations including special characters, leap-day (non-leap year input), and invalid date
+      await storage.saveRecipientProfile('Smith, Alice', {
+        tone: 'warm',
+        relationship: 'friend',
+        notes: 'Loves roses; tulips\x00\x07\nPrefers morning delivery\\surprise',
+        tags: ['Roses', 'Jazz'],
+      });
+
+      const fixedNow = new Date('2027-01-01T12:30:00.000Z');
+      const ics = await storage.exportCelebrationsIcs({
+        now: fixedNow,
+        celebrations: [
+          {
+            id: 'evt-ics-1',
+            recipientName: 'Smith, Alice',
+            celebrationType: 'birthday',
+            date: '2026-09-10',
+          },
+          {
+            id: 'evt-ics-leap',
+            recipientName: 'Leo Leap',
+            celebrationType: 'birthday',
+            date: '2026-02-29', // non-leap year input must stay Feb 29 on a leap year, never Mar 1
+          },
+          {
+            id: 'evt-ics-anniv',
+            recipientName: 'Elena & Marco',
+            celebrationType: 'anniversary',
+            date: '2026-10-02',
+          },
+          {
+            id: 'evt-ics-invalid',
+            recipientName: 'No Date Person',
+            celebrationType: 'birthday',
+            date: 'invalid-date',
+          },
+          {
+            id: 'evt-ics-missing',
+            recipientName: 'Missing Date',
+            celebrationType: 'birthday',
+          },
+        ],
+      });
+
+      // Must use CRLF line endings and valid VCALENDAR wrapper
+      expect(ics).toContain('\r\n');
+      expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
+      expect(ics.endsWith('\r\nEND:VCALENDAR')).toBe(true);
+      expect(ics).toContain('VERSION:2.0\r\n');
+      expect(ics).toContain('PRODID:-//Yearly//Celebrations//EN\r\n');
+      expect(ics).toContain('CALSCALE:GREGORIAN\r\n');
+      expect(ics).toContain('DTSTAMP:20270101T123000Z\r\n');
+
+      // Every folded line must be <= 75 UTF-8 octets
+      for (const line of ics.split('\r\n')) {
+        expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
+      }
+
+      // Unfolded inspection
+      const unfolded = ics.replace(/\r\n /g, '');
+      const eventMatches = unfolded.match(/BEGIN:VEVENT/g) || [];
+      expect(eventMatches).toHaveLength(3); // Invalid/missing date events skipped
+
+      // Escaped SUMMARY, CATEGORIES, and control-char-stripped DESCRIPTION
+      expect(unfolded).toContain("SUMMARY:Smith\\, Alice's Birthday");
+      expect(unfolded).toContain('CATEGORIES:Birthday');
+      expect(unfolded).toContain('CATEGORIES:Anniversary');
+      expect(unfolded).toContain('RRULE:FREQ=YEARLY');
+      expect(unfolded).toContain(
+        'Notes: Loves roses\\; tulips\\nPrefers morning delivery\\\\surprise'
+      );
+      expect(unfolded).not.toContain('\x00');
+      expect(unfolded).not.toContain('\x07');
+
+      // Leap day stays Feb 29 on a leap year (20280229 -> 20280301), never shifted to March 1
+      expect(unfolded).toContain('DTSTART;VALUE=DATE:20280229');
+      expect(unfolded).toContain('DTEND;VALUE=DATE:20280301');
+
+      // Round-trip through importParser.parseIcsCelebrations
+      const parsed = importParser.parseIcsCelebrations(ics, []);
+      expect(parsed.validCount).toBe(3);
+      expect(parsed.invalidCount).toBe(0);
+      expect(parsed.rows).toHaveLength(3);
+      expect(parsed.rows[0]).toMatchObject({
+        recipientName: 'Smith, Alice',
+        occasion: 'birthday',
+        month: 9,
+        day: 10,
+        repeatYearly: true,
+        valid: true,
+      });
+      expect(parsed.rows[1]).toMatchObject({
+        recipientName: 'Leo Leap',
+        occasion: 'birthday',
+        month: 2,
+        day: 29,
+        repeatYearly: true,
+        valid: true,
+      });
+      expect(parsed.rows[2]).toMatchObject({
+        recipientName: 'Elena & Marco',
+        occasion: 'anniversary',
+        month: 10,
+        day: 2,
+        repeatYearly: true,
+        valid: true,
+      });
+    });
+
+    it('returns a valid empty VCALENDAR when exporting .ics with zero celebrations', async () => {
+      const ics = await storage.exportCelebrationsIcs({ celebrations: [] });
+      expect(ics).toBe(
+        [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//Yearly//Celebrations//EN',
+          'CALSCALE:GREGORIAN',
+          'END:VCALENDAR',
+        ].join('\r\n')
+      );
+    });
+
     it('validates backup files and merges restored data without overwriting newer local profiles or gift history', async () => {
       // Invalid backups rejected cleanly
       expect(storage.parseAndValidateBackupJson('not json').ok).toBe(false);
@@ -6899,6 +7106,418 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       });
       expect(cleared.shippingAddress).toBeUndefined();
       expect(cleared.recipientPhone).toBeUndefined();
+    });
+  });
+
+  describe('Per-domain storage write serialization (Web Locks & fallback queue) and snapshot delta-merge', () => {
+    function installStaggeredStorageDelays(getDelaysMs: number[], setDelaysMs: number[]) {
+      const origGet = mockChrome.storage.local.get.bind(mockChrome.storage.local);
+      const origSet = mockChrome.storage.local.set.bind(mockChrome.storage.local);
+      let getIdx = 0;
+      let setIdx = 0;
+
+      mockChrome.storage.local.get = (keys: any, cb?: any) => {
+        const delay = getDelaysMs[getIdx] !== undefined ? getDelaysMs[getIdx] : 1;
+        getIdx += 1;
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            origGet(keys, (res: any) => {
+              if (typeof cb === 'function') cb(res);
+              resolve(res);
+            });
+          }, delay);
+        });
+      };
+
+      mockChrome.storage.local.set = (items: any, cb?: any) => {
+        const delay = setDelaysMs[setIdx] !== undefined ? setDelaysMs[setIdx] : 1;
+        setIdx += 1;
+        return new Promise<void>((resolve) => {
+          setTimeout(() => {
+            origSet(items, () => {
+              if (typeof cb === 'function') cb();
+              resolve();
+            });
+          }, delay);
+        });
+      };
+    }
+
+    function createMockWebLocks() {
+      const queues = new Map<string, Promise<void>>();
+      const acquired: Array<{ name: string; mode?: string }> = [];
+      let activeCount = 0;
+
+      const locks = {
+        request: jest.fn(async (name: string, optionsOrCb: any, maybeCb?: any) => {
+          const hasOptions = typeof optionsOrCb === 'object' && optionsOrCb !== null;
+          const options = hasOptions ? optionsOrCb : {};
+          const cb = hasOptions ? maybeCb : optionsOrCb;
+          acquired.push({ name, mode: options.mode });
+
+          const prev = queues.get(name) || Promise.resolve();
+          let release!: () => void;
+          const current = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          queues.set(
+            name,
+            prev.then(() => current)
+          );
+
+          await prev;
+          activeCount += 1;
+          try {
+            return await cb({ name, mode: options.mode || 'exclusive' });
+          } finally {
+            activeCount -= 1;
+            release();
+          }
+        }),
+        getActiveCount: () => activeCount,
+        acquired,
+      };
+      return locks;
+    }
+
+    it('serializes overlapping saveRecipientProfile and deleteRecipientProfile calls without losing updates', async () => {
+      await storage.saveRecipientProfile('TempUser', { tags: ['Old'], notes: 'remove me' });
+      await storage.saveRecipientProfile('Sarah', { tags: ['Peonies', 'Coffee', 'Jazz'] });
+
+      // Staggered delays would cause unserialized overlapping RMW calls to clobber each other
+      installStaggeredStorageDelays([25, 2, 15, 1, 10], [20, 1, 12, 1, 5]);
+
+      await Promise.all([
+        storage.saveRecipientProfile('Alice', { tags: ['Roses'], notes: 'Loves tulips' }),
+        storage.saveRecipientProfile('Bob', { tags: ['Coffee'], deliveryZip: '10001' }),
+        storage.deleteRecipientProfile('TempUser'),
+        storage.saveRecipientProfile('Sarah', { tags: ['Peonies', 'Jazz'] }),
+        storage.saveRecipientProfile('Sarah', { tags: ['Peonies'] }),
+      ]);
+
+      const profiles = await storage.listRecipientProfiles();
+      expect(profiles.alice).toBeDefined();
+      expect(profiles.alice.tags).toEqual(['Roses']);
+      expect(profiles.alice.notes).toBe('Loves tulips');
+      expect(profiles.bob).toBeDefined();
+      expect(profiles.bob.tags).toEqual(['Coffee']);
+      expect(profiles.bob.deliveryZip).toBe('10001');
+      expect(profiles.tempuser).toBeUndefined();
+      expect(profiles.sarah).toBeDefined();
+      expect(profiles.sarah.tags).toEqual(['Peonies']);
+    });
+
+    it('serializes concurrent snoozeEvent, unsnoozeEvent, and clearExpiredSnoozes so non-expired snoozes survive pruning', async () => {
+      const now = 1_750_000_000_000;
+      // Seed one expired snooze and one active snooze to be unsnoozed
+      await storage.snoozeEvent(
+        { id: 'expired-ev', recipientName: 'Old' },
+        { preset: 'custom', wakeAt: now - 5_000, now: now - 10_000, alertHour: 11 }
+      );
+      await storage.snoozeEvent(
+        { id: 'remove-ev', recipientName: 'RemoveMe' },
+        { preset: 'custom', wakeAt: now + 60_000, now, alertHour: 11 }
+      );
+
+      // Simulate popup snoozeEvent + unsnoozeEvent racing with background clearExpiredSnoozes
+      installStaggeredStorageDelays([25, 2, 15, 1], [20, 1, 10, 1]);
+
+      const [clearResult, snoozeA, snoozeB] = await Promise.all([
+        storage.clearExpiredSnoozes(now),
+        storage.snoozeEvent(
+          { id: 'fresh-ev-1', recipientName: 'Sarah' },
+          { preset: 'custom', wakeAt: now + 3_600_000, now, alertHour: 11 }
+        ),
+        storage.snoozeEvent(
+          { id: 'fresh-ev-2', recipientName: 'Alex' },
+          { preset: 'custom', wakeAt: now + 7_200_000, now, alertHour: 11 }
+        ),
+        storage.unsnoozeEvent('remove-ev'),
+      ]);
+
+      expect(clearResult.clearedKeys).toContain('expired-ev');
+      expect(snoozeA && snoozeA.eventKey).toBe('fresh-ev-1');
+      expect(snoozeB && snoozeB.eventKey).toBe('fresh-ev-2');
+
+      const stored = await storage.getSnoozedEvents({ includeExpired: true, now });
+      expect(stored['expired-ev']).toBeUndefined();
+      expect(stored['remove-ev']).toBeUndefined();
+      expect(stored['fresh-ev-1']).toBeDefined();
+      expect(stored['fresh-ev-1'].wakeAt).toBe(now + 3_600_000);
+      expect(stored['fresh-ev-2']).toBeDefined();
+      expect(stored['fresh-ev-2'].wakeAt).toBe(now + 7_200_000);
+    });
+
+    it('serializes overlapping logGiftSent, updateGiftHistoryRecord, and undoGiftSent calls', async () => {
+      await storage.logGiftSent({
+        eventId: 'ev-keep',
+        recipientName: 'Maya',
+        eventDate: '2026-05-10',
+        year: 2026,
+        giftName: 'Orchid',
+        status: 'ordered',
+      });
+      await storage.logGiftSent({
+        eventId: 'ev-undo',
+        recipientName: 'Liam',
+        eventDate: '2026-05-11',
+        year: 2026,
+        giftName: 'Lilies',
+        status: 'ordered',
+      });
+
+      installStaggeredStorageDelays([25, 2, 18, 1], [20, 1, 12, 1]);
+
+      const [, updateRes, undoRes] = await Promise.all([
+        storage.logGiftSent({
+          eventId: 'ev-new-1',
+          recipientName: 'Noah',
+          eventDate: '2026-05-12',
+          year: 2026,
+          giftName: 'Sunflowers',
+          status: 'ordered',
+        }),
+        storage.updateGiftHistoryRecord('ev-keep', {
+          status: 'delivered',
+          thankYouNote: 'Loved them!',
+        }),
+        storage.undoGiftSent({ eventId: 'ev-undo', year: 2026 }),
+        storage.logGiftSent({
+          eventId: 'ev-new-2',
+          recipientName: 'Emma',
+          eventDate: '2026-05-13',
+          year: 2026,
+          giftName: 'Peonies',
+          status: 'shipped',
+        }),
+      ]);
+
+      expect(updateRes.ok).toBe(true);
+      expect(undoRes).toEqual({ ok: true, removedCount: 1 });
+
+      const history = await storage.getCelebrationHistory();
+      const byId = new Map(history.map((r: any) => [r.eventId, r]));
+      expect(byId.has('ev-undo')).toBe(false);
+      expect(byId.get('ev-keep')).toMatchObject({
+        recipientName: 'Maya',
+        status: 'delivered',
+        thankYouNote: 'Loved them!',
+      });
+      expect(byId.get('ev-new-1')).toMatchObject({
+        recipientName: 'Noah',
+        giftName: 'Sunflowers',
+      });
+      expect(byId.get('ev-new-2')).toMatchObject({
+        recipientName: 'Emma',
+        giftName: 'Peonies',
+        status: 'shipped',
+      });
+    });
+
+    it('preserves concurrent saveEnrichmentSnapshot and removeEnrichmentSnapshot calls executed while enrichment PATCH workers are in flight', async () => {
+      const mockLocks = createMockWebLocks();
+      const originalNavigator = (global as any).navigator;
+      Object.defineProperty(global, 'navigator', {
+        value: { locks: mockLocks },
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        // Seed two pre-existing snapshots: one to remove mid-PATCH, one existing for an event in the batch
+        await storage.saveEnrichmentSnapshot('primary', 'ev-to-remove', {
+          originalDescription: 'Should be removed while PATCH is in flight',
+          originalReminders: null,
+        });
+        await storage.saveEnrichmentSnapshot('primary', 'ev-preexisting', {
+          originalDescription: 'Original before any enrichment',
+          originalReminders: null,
+        });
+
+        await storage.saveSettings({ autoEnrichOnSync: true, reminders: [7] });
+        mockChrome.identity.getAuthToken.mockImplementation(
+          (_opts: any, cb: (token: string | null) => void) => cb('valid-token-delta-merge')
+        );
+
+        const futureDate = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
+        let lockHeldDuringPatch = false;
+        let concurrentOpsDone: Promise<void> | null = null;
+
+        (global as any).fetch = jest.fn().mockImplementation(async (url: string, opts?: any) => {
+          if (opts?.method === 'PATCH') {
+            // Snapshot domain lock must NOT be held across Calendar PATCH network requests
+            if (mockLocks.getActiveCount() > 0) {
+              lockHeldDuringPatch = true;
+            }
+            if (!concurrentOpsDone) {
+              concurrentOpsDone = (async () => {
+                await storage.saveEnrichmentSnapshot('primary', 'ev-concurrent-add', {
+                  originalDescription: 'Added while PATCH was in flight',
+                  originalReminders: null,
+                });
+                await storage.removeEnrichmentSnapshot('primary', 'ev-to-remove');
+              })();
+            }
+            await concurrentOpsDone;
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+          if (url.includes('/calendarList')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                items: [{ id: 'primary', primary: true, accessRole: 'owner' }],
+              }),
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                {
+                  id: 'ev-batch-new',
+                  summary: "Jordan's Birthday",
+                  description: 'Original Jordan notes',
+                  start: { date: futureDate },
+                },
+                {
+                  id: 'ev-preexisting',
+                  summary: "Taylor's Birthday",
+                  description: 'Already modified description',
+                  start: { date: futureDate },
+                },
+              ],
+            }),
+          };
+        });
+
+        const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+        expect(res.ok).toBe(true);
+        expect(lockHeldDuringPatch).toBe(false);
+
+        // Newly enriched event got its snapshot
+        const newSnap = await storage.getEnrichmentSnapshot('primary', 'ev-batch-new');
+        expect(newSnap).toBeDefined();
+        expect(newSnap.originalDescription).toBe('Original Jordan notes');
+
+        // Concurrent addition during PATCH survived batch persistence
+        const concurrentSnap = await storage.getEnrichmentSnapshot('primary', 'ev-concurrent-add');
+        expect(concurrentSnap).toBeDefined();
+        expect(concurrentSnap.originalDescription).toBe('Added while PATCH was in flight');
+
+        // Concurrent removal during PATCH was NOT resurrected by a stale map
+        const removedSnap = await storage.getEnrichmentSnapshot('primary', 'ev-to-remove');
+        expect(removedSnap).toBeNull();
+
+        // Pre-existing snapshot was NOT overwritten by the batch delta merge
+        const preexistingSnap = await storage.getEnrichmentSnapshot('primary', 'ev-preexisting');
+        expect(preexistingSnap).toBeDefined();
+        expect(preexistingSnap.originalDescription).toBe('Original before any enrichment');
+      } finally {
+        Object.defineProperty(global, 'navigator', {
+          value: originalNavigator,
+          configurable: true,
+          writable: true,
+        });
+      }
+    });
+
+    it('uses navigator.locks.request with exclusive per-domain lock names when available', async () => {
+      const mockLocks = createMockWebLocks();
+      const originalNavigator = (global as any).navigator;
+      Object.defineProperty(global, 'navigator', {
+        value: { locks: mockLocks },
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        await storage.saveRecipientProfile('Sarah', { tags: ['Peonies'] });
+        await storage.snoozeEvent(
+          { id: 'ev-lock-1', recipientName: 'Sarah' },
+          { preset: 'custom', wakeAt: Date.now() + 60_000, alertHour: 11 }
+        );
+        await storage.logGiftSent({
+          eventId: 'ev-lock-1',
+          recipientName: 'Sarah',
+          giftName: 'Roses',
+        });
+        await storage.saveEnrichmentSnapshot('primary', 'ev-lock-1', {
+          originalDescription: 'Notes',
+          originalReminders: null,
+        });
+
+        expect(mockLocks.acquired).toEqual([
+          { name: 'yearly_storage_lock:recipient-profiles', mode: 'exclusive' },
+          { name: 'yearly_storage_lock:snoozed-events', mode: 'exclusive' },
+          { name: 'yearly_storage_lock:gift-history', mode: 'exclusive' },
+          { name: 'yearly_storage_lock:enrichment-snapshots', mode: 'exclusive' },
+        ]);
+      } finally {
+        Object.defineProperty(global, 'navigator', {
+          value: originalNavigator,
+          configurable: true,
+          writable: true,
+        });
+      }
+    });
+
+    it('releases fallback queue lock on error so only the failing caller rejects and subsequent queued mutations succeed', async () => {
+      const chromeStorage = require('../../extension/shared/chromeStorage.js');
+      const getSpy = jest.spyOn(chromeStorage, 'get').mockImplementationOnce(() => {
+        throw new Error('Simulated storage read crash');
+      });
+
+      const p1 = storage.saveRecipientProfile('FailingUser', { tags: ['Crash'] });
+      const p2 = storage.saveRecipientProfile('RecoveredUser', { tags: ['Safe'] });
+
+      await expect(p1).rejects.toThrow('Simulated storage read crash');
+      const recovered = await p2;
+      expect(recovered).toBeDefined();
+      expect(recovered.tags).toEqual(['Safe']);
+
+      const loaded = await storage.getRecipientProfile('RecoveredUser');
+      expect(loaded).toBeDefined();
+      expect(loaded.tags).toEqual(['Safe']);
+      getSpy.mockRestore();
+    });
+
+    it('releases Web Lock on error so only the failing caller rejects and subsequent queued mutations succeed', async () => {
+      const mockLocks = createMockWebLocks();
+      const originalNavigator = (global as any).navigator;
+      Object.defineProperty(global, 'navigator', {
+        value: { locks: mockLocks },
+        configurable: true,
+        writable: true,
+      });
+
+      const chromeStorage = require('../../extension/shared/chromeStorage.js');
+      const getSpy = jest
+        .spyOn(chromeStorage, 'get')
+        .mockRejectedValueOnce(new Error('Simulated Web Lock read crash'));
+
+      try {
+        const p1 = storage.saveEnrichmentSnapshot('primary', 'ev-fail', {
+          originalDescription: 'Boom',
+        });
+        const p2 = storage.saveEnrichmentSnapshot('primary', 'ev-ok', {
+          originalDescription: 'Recovered',
+        });
+
+        await expect(p1).rejects.toThrow('Simulated Web Lock read crash');
+        const saved = await p2;
+        expect(saved).toBeDefined();
+        expect(saved.originalDescription).toBe('Recovered');
+        expect(mockLocks.getActiveCount()).toBe(0);
+      } finally {
+        getSpy.mockRestore();
+        Object.defineProperty(global, 'navigator', {
+          value: originalNavigator,
+          configurable: true,
+          writable: true,
+        });
+      }
     });
   });
 });

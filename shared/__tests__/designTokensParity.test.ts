@@ -230,9 +230,9 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
     const popupCss = fs.readFileSync(POPUP_CSS_PATH, 'utf8');
     const contentCss = fs.readFileSync(CONTENT_CSS_PATH, 'utf8');
     expect(popupCss).toContain('var(--yearly-rose-primary)');
-    expect(contentCss).toContain('var(--yearly-rose-primary)');
     expect(popupCss).toContain('var(--yearly-slate-neutral)');
-    expect(contentCss).toContain('var(--yearly-slate-neutral)');
+    expect(contentCss).toContain('var(--yearly-focus-ring');
+    expect(contentCss).not.toContain('--ag-token-');
   });
 
   it('sets gas/appsscript.json layoutProperties to Yearly rose primary and rose dark secondary', () => {
