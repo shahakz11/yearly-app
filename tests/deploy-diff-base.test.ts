@@ -4,51 +4,7 @@ import os from 'os';
 import path from 'path';
 
 const DEPLOY_YML_PATH = path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml');
-
-function extractStepRunScript(yamlText: string, stepName: string): string {
-  const lines = yamlText.split(/\r?\n/);
-  const nameIdx = lines.findIndex((line) => line.trim() === `- name: ${stepName}`);
-  if (nameIdx === -1) {
-    throw new Error(`Step '${stepName}' not found in deploy.yml`);
-  }
-
-  let runIdx = -1;
-  for (let i = nameIdx + 1; i < lines.length; i += 1) {
-    const trimmed = lines[i].trim();
-    if (trimmed.startsWith('- name:')) {
-      break;
-    }
-    if (trimmed === 'run: |') {
-      runIdx = i;
-      break;
-    }
-  }
-  if (runIdx === -1) {
-    throw new Error(`Multiline 'run: |' block not found for step '${stepName}'`);
-  }
-
-  const runIndent = lines[runIdx].match(/^(\s*)/)?.[1].length ?? 0;
-  const scriptLines: string[] = [];
-  let blockIndent: number | null = null;
-
-  for (let i = runIdx + 1; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line.trim() === '') {
-      scriptLines.push('');
-      continue;
-    }
-    const indent = line.match(/^(\s*)/)?.[1].length ?? 0;
-    if (indent <= runIndent) {
-      break;
-    }
-    if (blockIndent === null) {
-      blockIndent = indent;
-    }
-    scriptLines.push(line.slice(Math.min(blockIndent, indent)));
-  }
-
-  return scriptLines.join('\n').trimEnd() + '\n';
-}
+const DETECT_SCRIPT_PATH = path.resolve(__dirname, '..', 'scripts', 'detect-deploy-changes.sh');
 
 function getJobBlock(yamlText: string, jobName: string, nextJobName: string): string {
   const startIdx = yamlText.indexOf(`  ${jobName}:`);
@@ -59,11 +15,23 @@ function getJobBlock(yamlText: string, jobName: string, nextJobName: string): st
   return yamlText.slice(startIdx, endIdx);
 }
 
+function extractDetectStepCommand(jobBlock: string): string {
+  const match = jobBlock.match(/bash scripts\/detect-deploy-changes\.sh(?:[^\n]*\\\r?\n)*[^\n]*/);
+  if (!match) {
+    throw new Error('Could not find bash scripts/detect-deploy-changes.sh invocation in job block');
+  }
+  return match[0];
+}
+
 describe('.github/workflows/deploy.yml push diff-base resolution', () => {
   const deployYml = fs.readFileSync(DEPLOY_YML_PATH, 'utf8');
-  const pagesScript = extractStepRunScript(deployYml, 'Detect GitHub Pages path changes');
-  const extensionScript = extractStepRunScript(deployYml, 'Detect Chrome extension path changes');
-  const gasScript = extractStepRunScript(deployYml, 'Detect Google Apps Script path changes');
+  const detectScriptSource = fs.readFileSync(DETECT_SCRIPT_PATH, 'utf8');
+  const pagesBlock = getJobBlock(deployYml, 'verify-pages-bundle', 'verify-extension-package');
+  const extBlock = getJobBlock(deployYml, 'verify-extension-package', 'verify-gas-bundle');
+  const gasBlock = getJobBlock(deployYml, 'verify-gas-bundle', 'deploy-pr-verification-gate');
+  const pagesScript = extractDetectStepCommand(pagesBlock);
+  const extensionScript = extractDetectStepCommand(extBlock);
+  const gasScript = extractDetectStepCommand(gasBlock);
 
   describe('least-privilege permissions and workflow structure', () => {
     it('keeps top-level permissions read-only and grants actions: read only to the three verification jobs', () => {
@@ -71,38 +39,55 @@ describe('.github/workflows/deploy.yml push diff-base resolution', () => {
       expect(header).toMatch(/permissions:\s*\n\s+contents:\s*read\s*\n/);
       expect(header).not.toContain('actions: read');
 
-      const pagesBlock = getJobBlock(deployYml, 'verify-pages-bundle', 'verify-extension-package');
-      const extBlock = getJobBlock(deployYml, 'verify-extension-package', 'verify-gas-bundle');
-      const gasBlock = getJobBlock(deployYml, 'verify-gas-bundle', 'deploy-pr-verification-gate');
-
       for (const block of [pagesBlock, extBlock, gasBlock]) {
         expect(block).toMatch(/permissions:\s*\n\s+contents:\s*read\s*\n\s+actions:\s*read/);
         expect(block).toContain('CURRENT_RUN_ID: ${{ github.run_id }}');
         expect(block).toContain('GH_TOKEN: ${{ github.token }}');
         expect(block).toContain('GITHUB_REPOSITORY: ${{ github.repository }}');
-        expect(block).toContain('git merge-base --is-ancestor "${BEFORE_SHA}" "${AFTER_SHA}"');
+        expect(block).toContain('bash scripts/detect-deploy-changes.sh');
       }
 
       for (const block of [pagesBlock, extBlock]) {
-        expect(block).toContain(
-          'repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20'
-        );
+        expect(block).toContain('--mode "push"');
       }
 
-      expect(gasBlock).toContain(
-        'repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=schedule&per_page=5'
-      );
-      expect(gasBlock).toContain(
-        'repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=workflow_dispatch&per_page=5'
-      );
+      expect(gasBlock).toContain('--mode "schedule"');
+      expect(gasBlock).not.toContain('--mode "push"');
       expect(gasBlock).not.toContain('per_page=20');
       expect(gasBlock).not.toContain('elif [[ "${EVENT_NAME:-}" == "push" ]]');
+
+      expect(pagesScript).toContain(
+        'docs/ styles/ shared/tokens/contrast-tokens.css scripts/build-docs-css.mjs tailwind.config.js .github/workflows/deploy.yml'
+      );
+      expect(extensionScript).toContain(
+        'extension/ shared/CoreEngine.js shared/piiRedactor.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml'
+      );
+      expect(gasScript).toContain(
+        'gas/ shared/CoreEngine.js shared/piiRedactor.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js'
+      );
+
+      expect((fs.statSync(DETECT_SCRIPT_PATH).mode & 0o111) !== 0).toBe(true);
+      expect(detectScriptSource).toContain('set -euo pipefail');
+      expect(detectScriptSource).toContain(
+        'git merge-base --is-ancestor "${BEFORE_SHA}" "${AFTER_SHA}"'
+      );
+      expect(detectScriptSource).toContain(
+        'repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20'
+      );
+      expect(detectScriptSource).toContain(
+        'repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=schedule&per_page=5'
+      );
+      expect(detectScriptSource).toContain(
+        'repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=workflow_dispatch&per_page=5'
+      );
     });
 
     it('preserves Deploy PR Verification Gate name and avoids || true or continue-on-error', () => {
       expect(deployYml).toContain('name: Deploy PR Verification Gate');
       expect(deployYml).not.toContain('|| true');
       expect(deployYml).not.toContain('continue-on-error: true');
+      expect(detectScriptSource).not.toContain('|| true');
+      expect(detectScriptSource).not.toContain('continue-on-error: true');
     });
   });
 
@@ -200,7 +185,11 @@ printf '%s\\n' "\${raw_response}" | jq -c \\
     ): { status: number; changed: string; stdout: string; stderr: string; ghLog: string } {
       const ghOutput = path.join(tmpDir, `gh-output-${Math.random().toString(36).slice(2)}.txt`);
       fs.writeFileSync(ghOutput, '');
-      const res = spawnSync('bash', ['-c', script], {
+      const resolvedScript = script.replace(
+        'scripts/detect-deploy-changes.sh',
+        `'${DETECT_SCRIPT_PATH}'`
+      );
+      const res = spawnSync('bash', ['-c', resolvedScript], {
         cwd: repoDir,
         env: {
           ...process.env,

@@ -322,6 +322,7 @@ module.exports = {
   DEFAULT_LOCK_PATH,
   DEFAULT_GWM_LISTING_PATH,
   FORBIDDEN_LEGACY_SCOPES,
+  isPlainObject,
   canonicalizeJson,
   computeManifestSha256,
   extractGwmListingScopes,

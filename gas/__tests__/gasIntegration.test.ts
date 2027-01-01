@@ -7636,6 +7636,164 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(emojiTruncated).toBe('Restore 1234567890…');
     });
 
+    it('qualifies all five Gift Tracker action button labels with recipient context, truncation, control-char stripping, and Friend fallbacks', () => {
+      MockPropertiesService.getUserProperties().setProperty(
+        'AUTOGIFTER_GIFT_HISTORY',
+        JSON.stringify([
+          {
+            eventId: 'evt_gt_ctx_1',
+            calendarId: 'primary',
+            recipientName: 'Elena',
+            celebrationType: 'birthday',
+            eventDate: '2026-09-10',
+            timestamp: '2026-09-01T10:00:00.000Z',
+            giftName: 'Roses',
+            status: 'ordered',
+            thankYouNote: 'Loved them!',
+            trackingUrl: 'https://www.ups.com/track?tracknum=1Z999AA10123456784',
+          },
+          {
+            eventId: 'evt_gt_ctx_2',
+            calendarId: 'primary',
+            recipientName: 'Bartholomew\tAlexander\nMontgomery-Fitzwilliam III',
+            celebrationType: 'anniversary',
+            eventDate: '2026-09-12',
+            timestamp: '2026-09-02T10:00:00.000Z',
+            giftName: 'Orchid',
+            status: 'shipped',
+            trackingUrl: 'https://www.fedex.com/fedextrack/?trknbr=123456789012',
+          },
+          {
+            eventId: 'evt_gt_ctx_3',
+            calendarId: 'primary',
+            recipientName: '   \u0007  ',
+            celebrationType: 'birthday',
+            eventDate: '2026-09-15',
+            timestamp: '2026-09-03T10:00:00.000Z',
+            giftName: 'Gift card',
+            status: 'delivered',
+          },
+          {
+            eventId: 'evt_gt_ctx_4',
+            calendarId: 'primary',
+            recipientName: 'Maya',
+            celebrationType: 'birthday',
+            eventDate: '2026-09-18',
+            timestamp: '2026-09-04T10:00:00.000Z',
+            giftName: 'Tulips',
+            status: 'thanked',
+          },
+          {
+            eventId: 'evt_gt_ctx_5',
+            calendarId: 'primary',
+            recipientName: '',
+            celebrationType: 'birthday',
+            eventDate: '2026-09-20',
+            timestamp: '2026-09-05T10:00:00.000Z',
+            giftName: 'Lilies',
+            status: 'ordered',
+            trackingUrl: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223',
+          },
+        ])
+      );
+
+      const trackerCard = AddOn.buildGiftTrackerCard({});
+      const listSection = trackerCard.sections.find((s: any) =>
+        String(s.header || '').includes('Tracked Gifts (5 of 5)')
+      );
+      expect(listSection).toBeDefined();
+
+      const allButtons = listSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+
+      // 1. Mark <nextStatusLabel> for <recipient>
+      const statusButtons = allButtons.filter(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onCycleGiftTrackerStatus'
+      );
+      expect(statusButtons).toHaveLength(5);
+      const statusLabels = statusButtons.map((b: any) => b.text);
+      expect(statusLabels).toContain('Mark Shipped for Elena');
+      expect(statusLabels).toContain('Mark Thanked for Friend');
+      expect(statusLabels).toContain('Mark Ordered for Maya');
+      expect(statusLabels).toContain('Mark Shipped for Friend');
+      const longStatusLabel = statusLabels.find((l: string) => l.includes('Bartholomew'));
+      expect(longStatusLabel).toBeDefined();
+      expect(longStatusLabel.startsWith('Mark Delivered for ')).toBe(true);
+      expect(longStatusLabel.endsWith('…')).toBe(true);
+      expect(longStatusLabel.length).toBeLessThanOrEqual('Mark Delivered for '.length + 28);
+      expect(longStatusLabel).not.toMatch(/[\r\n\t]/);
+
+      // 2. Send Again to <recipient>
+      const sendAgainButtons = allButtons.filter(
+        (b: any) => b.openLink && typeof b.text === 'string' && b.text.startsWith('Send Again to ')
+      );
+      expect(sendAgainButtons).toHaveLength(5);
+      const sendAgainLabels = sendAgainButtons.map((b: any) => b.text);
+      expect(sendAgainLabels).toContain('Send Again to Elena');
+      expect(sendAgainLabels).toContain('Send Again to Maya');
+      expect(sendAgainLabels.filter((l: string) => l === 'Send Again to Friend')).toHaveLength(2);
+      const longSendAgainLabel = sendAgainLabels.find((l: string) => l.includes('Bartholomew'));
+      expect(longSendAgainLabel).toBeDefined();
+      expect(longSendAgainLabel.startsWith('Send Again to ')).toBe(true);
+      expect(longSendAgainLabel.endsWith('…')).toBe(true);
+      expect(longSendAgainLabel.length).toBeLessThanOrEqual('Send Again to '.length + 28);
+      expect(longSendAgainLabel).not.toMatch(/[\r\n\t]/);
+
+      // 3. Edit Note / Tracking for <recipient> & + Note / Tracking for <recipient>
+      const editorButtons = allButtons.filter(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onOpenGiftTrackerEditor'
+      );
+      expect(editorButtons).toHaveLength(5);
+      const editorLabels = editorButtons.map((b: any) => b.text);
+      expect(editorLabels).toContain('Edit Note / Tracking for Elena');
+      expect(editorLabels).toContain('+ Note / Tracking for Friend');
+      expect(editorLabels).toContain('+ Note / Tracking for Maya');
+      expect(editorLabels).toContain('Edit Note / Tracking for Friend');
+      const longEditorLabel = editorLabels.find((l: string) => l.includes('Bartholomew'));
+      expect(longEditorLabel).toBeDefined();
+      expect(longEditorLabel.startsWith('Edit Note / Tracking for ')).toBe(true);
+      expect(longEditorLabel.endsWith('…')).toBe(true);
+      expect(longEditorLabel.length).toBeLessThanOrEqual('Edit Note / Tracking for '.length + 28);
+      expect(longEditorLabel).not.toMatch(/[\r\n\t]/);
+
+      // 4. Track Order for <recipient> ↗
+      const trackOrderButtons = allButtons.filter(
+        (b: any) =>
+          b.openLink &&
+          typeof b.text === 'string' &&
+          b.text.startsWith('Track Order for ') &&
+          b.text.endsWith(' ↗')
+      );
+      expect(trackOrderButtons).toHaveLength(3);
+      const trackOrderLabels = trackOrderButtons.map((b: any) => b.text);
+      expect(new Set(trackOrderLabels).size).toBe(3);
+      expect(trackOrderLabels).toContain('Track Order for Elena ↗');
+      expect(trackOrderLabels).toContain('Track Order for Friend ↗');
+      const longTrackOrderLabel = trackOrderLabels.find((l: string) => l.includes('Bartholomew'));
+      expect(longTrackOrderLabel).toBeDefined();
+      expect(longTrackOrderLabel.startsWith('Track Order for ')).toBe(true);
+      expect(longTrackOrderLabel.endsWith('… ↗')).toBe(true);
+      expect(longTrackOrderLabel.length).toBeLessThanOrEqual('Track Order for '.length + 28 + 2);
+      expect(longTrackOrderLabel).not.toMatch(/[\r\n\t]/);
+
+      // 5. Undo Sent for <recipient>
+      const undoButtons = allButtons.filter(
+        (b: any) => b.onClickAction && b.onClickAction.functionName === 'onUndoMarkSent'
+      );
+      expect(undoButtons).toHaveLength(5);
+      const undoLabels = undoButtons.map((b: any) => b.text);
+      expect(undoLabels).toContain('Undo Sent for Elena');
+      expect(undoLabels).toContain('Undo Sent for Maya');
+      expect(undoLabels.filter((l: string) => l === 'Undo Sent for Friend')).toHaveLength(2);
+      const longUndoLabel = undoLabels.find((l: string) => l.includes('Bartholomew'));
+      expect(longUndoLabel).toBeDefined();
+      expect(longUndoLabel.startsWith('Undo Sent for ')).toBe(true);
+      expect(longUndoLabel.endsWith('…')).toBe(true);
+      expect(longUndoLabel.length).toBeLessThanOrEqual('Undo Sent for '.length + 28);
+      expect(longUndoLabel).not.toMatch(/[\r\n\t]/);
+    });
+
     it('onUndoEnrichCalendarEvent and onCreateEditableReminderCopy preserve en-GB locale prioritization and userReminders arg 9', () => {
       MockPropertiesService.getUserProperties().setProperty(
         'autogifter_reminders',

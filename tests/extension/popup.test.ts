@@ -6486,7 +6486,7 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       const chipsNoPartners = Array.from(
         cardNoPartners?.querySelectorAll('.popup-budget-chip') || []
       ).map((c: any) => c.dataset.budget);
-      expect(chipsNoPartners).toEqual(['all', '80_plus']);
+      expect(chipsNoPartners).toEqual(['all', 'under_90', '90_to_110', '110_plus']);
 
       targetCore.configurePartnerCredentials({
         GIFTCARDS_COM_AFFILIATE_ID: 'popup_gate_gc_1',
@@ -6498,9 +6498,64 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         const chipsWithPartners = Array.from(
           cardWithPartners?.querySelectorAll('.popup-budget-chip') || []
         ).map((c: any) => c.dataset.budget);
-        expect(chipsWithPartners).toEqual(['all', 'under_30', 'under_60', '80_plus']);
+        expect(chipsWithPartners).toEqual([
+          'all',
+          'under_30',
+          'under_60',
+          'under_90',
+          '90_to_110',
+          '110_plus',
+        ]);
       } finally {
         targetCore.resetPartnerCredentials();
+      }
+    });
+
+    it('resets both activeBudgetFilter and activeFloralPrefs when floralClearBtn is clicked in empty state', async () => {
+      await storage.saveSettings({ recipientRegion: 'US' });
+      const celebration = {
+        id: 'evt-popup-clear-budget',
+        recipientName: 'Nora',
+        occasion: 'birthday',
+        celebrationType: 'birthday',
+        daysUntil: 5,
+        date: new Date(Date.now() + 5 * 86400000).toISOString(),
+      };
+      await storage.saveRecipientProfile('Nora', {
+        tone: 'warm',
+        relationship: 'friend',
+        floralPreferences: {
+          floralCategory: 'bouquet',
+          colors: ['pink'],
+          stemTypes: ['roses'],
+          vaseIncluded: true,
+          petSafe: false,
+        },
+      });
+      await popup.init();
+      popup.setBudgetFilter('under_30');
+      try {
+        await popup.refreshCelebrations(jest.fn().mockResolvedValue([celebration]));
+
+        const listEl = env.document.getElementById('celebrationsList')!;
+        const card = listEl.querySelector('.celebration-card')!;
+        const trigger = card.querySelector('.card-accordion-trigger');
+        if (trigger) trigger.dispatchEvent(new MockEvent('click'));
+
+        expect(popup.getActiveBudgetFilter()).toBe('under_30');
+        expect(card.querySelectorAll('.bouquet-card')).toHaveLength(0);
+        const clearBtn = card.querySelector('.popup-clear-filters-btn') as any;
+        expect(clearBtn).toBeTruthy();
+
+        clearBtn.dispatchEvent(new MockEvent('click'));
+        expect(popup.getActiveBudgetFilter()).toBe('all');
+        expect(card.querySelectorAll('.bouquet-card').length).toBeGreaterThan(0);
+        const allChip = Array.from(card.querySelectorAll('.popup-budget-chip')).find(
+          (c: any) => c.dataset.budget === 'all'
+        ) as any;
+        expect(allChip?.getAttribute('aria-pressed')).toBe('true');
+      } finally {
+        popup.setBudgetFilter('all');
       }
     });
 
