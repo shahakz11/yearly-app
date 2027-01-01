@@ -918,5 +918,110 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
       expect(Observability.getGiftHistory(0)).toHaveLength(5);
       expect(Observability.getGiftHistory(-2)).toHaveLength(5);
     });
+
+    it('updateGiftHistory preserves untouched optional fields, clears all four via empty string or null, and validates reorderUrl', () => {
+      Observability.recordGiftHistory({
+        eventId: 'evt-partial-clear-1',
+        recipientName: 'Samira',
+        celebrationType: 'birthday',
+        eventDate: '2026-08-19',
+        status: 'ordered',
+        trackingUrl: 'https://carrier.example.com/track/100',
+        thankYouNote: 'Loved the lilies!',
+        giftCode: 'F1-900',
+        reorderUrl: 'https://shop.example.com/reorder/100',
+      });
+
+      const invalidReorder = Observability.updateGiftHistory('evt-partial-clear-1', {
+        reorderUrl: 'http://insecure.example.com/reorder/100',
+      });
+      expect(invalidReorder).toEqual({
+        ok: false,
+        error: 'Reorder URL must be a valid https:// URL.',
+      });
+
+      // Passing undefined / omitting optional fields must leave existing values untouched
+      const statusOnly = Observability.updateGiftHistory('evt-partial-clear-1', {
+        status: 'shipped',
+        trackingUrl: undefined,
+        thankYouNote: undefined,
+        giftCode: undefined,
+        reorderUrl: undefined,
+      });
+      expect(statusOnly.ok).toBe(true);
+      expect(statusOnly.record).toMatchObject({
+        status: 'shipped',
+        trackingUrl: 'https://carrier.example.com/track/100',
+        thankYouNote: 'Loved the lilies!',
+        giftCode: 'F1-900',
+        reorderUrl: 'https://shop.example.com/reorder/100',
+      });
+
+      // Passing "" or null clears each of the four optional fields
+      const clearedWithEmpty = Observability.updateGiftHistory('evt-partial-clear-1', {
+        trackingUrl: '',
+        thankYouNote: null,
+        giftCode: '',
+        reorderUrl: null,
+      });
+      expect(clearedWithEmpty.ok).toBe(true);
+      expect(clearedWithEmpty.record?.trackingUrl).toBeUndefined();
+      expect(clearedWithEmpty.record?.thankYouNote).toBeUndefined();
+      expect(clearedWithEmpty.record?.giftCode).toBeUndefined();
+      expect(clearedWithEmpty.record?.reorderUrl).toBeUndefined();
+
+      const persisted = Observability.getGiftHistory();
+      expect(persisted).toHaveLength(1);
+      expect(persisted[0].trackingUrl).toBeUndefined();
+      expect(persisted[0].thankYouNote).toBeUndefined();
+      expect(persisted[0].giftCode).toBeUndefined();
+      expect(persisted[0].reorderUrl).toBeUndefined();
+    });
+
+    it('writeBoundedUserRingBuffer skips getUserProperties on oversized single entry and logs exact error on setProperty failure', () => {
+      const getUserPropsSpy = jest.spyOn(MockPropertiesService, 'getUserProperties');
+      try {
+        const oversized = [{ payload: 'x'.repeat(Observability.MAX_PROPERTY_BYTES + 100) }];
+        expect(
+          Observability.writeBoundedUserRingBuffer(
+            Observability.GIFT_HISTORY_PROP_KEY,
+            oversized,
+            10
+          )
+        ).toBe(false);
+        expect(getUserPropsSpy).not.toHaveBeenCalled();
+      } finally {
+        getUserPropsSpy.mockRestore();
+      }
+
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const setPropSpy = jest
+        .spyOn(MockPropertiesService.getUserProperties(), 'setProperty')
+        .mockImplementationOnce(() => {
+          throw new Error('Quota limit reached');
+        });
+      try {
+        expect(
+          Observability.writeBoundedUserRingBuffer(
+            Observability.GIFT_HISTORY_PROP_KEY,
+            [{ eventId: 'evt-fail' }],
+            10
+          )
+        ).toBe(false);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toBe(
+          `[Observability] Failed to persist user property "${Observability.GIFT_HISTORY_PROP_KEY}": Quota limit reached`
+        );
+      } finally {
+        setPropSpy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
+
+    it('keeps internal deduplication helpers module-private', () => {
+      expect(Observability.runWithLockedUserProperties).toBeUndefined();
+      expect(Observability.applySanitizedGiftOptionalFields).toBeUndefined();
+      expect(Observability.validateOptionalHttpsGiftUrl).toBeUndefined();
+    });
   });
 });

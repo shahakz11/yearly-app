@@ -169,6 +169,37 @@ function readBoundedUserRingBuffer(propKey, preloadedUserProps) {
 }
 
 /**
+ * Guards PropertiesService availability, acquires the re-entrant user lock,
+ * executes a ring-buffer persistence operation, and logs failures uniformly.
+ *
+ * @param {string} propKey
+ * @param {Function} operation
+ * @return {boolean}
+ */
+function runWithLockedUserProperties(propKey, operation) {
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    !PropertiesService.getUserProperties
+  ) {
+    return false;
+  }
+  return withObservabilityUserLock(function () {
+    try {
+      return Boolean(operation());
+    } catch (err) {
+      console.error(
+        '[Observability] Failed to persist user property "' +
+          propKey +
+          '": ' +
+          (err && err.message ? err.message : String(err))
+      );
+      return false;
+    }
+  });
+}
+
+/**
  * Appends a record to a bounded JSON ring buffer in PropertiesService.getUserProperties(),
  * trimming oldest entries to stay under both maxEntries and MAX_PROPERTY_BYTES (< 9 KB limit).
  * Logs any persistence failure explicitly to Google Cloud Logging via console.error.
@@ -179,46 +210,29 @@ function readBoundedUserRingBuffer(propKey, preloadedUserProps) {
  * @return {boolean}
  */
 function appendBoundedUserRingBuffer(propKey, record, maxEntries) {
-  if (
-    typeof PropertiesService === 'undefined' ||
-    !PropertiesService ||
-    !PropertiesService.getUserProperties
-  ) {
-    return false;
-  }
-  return withObservabilityUserLock(function () {
-    try {
-      var userProps = PropertiesService.getUserProperties();
-      var existing = [];
-      var raw = userProps.getProperty(propKey);
-      if (raw) {
-        try {
-          var parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            existing = parsed;
-          }
-        } catch (parseErr) {
-          console.error(
-            '[Observability] Corrupted JSON in user property "' +
-              propKey +
-              '", resetting ring buffer: ' +
-              (parseErr && parseErr.message ? parseErr.message : String(parseErr))
-          );
-          existing = [];
+  return runWithLockedUserProperties(propKey, function () {
+    var userProps = PropertiesService.getUserProperties();
+    var existing = [];
+    var raw = userProps.getProperty(propKey);
+    if (raw) {
+      try {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          existing = parsed;
         }
+      } catch (parseErr) {
+        console.error(
+          '[Observability] Corrupted JSON in user property "' +
+            propKey +
+            '", resetting ring buffer: ' +
+            (parseErr && parseErr.message ? parseErr.message : String(parseErr))
+        );
+        existing = [];
       }
-
-      existing.push(record);
-      return writeBoundedUserRingBuffer(propKey, existing, maxEntries);
-    } catch (err) {
-      console.error(
-        '[Observability] Failed to persist user property "' +
-          propKey +
-          '": ' +
-          (err && err.message ? err.message : String(err))
-      );
-      return false;
     }
+
+    existing.push(record);
+    return writeBoundedUserRingBuffer(propKey, existing, maxEntries);
   });
 }
 
@@ -380,38 +394,21 @@ function matchesGiftHistoryEntry(record, target) {
  * @return {boolean}
  */
 function writeBoundedUserRingBuffer(propKey, list, maxEntries) {
-  if (
-    typeof PropertiesService === 'undefined' ||
-    !PropertiesService ||
-    !PropertiesService.getUserProperties
-  ) {
-    return false;
-  }
-  return withObservabilityUserLock(function () {
-    try {
-      var existing = Array.isArray(list) ? list.slice() : [];
-      while (existing.length > maxEntries) {
-        existing.shift();
-      }
-      var serialized = JSON.stringify(existing);
-      while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
-        existing.shift();
-        serialized = JSON.stringify(existing);
-      }
-      if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
-        return false;
-      }
-      PropertiesService.getUserProperties().setProperty(propKey, serialized);
-      return true;
-    } catch (err) {
-      console.error(
-        '[Observability] Failed to persist user property "' +
-          propKey +
-          '": ' +
-          (err && err.message ? err.message : String(err))
-      );
+  return runWithLockedUserProperties(propKey, function () {
+    var existing = Array.isArray(list) ? list.slice() : [];
+    while (existing.length > maxEntries) {
+      existing.shift();
+    }
+    var serialized = JSON.stringify(existing);
+    while (existing.length > 1 && utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
+      existing.shift();
+      serialized = JSON.stringify(existing);
+    }
+    if (utf8ByteLength(serialized) > MAX_PROPERTY_BYTES) {
       return false;
     }
+    PropertiesService.getUserProperties().setProperty(propKey, serialized);
+    return true;
   });
 }
 
@@ -483,6 +480,55 @@ function sanitizeGiftCode(code) {
     .slice(0, MAX_GIFT_CODE_LENGTH);
 }
 
+var GIFT_OPTIONAL_FIELD_SANITIZERS = [
+  { key: 'trackingUrl', sanitize: sanitizeHttpsGiftUrl },
+  { key: 'thankYouNote', sanitize: sanitizeGiftThankYouNote },
+  { key: 'giftCode', sanitize: sanitizeGiftCode },
+  { key: 'reorderUrl', sanitize: sanitizeHttpsGiftUrl },
+];
+
+/**
+ * Sanitizes and applies optional gift history fields from source onto target.
+ * When onlyDefined is true, keys whose value in source is undefined are left untouched.
+ *
+ * @param {Object} target
+ * @param {Object} source
+ * @param {boolean} [onlyDefined=false]
+ */
+function applySanitizedGiftOptionalFields(target, source, onlyDefined) {
+  for (var i = 0; i < GIFT_OPTIONAL_FIELD_SANITIZERS.length; i++) {
+    var field = GIFT_OPTIONAL_FIELD_SANITIZERS[i];
+    var raw = source[field.key];
+    if (onlyDefined && raw === undefined) {
+      continue;
+    }
+    var clean = field.sanitize(raw);
+    if (clean) {
+      target[field.key] = clean;
+    } else {
+      delete target[field.key];
+    }
+  }
+}
+
+/**
+ * Validates an optional gift URL update, allowing undefined, null, or empty strings
+ * while rejecting non-empty invalid or non-HTTPS URLs.
+ *
+ * @param {*} value
+ * @param {string} label
+ * @return {string|null}
+ */
+function validateOptionalHttpsGiftUrl(value, label) {
+  if (value !== undefined && value !== null) {
+    var raw = String(value).trim();
+    if (raw && !sanitizeHttpsGiftUrl(raw, MAX_GIFT_URL_LENGTH)) {
+      return label + ' must be a valid https:// URL.';
+    }
+  }
+  return null;
+}
+
 /**
  * Normalizes a gift history entry on read so legacy 'sent' records map cleanly to 'ordered'.
  *
@@ -498,30 +544,7 @@ function normalizeGiftHistoryEntry(entry) {
     }
   }
   copy.status = normalizeGiftStatus(entry.status);
-  var cleanTracking = sanitizeHttpsGiftUrl(entry.trackingUrl, MAX_GIFT_URL_LENGTH);
-  if (cleanTracking) {
-    copy.trackingUrl = cleanTracking;
-  } else {
-    delete copy.trackingUrl;
-  }
-  var cleanNote = sanitizeGiftThankYouNote(entry.thankYouNote);
-  if (cleanNote) {
-    copy.thankYouNote = cleanNote;
-  } else {
-    delete copy.thankYouNote;
-  }
-  var cleanCode = sanitizeGiftCode(entry.giftCode);
-  if (cleanCode) {
-    copy.giftCode = cleanCode;
-  } else {
-    delete copy.giftCode;
-  }
-  var cleanReorder = sanitizeHttpsGiftUrl(entry.reorderUrl, MAX_GIFT_URL_LENGTH);
-  if (cleanReorder) {
-    copy.reorderUrl = cleanReorder;
-  } else {
-    delete copy.reorderUrl;
-  }
+  applySanitizedGiftOptionalFields(copy, entry, false);
   return copy;
 }
 
@@ -561,22 +584,7 @@ function recordGiftHistory(record) {
   if (item.brand) {
     compact.brand = String(item.brand).slice(0, 40);
   }
-  var cleanTracking = sanitizeHttpsGiftUrl(item.trackingUrl, MAX_GIFT_URL_LENGTH);
-  if (cleanTracking) {
-    compact.trackingUrl = cleanTracking;
-  }
-  var cleanNote = sanitizeGiftThankYouNote(item.thankYouNote);
-  if (cleanNote) {
-    compact.thankYouNote = cleanNote;
-  }
-  var cleanCode = sanitizeGiftCode(item.giftCode);
-  if (cleanCode) {
-    compact.giftCode = cleanCode;
-  }
-  var cleanReorder = sanitizeHttpsGiftUrl(item.reorderUrl, MAX_GIFT_URL_LENGTH);
-  if (cleanReorder) {
-    compact.reorderUrl = cleanReorder;
-  }
+  applySanitizedGiftOptionalFields(compact, item, false);
 
   // Deduplicate only when an explicit eventId or eventDate is present so ring-buffer stress tests remain intact
   return withObservabilityUserLock(function () {
@@ -604,17 +612,11 @@ function updateGiftHistory(query, updates) {
   if (!query || !updates || typeof updates !== 'object') {
     return { ok: false, error: 'Missing query or updates.' };
   }
-  if (updates.trackingUrl !== undefined && updates.trackingUrl !== null) {
-    var rawTracking = String(updates.trackingUrl).trim();
-    if (rawTracking && !sanitizeHttpsGiftUrl(rawTracking, MAX_GIFT_URL_LENGTH)) {
-      return { ok: false, error: 'Tracking URL must be a valid https:// URL.' };
-    }
-  }
-  if (updates.reorderUrl !== undefined && updates.reorderUrl !== null) {
-    var rawReorder = String(updates.reorderUrl).trim();
-    if (rawReorder && !sanitizeHttpsGiftUrl(rawReorder, MAX_GIFT_URL_LENGTH)) {
-      return { ok: false, error: 'Reorder URL must be a valid https:// URL.' };
-    }
+  var urlError =
+    validateOptionalHttpsGiftUrl(updates.trackingUrl, 'Tracking URL') ||
+    validateOptionalHttpsGiftUrl(updates.reorderUrl, 'Reorder URL');
+  if (urlError) {
+    return { ok: false, error: urlError };
   }
 
   return withObservabilityUserLock(function () {
@@ -655,38 +657,7 @@ function updateGiftHistory(query, updates) {
     if (updates.status !== undefined) {
       updated.status = normalizeGiftStatus(updates.status);
     }
-    if (updates.trackingUrl !== undefined) {
-      var cleanTracking = sanitizeHttpsGiftUrl(updates.trackingUrl, MAX_GIFT_URL_LENGTH);
-      if (cleanTracking) {
-        updated.trackingUrl = cleanTracking;
-      } else {
-        delete updated.trackingUrl;
-      }
-    }
-    if (updates.thankYouNote !== undefined) {
-      var cleanNote = sanitizeGiftThankYouNote(updates.thankYouNote);
-      if (cleanNote) {
-        updated.thankYouNote = cleanNote;
-      } else {
-        delete updated.thankYouNote;
-      }
-    }
-    if (updates.giftCode !== undefined) {
-      var cleanCode = sanitizeGiftCode(updates.giftCode);
-      if (cleanCode) {
-        updated.giftCode = cleanCode;
-      } else {
-        delete updated.giftCode;
-      }
-    }
-    if (updates.reorderUrl !== undefined) {
-      var cleanReorder = sanitizeHttpsGiftUrl(updates.reorderUrl, MAX_GIFT_URL_LENGTH);
-      if (cleanReorder) {
-        updated.reorderUrl = cleanReorder;
-      } else {
-        delete updated.reorderUrl;
-      }
-    }
+    applySanitizedGiftOptionalFields(updated, updates, true);
 
     existing[targetIdx] = updated;
     var persisted = writeBoundedUserRingBuffer(
