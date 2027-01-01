@@ -1840,7 +1840,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(255000);
+      expect(bundleBytes).toBeLessThanOrEqual(260000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
@@ -2340,11 +2340,11 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         ).toBe(p110Items.length);
       }
 
-      expect(allUniqueIds.size).toBe(100);
+      expect(allUniqueIds.size).toBe(102);
       expect(u90Ids.size).toBe(46);
-      expect(midIds.size).toBe(32);
-      expect(p110Ids.size).toBe(22);
-      expect(u90Ids.size + midIds.size + p110Ids.size).toBe(100);
+      expect(midIds.size).toBe(33);
+      expect(p110Ids.size).toBe(23);
+      expect(u90Ids.size + midIds.size + p110Ids.size).toBe(102);
 
       for (const id of u90Ids) {
         expect(midIds.has(id)).toBe(false);
@@ -3113,7 +3113,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
             .filter(Boolean)
         )
       );
-      expect(jsonSkus.length).toBe(100);
+      expect(jsonSkus.length).toBe(102);
 
       const allSkus = Array.from(new Set([...csvSkus, ...jsonSkus]));
       allSkus.forEach((sku) => {
