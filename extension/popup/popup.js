@@ -3830,7 +3830,17 @@
       if (targetBudget === null || targetBudget === undefined || targetBudget === '') return 'all';
       if (typeof targetBudget === 'string') {
         var norm = targetBudget.trim().toLowerCase();
-        if (norm === 'under_30' || norm === 'under_60' || norm === '80_plus') return norm;
+        if (
+          norm === 'under_30' ||
+          norm === 'under_60' ||
+          norm === 'under_90' ||
+          norm === '90_to_110' ||
+          norm === '110_plus' ||
+          norm === '75_plus' ||
+          norm === '80_plus'
+        ) {
+          return norm;
+        }
         var numStr = norm.replace(/[$,\s]/g, '');
         if (/^\d+(?:\.\d{1,2})?$/.test(numStr)) {
           targetBudget = Number(numStr);
@@ -3904,17 +3914,19 @@
       var chipsWrap = document.createElement('div');
       chipsWrap.className = 'popup-budget-chips';
 
-      var allBudgetOptions = [
-        { value: 'all', label: 'All' },
-        { value: 'under_30', label: '<$30' },
-        { value: 'under_60', label: '<$60' },
-        { value: '80_plus', label: '$80+' },
-      ];
-      var budgetOptions = allBudgetOptions.filter(function (opt) {
-        if (opt.value === 'all' || opt.value === currentBudget) return true;
-        if (!budgetTiers) return true;
-        return Boolean(budgetTiers[opt.value]);
-      });
+      var budgetOptions =
+        core && typeof core.getActiveBudgetPresets === 'function'
+          ? core.getActiveBudgetPresets({
+              region: opts.region || activeRegion || 'US',
+              activeBudget: currentBudget,
+              surface: 'popup',
+            })
+          : [
+              { value: 'all', label: 'All' },
+              { value: 'under_90', label: 'Under $90' },
+              { value: '90_to_110', label: '$90-$110' },
+              { value: '110_plus', label: '$110+' },
+            ];
       budgetOptions.forEach(function (opt) {
         var chip = document.createElement('button');
         chip.type = 'button';
@@ -4949,11 +4961,12 @@
         );
         var queryCardFlowers = function () {
           if (!surfaceInfo.isNorthAmerica) return [];
+          var currentCardBudget = getActiveBudgetFilter();
           if (core && typeof core.queryUnifiedCatalog === 'function') {
             return core.queryUnifiedCatalog({
               occasion: occasionCategory,
               category: 'flowers',
-              budget: budgetFilter,
+              budget: currentCardBudget,
               sort: sortOrder,
               region: region,
               surface: 'ext_popup',
@@ -6204,6 +6217,11 @@
           floralClearBtn.addEventListener('click', function (e) {
             e.stopPropagation();
             activeFloralPrefs = floralControlsUI.sanitizeFloralPrefs(null, core);
+            budgetFilter = 'all';
+            if (getActiveBudgetFilter() !== 'all') {
+              activeBudgetFilter = 'all';
+              updateBudgetFilterButtons();
+            }
             renderPopupFloralView();
           });
           floralEmptyState.appendChild(floralEmptyText);

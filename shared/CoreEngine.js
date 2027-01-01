@@ -2371,48 +2371,274 @@
       return counts;
     }
 
+    function resolveBudgetPriceBounds(budget, explicitMinPrice, explicitMaxPrice) {
+      var bgt = String(budget || 'all')
+        .toLowerCase()
+        .trim();
+      var hasExplicitMin = typeof explicitMinPrice === 'number' && isFinite(explicitMinPrice);
+      var hasExplicitMax = typeof explicitMaxPrice === 'number' && isFinite(explicitMaxPrice);
+      var minP = null;
+      var maxP = null;
+      var maxExclusive = false;
+
+      if (bgt === 'under_30') {
+        maxP = 30;
+      } else if (bgt === 'under_60') {
+        maxP = 60;
+      } else if (bgt === 'under_90') {
+        maxP = 90;
+        maxExclusive = true;
+      } else if (bgt === '90_to_110') {
+        minP = 90;
+        maxP = 110;
+        maxExclusive = true;
+      } else if (bgt === '110_plus') {
+        minP = 110;
+      } else if (bgt === '80_plus' || bgt === '75_plus') {
+        minP = 75;
+      }
+
+      if (hasExplicitMin) {
+        minP = explicitMinPrice;
+      }
+      if (hasExplicitMax) {
+        maxP = explicitMaxPrice;
+        maxExclusive = false;
+      }
+
+      return {
+        minPrice: minP,
+        maxPrice: maxP,
+        maxExclusive: maxExclusive,
+      };
+    }
+
+    function matchesPriceBounds(price, bounds) {
+      if (bounds.minPrice !== null && price < bounds.minPrice) return false;
+      if (bounds.maxPrice !== null) {
+        if (bounds.maxExclusive ? price >= bounds.maxPrice : price > bounds.maxPrice) {
+          return false;
+        }
+      }
+      return true;
+    }
+
     function getCatalogFacetCounts(options) {
       var o = options || {};
       var occ = o.occasion || 'birthday';
-      var bgt = String(o.budget || 'all')
-        .toLowerCase()
-        .trim();
-      var minP =
-        typeof o.minPrice === 'number' && isFinite(o.minPrice)
-          ? o.minPrice
-          : bgt === '80_plus' || bgt === '75_plus'
-            ? 75
-            : null;
-      var maxP =
-        typeof o.maxPrice === 'number' && isFinite(o.maxPrice)
-          ? o.maxPrice
-          : bgt === 'under_30'
-            ? 30
-            : bgt === 'under_60'
-              ? 60
-              : null;
+      var bounds = resolveBudgetPriceBounds(o.budget, o.minPrice, o.maxPrice);
       var bs = getBestsellers(occ, Infinity, o.referenceDate);
       var budgetFiltered = [];
       for (var i = 0; i < bs.length; i++) {
         var cand = bs[i];
         var cp = typeof cand.price === 'number' ? cand.price : 0;
-        if ((maxP !== null && cp > maxP) || (minP !== null && cp < minP)) continue;
+        if (!matchesPriceBounds(cp, bounds)) continue;
         budgetFiltered.push(cand);
       }
       return computeFloralFacetCounts(budgetFiltered);
     }
 
-    // prettier-ignore
+    var BUDGET_PRESET_CATALOG = {
+      all: { value: 'all', label: 'All', shortLabel: 'All', gasLabel: 'All Budgets' },
+      under_30: {
+        value: 'under_30',
+        label: 'Under $30',
+        shortLabel: '<$30',
+        gasLabel: 'Under $30',
+      },
+      under_60: {
+        value: 'under_60',
+        label: 'Under $60',
+        shortLabel: '<$60',
+        gasLabel: 'Under $60',
+      },
+      under_90: {
+        value: 'under_90',
+        label: 'Under $90',
+        shortLabel: 'Under $90',
+        gasLabel: 'Under $90',
+      },
+      '90_to_110': {
+        value: '90_to_110',
+        label: '$90-$110',
+        shortLabel: '$90-$110',
+        gasLabel: '$90-$110',
+      },
+      '110_plus': {
+        value: '110_plus',
+        label: '$110+',
+        shortLabel: '$110+',
+        gasLabel: '$110+',
+      },
+      '75_plus': { value: '75_plus', label: '$75+', shortLabel: '$75+', gasLabel: '$75+' },
+      '80_plus': { value: '80_plus', label: '$80+', shortLabel: '$80+', gasLabel: '$80+' },
+    };
+
     function getAvailableBudgetTiers(o) {
       o = o || {};
       var reg = o.region || o.locale ? detectUserRegion(o.region || o.locale) : 'US';
-      var isNA = isNorthAmericaRegion(reg), gc = getActivePartners({ category: 'digital_gift_card', region: reg, credentials: o.credentials });
-      var u30 = false, u60 = false, p80 = isNA;
+      var isNA = isNorthAmericaRegion(reg);
+      var gc = getActivePartners({
+        category: 'digital_gift_card',
+        region: reg,
+        credentials: o.credentials,
+      });
+      var flowers = isNA
+        ? getActivePartners({ category: 'flowers', region: reg, credentials: o.credentials })
+        : [];
+      var hasFlowers = flowers.length > 0;
+      var u30 = false;
+      var u60 = false;
+      var p80 = hasFlowers;
       for (var i = 0; i < gc.length; i++) {
-        var amts = Array.isArray(gc[i].supportedAmounts) ? gc[i].supportedAmounts : STANDARD_AMOUNTS;
-        for (var j = 0; j < amts.length; j++) { if (amts[j] <= 30) u30 = true; if (amts[j] <= 60) u60 = true; if (amts[j] >= 75) p80 = true; }
+        var amts = Array.isArray(gc[i].supportedAmounts)
+          ? gc[i].supportedAmounts
+          : STANDARD_AMOUNTS;
+        for (var j = 0; j < amts.length; j++) {
+          if (amts[j] <= 30) u30 = true;
+          if (amts[j] <= 60) u60 = true;
+          if (amts[j] >= 75) p80 = true;
+        }
       }
-      return { region: reg, isNorthAmerica: isNA, all: true, under_30: u30, under_60: u60, '80_plus': p80, hasAnyGift: isNA || gc.length > 0, activeDigitalCount: gc.length };
+      return {
+        region: reg,
+        isNorthAmerica: isNA,
+        all: true,
+        under_30: u30,
+        under_60: u60,
+        under_90: hasFlowers,
+        '90_to_110': hasFlowers,
+        '110_plus': hasFlowers,
+        '80_plus': p80,
+        hasFlowers: hasFlowers,
+        hasAnyGift: hasFlowers || gc.length > 0,
+        activeDigitalCount: gc.length,
+      };
+    }
+
+    function getActiveBudgetPresets(options) {
+      var o = options || {};
+      var tiers = getAvailableBudgetTiers(o);
+      var surface = String(o.surface || '')
+        .toLowerCase()
+        .trim();
+      var compact = Boolean(o.compact || surface === 'popup');
+      var activeBudget = String(o.activeBudget || o.selectedBudget || '')
+        .toLowerCase()
+        .trim();
+
+      var values = ['all'];
+      if (tiers.under_30) values.push('under_30');
+      if (tiers.under_60) values.push('under_60');
+      if (tiers.hasFlowers) {
+        values.push('under_90', '90_to_110', '110_plus');
+      } else if (tiers['80_plus']) {
+        values.push('80_plus');
+      }
+
+      if (
+        activeBudget &&
+        activeBudget !== 'all' &&
+        Object.prototype.hasOwnProperty.call(BUDGET_PRESET_CATALOG, activeBudget) &&
+        values.indexOf(activeBudget) === -1
+      ) {
+        values.push(activeBudget);
+      }
+
+      var presets = [];
+      for (var i = 0; i < values.length; i++) {
+        var def = BUDGET_PRESET_CATALOG[values[i]];
+        if (!def) continue;
+        var label = surface === 'gas' ? def.gasLabel : compact ? def.shortLabel : def.label;
+        presets.push({
+          value: def.value,
+          label: label,
+          shortLabel: def.shortLabel,
+          fullLabel: def.label,
+        });
+      }
+      return presets;
+    }
+
+    function getOrderedFloralFacetOptions(options) {
+      var o = options || {};
+      var hasCounts = Boolean(o.facetCounts && typeof o.facetCounts === 'object');
+      var counts = hasCounts ? o.facetCounts : null;
+      var activePrefs = sanitizeFloralPreferences(
+        o.activePrefs || o.selected || o.floralPreferences
+      );
+      var sourceOptions =
+        o.facetOptions && typeof o.facetOptions === 'object'
+          ? o.facetOptions
+          : FLORAL_FACET_OPTIONS;
+
+      function buildOrderedList(rawList, countMap, isSelectedFn) {
+        var list = Array.isArray(rawList) ? rawList : [];
+        var mapped = [];
+        for (var i = 0; i < list.length; i++) {
+          var opt = list[i];
+          if (!opt || !opt.value) continue;
+          var cnt =
+            countMap && typeof countMap[opt.value] === 'number' && isFinite(countMap[opt.value])
+              ? countMap[opt.value]
+              : 0;
+          var selected = Boolean(isSelectedFn(opt.value));
+          if (hasCounts && cnt <= 0 && !selected) continue;
+          mapped.push({
+            value: opt.value,
+            label: opt.label || opt.value,
+            count: cnt,
+            selected: selected,
+          });
+        }
+        if (hasCounts) {
+          mapped.sort(function (a, b) {
+            if (b.count !== a.count) return b.count - a.count;
+            var la = String(a.label || a.value).toLowerCase();
+            var lb = String(b.label || b.value).toLowerCase();
+            if (la < lb) return -1;
+            if (la > lb) return 1;
+            return 0;
+          });
+        }
+        return mapped;
+      }
+
+      var attributeDefs = [
+        { value: 'vaseIncluded', label: 'Vase Included' },
+        { value: 'petSafe', label: 'Pet-Safe' },
+      ];
+      var attrCountMap = counts
+        ? {
+            vaseIncluded: typeof counts.vaseIncluded === 'number' ? counts.vaseIncluded : 0,
+            petSafe: typeof counts.petSafe === 'number' ? counts.petSafe : 0,
+          }
+        : null;
+
+      return {
+        categories: buildOrderedList(
+          sourceOptions.categories,
+          counts ? counts.floralCategory : null,
+          function (v) {
+            return activePrefs.floralCategory === v;
+          }
+        ),
+        colors: buildOrderedList(sourceOptions.colors, counts ? counts.colors : null, function (v) {
+          return activePrefs.colors.indexOf(v) !== -1;
+        }),
+        stemTypes: buildOrderedList(
+          sourceOptions.stemTypes,
+          counts ? counts.stemTypes : null,
+          function (v) {
+            return activePrefs.stemTypes.indexOf(v) !== -1;
+          }
+        ),
+        attributes: buildOrderedList(attributeDefs, attrCountMap, function (v) {
+          return v === 'vaseIncluded'
+            ? Boolean(activePrefs.vaseIncluded)
+            : Boolean(activePrefs.petSafe);
+        }),
+      };
     }
 
     function queryUnifiedCatalog(options) {
@@ -2426,23 +2652,7 @@
         : /^(flowers?|floral|bouquets)$/.test(rc)
           ? 'flowers'
           : 'all';
-      var bgt = String(o.budget || 'all')
-        .toLowerCase()
-        .trim();
-      var minP =
-        typeof o.minPrice === 'number' && isFinite(o.minPrice)
-          ? o.minPrice
-          : bgt === '80_plus' || bgt === '75_plus'
-            ? 75
-            : null;
-      var maxP =
-        typeof o.maxPrice === 'number' && isFinite(o.maxPrice)
-          ? o.maxPrice
-          : bgt === 'under_30'
-            ? 30
-            : bgt === 'under_60'
-              ? 60
-              : null;
+      var bounds = resolveBudgetPriceBounds(o.budget, o.minPrice, o.maxPrice);
       var sort = String(o.sort || 'recommended')
         .toLowerCase()
         .trim();
@@ -2467,7 +2677,7 @@
         for (var f = 0; f < bs.length; f++) {
           var cand = bs[f];
           var cp = typeof cand.price === 'number' ? cand.price : 0;
-          if ((maxP !== null && cp > maxP) || (minP !== null && cp < minP)) continue;
+          if (!matchesPriceBounds(cp, bounds)) continue;
           budgetFloralPool.push(cand);
           if (!matchesFloralFacets(cand, activeFacets)) continue;
           floralCandidates.push({ item: cand, price: cp, _origIdx: f });
@@ -2550,7 +2760,7 @@
           seen[p.id] = true;
           var amts = Array.isArray(p.supportedAmounts) ? p.supportedAmounts : STANDARD_AMOUNTS;
           var match = amts.filter(function (a) {
-            return (maxP === null || a <= maxP) && (minP === null || a >= minP);
+            return matchesPriceBounds(a, bounds);
           });
           if (!match.length) continue;
           var defAmt =
@@ -3359,6 +3569,8 @@
       validateDeliveryPostalCode: validateDeliveryPostalCode,
       getCatalogFacetCounts: getCatalogFacetCounts,
       getAvailableBudgetTiers: getAvailableBudgetTiers,
+      getActiveBudgetPresets: getActiveBudgetPresets,
+      getOrderedFloralFacetOptions: getOrderedFloralFacetOptions,
       queryUnifiedCatalog: queryUnifiedCatalog,
       getBrand: getBrand,
       getCelebrationEmoji: getCelebrationEmoji,

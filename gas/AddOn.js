@@ -9982,23 +9982,26 @@ function buildCelebrationCard(
   // Helper to build the CardService budget filter dropdown widget
   function buildBudgetFilterDropdownWidget() {
     if (typeof CardService.newSelectionInput !== 'function') return null;
-    var gasBudgetTiers =
-      core && typeof core.getAvailableBudgetTiers === 'function'
-        ? core.getAvailableBudgetTiers({ region: surfaceInfo.region })
-        : null;
+    var budgetPresets =
+      core && typeof core.getActiveBudgetPresets === 'function'
+        ? core.getActiveBudgetPresets({
+            region: surfaceInfo.region,
+            activeBudget: activeBudgetFilter,
+            surface: 'gas',
+          })
+        : [
+            { value: 'all', label: 'All Budgets' },
+            { value: 'under_90', label: 'Under $90' },
+            { value: '90_to_110', label: '$90-$110' },
+            { value: '110_plus', label: '$110+' },
+          ];
     var budgetDropdown = CardService.newSelectionInput()
       .setType(CardService.SelectionInputType.DROPDOWN)
       .setTitle('Budget Filter')
-      .setFieldName('budgetFilter')
-      .addItem('All Budgets', 'all', activeBudgetFilter === 'all');
-    if (!gasBudgetTiers || gasBudgetTiers.under_30 || activeBudgetFilter === 'under_30') {
-      budgetDropdown.addItem('Under $30', 'under_30', activeBudgetFilter === 'under_30');
-    }
-    if (!gasBudgetTiers || gasBudgetTiers.under_60 || activeBudgetFilter === 'under_60') {
-      budgetDropdown.addItem('Under $60', 'under_60', activeBudgetFilter === 'under_60');
-    }
-    if (!gasBudgetTiers || gasBudgetTiers['80_plus'] || activeBudgetFilter === '80_plus') {
-      budgetDropdown.addItem('$80+', '80_plus', activeBudgetFilter === '80_plus');
+      .setFieldName('budgetFilter');
+    for (var bi = 0; bi < budgetPresets.length; bi++) {
+      var bp = budgetPresets[bi];
+      budgetDropdown.addItem(bp.label, bp.value, activeBudgetFilter === bp.value);
     }
     if (typeof budgetDropdown.setOnChangeAction === 'function') {
       budgetDropdown.setOnChangeAction(
@@ -10473,6 +10476,9 @@ function buildCelebrationCard(
     var emptyBudgetLabels = {
       under_30: 'Under $30',
       under_60: 'Under $60',
+      under_90: 'Under $90',
+      '90_to_110': '$90-$110',
+      '110_plus': '$110+',
       '75_plus': '$75+',
       '80_plus': '$80+',
     };
@@ -10920,93 +10926,78 @@ function buildCelebrationCard(
     }
 
     if (typeof CardService.newSelectionInput === 'function') {
-      var catCounts = (floralFacetCounts && floralFacetCounts.floralCategory) || {};
-      floralFilterSection.addWidget(
-        CardService.newSelectionInput()
+      var orderedFacets =
+        core && typeof core.getOrderedFloralFacetOptions === 'function'
+          ? core.getOrderedFloralFacetOptions({
+              facetCounts: floralFacetCounts,
+              activePrefs: activeFloralPrefs,
+            })
+          : { categories: [], colors: [], stemTypes: [], attributes: [] };
+
+      if (orderedFacets.categories.length > 0) {
+        var catDropdown = CardService.newSelectionInput()
           .setType(CardService.SelectionInputType.DROPDOWN)
           .setTitle('Floral Category')
           .setFieldName('floralCategory')
-          .addItem('All Categories', '', !activeFloralPrefs.floralCategory)
-          .addItem(
-            'Bouquets' + (catCounts.bouquet ? ' (' + catCounts.bouquet + ')' : ''),
-            'bouquet',
-            activeFloralPrefs.floralCategory === 'bouquet'
-          )
-          .addItem(
-            'Plants' + (catCounts.plant ? ' (' + catCounts.plant + ')' : ''),
-            'plant',
-            activeFloralPrefs.floralCategory === 'plant'
-          )
-          .addItem(
-            'Balloons' + (catCounts.balloon ? ' (' + catCounts.balloon + ')' : ''),
-            'balloon',
-            activeFloralPrefs.floralCategory === 'balloon'
-          )
-          .addItem(
-            'Baskets' + (catCounts.basket ? ' (' + catCounts.basket + ')' : ''),
-            'basket',
-            activeFloralPrefs.floralCategory === 'basket'
-          )
-      );
-
-      var colorCounts = (floralFacetCounts && floralFacetCounts.colors) || {};
-      var selectedColor = activeFloralPrefs.colors[0] || '';
-      var colorDropdown = CardService.newSelectionInput()
-        .setType(CardService.SelectionInputType.DROPDOWN)
-        .setTitle('Color')
-        .setFieldName('floralColor')
-        .addItem('Any Color', '', !selectedColor);
-      ['pink', 'red', 'white', 'yellow', 'orange', 'purple', 'blue'].forEach(function (col) {
-        var label = col.charAt(0).toUpperCase() + col.slice(1);
-        colorDropdown.addItem(
-          colorCounts[col] ? label + ' (' + colorCounts[col] + ')' : label,
-          col,
-          selectedColor === col
-        );
-      });
-      floralFilterSection.addWidget(colorDropdown);
-
-      var stemCounts = (floralFacetCounts && floralFacetCounts.stemTypes) || {};
-      var selectedStem = activeFloralPrefs.stemTypes[0] || '';
-      var stemDropdown = CardService.newSelectionInput()
-        .setType(CardService.SelectionInputType.DROPDOWN)
-        .setTitle('Stem Type')
-        .setFieldName('floralStemType')
-        .addItem('Any Stem', '', !selectedStem);
-      ['roses', 'lilies', 'daisies', 'carnations', 'hydrangea', 'tulips', 'sunflowers'].forEach(
-        function (st) {
-          var label = st.charAt(0).toUpperCase() + st.slice(1);
-          stemDropdown.addItem(
-            stemCounts[st] ? label + ' (' + stemCounts[st] + ')' : label,
-            st,
-            selectedStem === st
+          .addItem('All Categories', '', !activeFloralPrefs.floralCategory);
+        orderedFacets.categories.forEach(function (catOpt) {
+          catDropdown.addItem(
+            catOpt.count > 0 ? catOpt.label + ' (' + catOpt.count + ')' : catOpt.label,
+            catOpt.value,
+            Boolean(catOpt.selected)
           );
-        }
-      );
-      floralFilterSection.addWidget(stemDropdown);
+        });
+        floralFilterSection.addWidget(catDropdown);
+      }
 
-      floralFilterSection.addWidget(
-        CardService.newSelectionInput()
+      if (orderedFacets.colors.length > 0) {
+        var selectedColor = activeFloralPrefs.colors[0] || '';
+        var colorDropdown = CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.DROPDOWN)
+          .setTitle('Color')
+          .setFieldName('floralColor')
+          .addItem('Any Color', '', !selectedColor);
+        orderedFacets.colors.forEach(function (colOpt) {
+          colorDropdown.addItem(
+            colOpt.count > 0 ? colOpt.label + ' (' + colOpt.count + ')' : colOpt.label,
+            colOpt.value,
+            selectedColor === colOpt.value
+          );
+        });
+        floralFilterSection.addWidget(colorDropdown);
+      }
+
+      if (orderedFacets.stemTypes.length > 0) {
+        var selectedStem = activeFloralPrefs.stemTypes[0] || '';
+        var stemDropdown = CardService.newSelectionInput()
+          .setType(CardService.SelectionInputType.DROPDOWN)
+          .setTitle('Stem Type')
+          .setFieldName('floralStemType')
+          .addItem('Any Stem', '', !selectedStem);
+        orderedFacets.stemTypes.forEach(function (stemOpt) {
+          stemDropdown.addItem(
+            stemOpt.count > 0 ? stemOpt.label + ' (' + stemOpt.count + ')' : stemOpt.label,
+            stemOpt.value,
+            selectedStem === stemOpt.value
+          );
+        });
+        floralFilterSection.addWidget(stemDropdown);
+      }
+
+      if (orderedFacets.attributes.length > 0) {
+        var attrCheckbox = CardService.newSelectionInput()
           .setType(CardService.SelectionInputType.CHECK_BOX)
           .setTitle('Floral Attributes')
-          .setFieldName('floralAttributes')
-          .addItem(
-            'Vase Included' +
-              (floralFacetCounts && floralFacetCounts.vaseIncluded
-                ? ' (' + floralFacetCounts.vaseIncluded + ')'
-                : ''),
-            'vaseIncluded',
-            Boolean(activeFloralPrefs.vaseIncluded)
-          )
-          .addItem(
-            'Pet-Safe' +
-              (floralFacetCounts && floralFacetCounts.petSafe
-                ? ' (' + floralFacetCounts.petSafe + ')'
-                : ''),
-            'petSafe',
-            Boolean(activeFloralPrefs.petSafe)
-          )
-      );
+          .setFieldName('floralAttributes');
+        orderedFacets.attributes.forEach(function (attrOpt) {
+          attrCheckbox.addItem(
+            attrOpt.count > 0 ? attrOpt.label + ' (' + attrOpt.count + ')' : attrOpt.label,
+            attrOpt.value,
+            Boolean(attrOpt.selected)
+          );
+        });
+        floralFilterSection.addWidget(attrCheckbox);
+      }
 
       var facetBtnSet = CardService.newButtonSet().addButton(
         CardService.newTextButton()
@@ -16706,7 +16697,16 @@ function onSaveGiftTrackerDetails(e) {
     .build();
 }
 
-var ALLOWED_BUDGET_FILTERS = ['all', 'under_30', 'under_60', '75_plus', '80_plus'];
+var ALLOWED_BUDGET_FILTERS = [
+  'all',
+  'under_30',
+  'under_60',
+  'under_90',
+  '90_to_110',
+  '110_plus',
+  '75_plus',
+  '80_plus',
+];
 
 /**
  * Normalizes a raw budget filter string against ALLOWED_BUDGET_FILTERS.
@@ -16859,6 +16859,9 @@ function onSelectBudgetFilter(e) {
     all: 'All Budgets',
     under_30: 'Under $30',
     under_60: 'Under $60',
+    under_90: 'Under $90',
+    '90_to_110': '$90-$110',
+    '110_plus': '$110+',
     '75_plus': '$75+',
     '80_plus': '$80+',
   };
