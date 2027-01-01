@@ -11,7 +11,7 @@
 
 | Field | Value | Limit / Notes |
 | :--- | :--- | :--- |
-| **App Title** | `Yearly for Google Calendar™` | 27 characters (trademark-compliant with `™`, ≤ 50 char limit) |
+| **App Title** | `Yearly` | 6 characters (≤ 50 char limit; matches `gas/appsscript.json` `addOns.common.name`, no Google brand/product names or trademarks per Google Workspace Marketplace naming policy) |
 | **Short Description** | `Birthday & anniversary reminders with 1-click gifts in Google Calendar™.` | 72 characters (**≤ 80 character Marketplace limit**) |
 | **Primary Category** | `Productivity` | Standard Google Workspace™ Marketplace category |
 | **Supported Apps** | `Google Calendar™` | Native right-hand sidebar Add-on |

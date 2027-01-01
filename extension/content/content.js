@@ -110,6 +110,20 @@
       }
     }
 
+    function getFloralControlsUI() {
+      if (typeof AutoGifterFloralControlsUI !== 'undefined') return AutoGifterFloralControlsUI;
+      if (root && root.AutoGifterFloralControlsUI) return root.AutoGifterFloralControlsUI;
+      if (typeof window !== 'undefined' && window.AutoGifterFloralControlsUI)
+        return window.AutoGifterFloralControlsUI;
+      if (typeof globalThis !== 'undefined' && globalThis.AutoGifterFloralControlsUI)
+        return globalThis.AutoGifterFloralControlsUI;
+      try {
+        return require('../shared/floralControlsUI.js');
+      } catch (_e) {
+        return null;
+      }
+    }
+
     var currentObserver = null;
     var mainContainerObserver = null;
     var mainResizeObserver = null;
@@ -4034,25 +4048,14 @@
         },
       });
 
-      var sanitizeModalFloralPrefs = function (rawPrefs) {
-        if (core && typeof core.sanitizeFloralPreferences === 'function') {
-          return core.sanitizeFloralPreferences(rawPrefs);
-        }
-        var src = rawPrefs && typeof rawPrefs === 'object' ? rawPrefs : {};
-        return {
-          floralCategory: typeof src.floralCategory === 'string' ? src.floralCategory : '',
-          colors: Array.isArray(src.colors) ? src.colors.slice() : [],
-          stemTypes: Array.isArray(src.stemTypes) ? src.stemTypes.slice() : [],
-          vaseIncluded: Boolean(src.vaseIncluded),
-          petSafe: Boolean(src.petSafe),
-        };
-      };
+      var floralControlsUI = getFloralControlsUI();
       var activeDeliveryZip =
         initialModalProfile && typeof initialModalProfile.deliveryZip === 'string'
           ? initialModalProfile.deliveryZip
           : '';
-      var activeFloralPrefs = sanitizeModalFloralPrefs(
-        initialModalProfile && initialModalProfile.floralPreferences
+      var activeFloralPrefs = floralControlsUI.sanitizeFloralPrefs(
+        initialModalProfile && initialModalProfile.floralPreferences,
+        core
       );
       var syncModalFloralControls = null;
 
@@ -4067,7 +4070,7 @@
           notes: baseState.notes,
           tags: baseState.tags.slice(),
           deliveryZip: activeDeliveryZip,
-          floralPreferences: sanitizeModalFloralPrefs(activeFloralPrefs),
+          floralPreferences: floralControlsUI.sanitizeFloralPrefs(activeFloralPrefs, core),
         };
         if (patch && typeof patch === 'object') {
           if (patch.tone !== undefined) payload.tone = patch.tone;
@@ -4080,7 +4083,10 @@
               .slice(0, 16);
           }
           if (patch.floralPreferences !== undefined) {
-            payload.floralPreferences = sanitizeModalFloralPrefs(patch.floralPreferences);
+            payload.floralPreferences = floralControlsUI.sanitizeFloralPrefs(
+              patch.floralPreferences,
+              core
+            );
           }
         }
         var notifySaved =
@@ -4136,7 +4142,10 @@
         greetingProfileUi.applyExternalProfile(profile);
         var nextDeliveryZip =
           profile && typeof profile.deliveryZip === 'string' ? profile.deliveryZip : '';
-        var nextFloralPrefs = sanitizeModalFloralPrefs(profile && profile.floralPreferences);
+        var nextFloralPrefs = floralControlsUI.sanitizeFloralPrefs(
+          profile && profile.floralPreferences,
+          core
+        );
         var floralChanged =
           nextDeliveryZip !== activeDeliveryZip ||
           JSON.stringify(nextFloralPrefs) !== JSON.stringify(activeFloralPrefs);
@@ -4419,362 +4428,64 @@
       giftColumn.appendChild(budgetBar);
 
       // Destination ZIP & Collapsible Floral Facet Controls
-      var countActiveModalFacets = function (prefs) {
-        var p = sanitizeModalFloralPrefs(prefs);
-        return (
-          (p.floralCategory ? 1 : 0) +
-          p.colors.length +
-          p.stemTypes.length +
-          (p.vaseIncluded ? 1 : 0) +
-          (p.petSafe ? 1 : 0)
-        );
-      };
-
-      var validateModalZip = function (zipValue) {
-        if (core && typeof core.validateDeliveryPostalCode === 'function') {
-          return core.validateDeliveryPostalCode(zipValue);
-        }
-        var trimmed = String(zipValue || '').trim();
-        if (!trimmed) {
-          return {
-            isValid: false,
-            isEmpty: true,
-            isSupported: false,
-            normalized: '',
-            status: 'empty',
-            message: '',
-          };
-        }
-        var usMatch = trimmed.match(/^(\d{5})(?:[-\s]?\d{4})?$/);
-        if (usMatch) {
-          return {
-            isValid: true,
-            isEmpty: false,
-            isSupported: true,
-            country: 'US',
-            normalized: usMatch[1],
-            status: 'supported',
-            message: 'US delivery ready (FloristOne US & Canada)',
-          };
-        }
-        return {
-          isValid: false,
-          isEmpty: false,
-          isSupported: false,
-          normalized: trimmed,
-          status: 'unsupported',
-          message:
-            'FloristOne delivers to US & Canada postal codes only. Try a global digital gift card instead.',
-        };
-      };
-
-      var zipStrip = document.createElement('div');
-      zipStrip.className = 'autogifter-zip-strip';
-
-      var zipRow = document.createElement('div');
-      zipRow.className = 'autogifter-zip-row';
-
-      var zipLabel = document.createElement('label');
-      zipLabel.className = 'autogifter-zip-label';
-      zipLabel.textContent = 'Sending to:';
-
-      var modalZipInput = document.createElement('input');
-      modalZipInput.id = 'autogifter-zip-input';
-      modalZipInput.type = 'text';
-      modalZipInput.className = 'autogifter-zip-input';
-      modalZipInput.maxLength = 16;
-      modalZipInput.placeholder = 'US ZIP or Canadian postal (e.g. 10001)';
-      modalZipInput.value = activeDeliveryZip;
-      modalZipInput.setAttribute(
-        'aria-label',
-        'Recipient delivery ZIP or postal code for ' + recipientName
-      );
-
-      var modalZipSaveBtn = document.createElement('button');
-      modalZipSaveBtn.type = 'button';
-      modalZipSaveBtn.className = 'autogifter-zip-save-btn';
-      modalZipSaveBtn.textContent = 'Save ZIP & Prefs';
-
-      zipRow.appendChild(zipLabel);
-      zipRow.appendChild(modalZipInput);
-      zipRow.appendChild(modalZipSaveBtn);
-      zipStrip.appendChild(zipRow);
-
-      var modalZipStatus = document.createElement('div');
-      modalZipStatus.className = 'autogifter-zip-status autogifter-panel-hidden';
-      modalZipStatus.setAttribute('role', 'status');
-      modalZipStatus.setAttribute('aria-live', 'polite');
-
-      var modalZipStatusText = document.createElement('span');
-      modalZipStatusText.className = 'autogifter-zip-status-text';
-      modalZipStatus.appendChild(modalZipStatusText);
-
-      var modalZipFallbackBtn = document.createElement('button');
-      modalZipFallbackBtn.type = 'button';
-      modalZipFallbackBtn.className = 'autogifter-zip-fallback-btn autogifter-panel-hidden';
-      modalZipFallbackBtn.textContent = 'Switch to digital gift cards';
-      modalZipFallbackBtn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        activateTabButton(giftCardsTabBtn, true);
-      });
-      modalZipStatus.appendChild(modalZipFallbackBtn);
-      zipStrip.appendChild(modalZipStatus);
-
-      var modalFacetsWrap = document.createElement('div');
-      modalFacetsWrap.className = 'autogifter-floral-facets';
-
-      var modalFacetsToggle = document.createElement('button');
-      modalFacetsToggle.type = 'button';
-      modalFacetsToggle.className = 'autogifter-floral-facets-toggle';
-      modalFacetsToggle.setAttribute('aria-expanded', 'false');
-      modalFacetsWrap.appendChild(modalFacetsToggle);
-
-      var modalFacetsBody = document.createElement('div');
-      modalFacetsBody.className = 'autogifter-floral-facets-body autogifter-panel-hidden';
-      modalFacetsWrap.appendChild(modalFacetsBody);
-
-      modalFacetsToggle.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var opening = modalFacetsBody.classList.contains('autogifter-panel-hidden');
-        if (opening) {
-          modalFacetsBody.classList.remove('autogifter-panel-hidden');
-          modalFacetsToggle.setAttribute('aria-expanded', 'true');
-        } else {
-          modalFacetsBody.classList.add('autogifter-panel-hidden');
-          modalFacetsToggle.setAttribute('aria-expanded', 'false');
-        }
-        updateModalFacetsToggleLabel();
-      });
-
-      function updateModalFacetsToggleLabel() {
-        var count = countActiveModalFacets(activeFloralPrefs);
-        var open = !modalFacetsBody.classList.contains('autogifter-panel-hidden');
-        modalFacetsToggle.textContent =
-          'Floral Filters' + (count > 0 ? ' (' + count + ')' : '') + (open ? ' ▴' : ' ▾');
-      }
-
-      function updateModalZipStatus() {
-        var check = validateModalZip(activeDeliveryZip);
-        modalZipStatus.classList.remove('is-supported', 'is-warning');
-        if (check.isEmpty) {
-          modalZipStatus.classList.add('autogifter-panel-hidden');
-          modalZipFallbackBtn.classList.add('autogifter-panel-hidden');
-          modalZipStatusText.textContent = '';
-          return check;
-        }
-        modalZipStatus.classList.remove('autogifter-panel-hidden');
-        if (check.isSupported) {
-          modalZipStatus.classList.add('is-supported');
-          modalZipStatusText.textContent = '✓ ' + check.message;
-          modalZipFallbackBtn.classList.add('autogifter-panel-hidden');
-        } else {
-          modalZipStatus.classList.add('is-warning');
-          modalZipStatusText.textContent = '⚠️ ' + check.message;
-          modalZipFallbackBtn.classList.remove('autogifter-panel-hidden');
-        }
-        return check;
-      }
-
-      function renderModalFacetControls(facetCounts) {
-        modalFacetsBody.innerHTML = '';
-        var counts = facetCounts || {
-          floralCategory: {},
-          colors: {},
-          stemTypes: {},
-          vaseIncluded: 0,
-          petSafe: 0,
-        };
-        var facetOptions = (core && core.FLORAL_FACET_OPTIONS) || {
-          categories: [
-            { value: 'bouquet', label: 'Bouquets' },
-            { value: 'plant', label: 'Plants' },
-            { value: 'balloon', label: 'Balloons' },
-            { value: 'basket', label: 'Baskets' },
-          ],
-          colors: [
-            { value: 'pink', label: 'Pink' },
-            { value: 'red', label: 'Red' },
-            { value: 'white', label: 'White' },
-            { value: 'yellow', label: 'Yellow' },
-            { value: 'orange', label: 'Orange' },
-            { value: 'purple', label: 'Purple' },
-            { value: 'blue', label: 'Blue' },
-          ],
-          stemTypes: [
-            { value: 'roses', label: 'Roses' },
-            { value: 'lilies', label: 'Lilies' },
-            { value: 'daisies', label: 'Daisies' },
-            { value: 'carnations', label: 'Carnations' },
-            { value: 'hydrangea', label: 'Hydrangea' },
-            { value: 'tulips', label: 'Tulips' },
-            { value: 'sunflowers', label: 'Sunflowers' },
-          ],
-        };
-
-        var buildGroup = function (label, list, isSelectedFn, onToggleFn, countMap) {
-          var group = document.createElement('div');
-          group.className = 'autogifter-facet-group';
-          var lbl = document.createElement('span');
-          lbl.className = 'autogifter-facet-group-label';
-          lbl.textContent = label;
-          group.appendChild(lbl);
-          var row = document.createElement('div');
-          row.className = 'autogifter-facet-pills';
-          list.forEach(function (opt) {
-            var active = isSelectedFn(opt.value);
-            var cnt = countMap ? countMap[opt.value] || 0 : 0;
-            var pill = document.createElement('button');
-            pill.type = 'button';
-            pill.className = 'autogifter-facet-pill' + (active ? ' active' : '');
-            pill.dataset.facetKey = label.toLowerCase();
-            pill.dataset.facetValue = opt.value;
-            pill.setAttribute('aria-pressed', active ? 'true' : 'false');
-            pill.textContent = cnt > 0 ? opt.label + ' (' + cnt + ')' : opt.label;
-            pill.addEventListener('click', function (e) {
-              e.stopPropagation();
-              onToggleFn(opt.value);
-              renderCatalog();
-            });
-            row.appendChild(pill);
-          });
-          group.appendChild(row);
-          modalFacetsBody.appendChild(group);
-        };
-
-        buildGroup(
-          'Category',
-          facetOptions.categories,
-          function (v) {
-            return activeFloralPrefs.floralCategory === v;
-          },
-          function (v) {
-            activeFloralPrefs.floralCategory = activeFloralPrefs.floralCategory === v ? '' : v;
-          },
-          counts.floralCategory
-        );
-
-        buildGroup(
-          'Color',
-          facetOptions.colors.slice(0, 7),
-          function (v) {
-            return activeFloralPrefs.colors.indexOf(v) !== -1;
-          },
-          function (v) {
-            var idx = activeFloralPrefs.colors.indexOf(v);
-            if (idx !== -1) activeFloralPrefs.colors.splice(idx, 1);
-            else activeFloralPrefs.colors.push(v);
-          },
-          counts.colors
-        );
-
-        buildGroup(
-          'Stem Type',
-          facetOptions.stemTypes.slice(0, 7),
-          function (v) {
-            return activeFloralPrefs.stemTypes.indexOf(v) !== -1;
-          },
-          function (v) {
-            var idx = activeFloralPrefs.stemTypes.indexOf(v);
-            if (idx !== -1) activeFloralPrefs.stemTypes.splice(idx, 1);
-            else activeFloralPrefs.stemTypes.push(v);
-          },
-          counts.stemTypes
-        );
-
-        var attrGroup = document.createElement('div');
-        attrGroup.className = 'autogifter-facet-group';
-        var attrLbl = document.createElement('span');
-        attrLbl.className = 'autogifter-facet-group-label';
-        attrLbl.textContent = 'Attributes';
-        attrGroup.appendChild(attrLbl);
-        var attrRow = document.createElement('div');
-        attrRow.className = 'autogifter-facet-pills';
-        [
-          {
-            key: 'vaseIncluded',
-            label: 'Vase Included',
-            count: counts.vaseIncluded || 0,
-            active: activeFloralPrefs.vaseIncluded,
-            toggle: function () {
-              activeFloralPrefs.vaseIncluded = !activeFloralPrefs.vaseIncluded;
-            },
-          },
-          {
-            key: 'petSafe',
-            label: 'Pet-Safe',
-            count: counts.petSafe || 0,
-            active: activeFloralPrefs.petSafe,
-            toggle: function () {
-              activeFloralPrefs.petSafe = !activeFloralPrefs.petSafe;
-            },
-          },
-        ].forEach(function (attr) {
-          var pill = document.createElement('button');
-          pill.type = 'button';
-          pill.className = 'autogifter-facet-pill' + (attr.active ? ' active' : '');
-          pill.dataset.facetKey = attr.key;
-          pill.dataset.facetValue = 'true';
-          pill.setAttribute('aria-pressed', attr.active ? 'true' : 'false');
-          pill.textContent = attr.count > 0 ? attr.label + ' (' + attr.count + ')' : attr.label;
-          pill.addEventListener('click', function (e) {
-            e.stopPropagation();
-            attr.toggle();
-            renderCatalog();
-          });
-          attrRow.appendChild(pill);
-        });
-        attrGroup.appendChild(attrRow);
-        modalFacetsBody.appendChild(attrGroup);
-
-        var actionsRow = document.createElement('div');
-        actionsRow.className = 'autogifter-facet-actions';
-        var clearBtn = document.createElement('button');
-        clearBtn.type = 'button';
-        clearBtn.className = 'autogifter-empty-reset-btn';
-        clearBtn.textContent = 'Clear all filters';
-        clearBtn.addEventListener('click', function (e) {
-          e.stopPropagation();
-          activeBudget = 'all';
-          activeFloralPrefs = sanitizeModalFloralPrefs(null);
+      var floralControls = floralControlsUI.createFloralControlsController({
+        core: core,
+        recipientName: recipientName,
+        shadowRoot: shadowRoot,
+        hiddenClass: 'autogifter-panel-hidden',
+        classes: {
+          zipStrip: 'autogifter-zip-strip',
+          zipRow: 'autogifter-zip-row',
+          zipLabel: 'autogifter-zip-label',
+          zipInput: 'autogifter-zip-input',
+          zipSaveBtn: 'autogifter-zip-save-btn',
+          zipStatus: 'autogifter-zip-status',
+          zipStatusText: 'autogifter-zip-status-text',
+          zipFallbackBtn: 'autogifter-zip-fallback-btn',
+          facetsWrap: 'autogifter-floral-facets',
+          facetsToggle: 'autogifter-floral-facets-toggle',
+          facetsBody: 'autogifter-floral-facets-body',
+          facetGroup: 'autogifter-facet-group',
+          facetGroupLabel: 'autogifter-facet-group-label',
+          facetPills: 'autogifter-facet-pills',
+          facetPill: 'autogifter-facet-pill',
+          facetActions: 'autogifter-facet-actions',
+          facetResetBtn: 'autogifter-empty-reset-btn',
+        },
+        zipInputId: 'autogifter-zip-input',
+        zipPlaceholder: 'US ZIP or Canadian postal (e.g. 10001)',
+        zipSaveLabel: 'Save ZIP & Prefs',
+        showFacetSaveButton: false,
+        facetResetLabel: 'Clear all filters',
+        getDeliveryZip: function () {
+          return activeDeliveryZip;
+        },
+        setDeliveryZip: function (nextZip) {
+          activeDeliveryZip = nextZip;
+        },
+        getFloralPrefs: function () {
+          return activeFloralPrefs;
+        },
+        setFloralPrefs: function (nextPrefs) {
+          activeFloralPrefs = nextPrefs;
+        },
+        onFilterChange: function () {
           renderCatalog();
-        });
-        actionsRow.appendChild(clearBtn);
-        modalFacetsBody.appendChild(actionsRow);
-      }
-
-      modalZipInput.addEventListener('input', function () {
-        activeDeliveryZip = String(modalZipInput.value || '')
-          .trim()
-          .slice(0, 16);
-        renderCatalog();
+        },
+        onSave: function (payload) {
+          saveModalProfileNow(payload);
+        },
+        onReset: function () {
+          activeBudget = 'all';
+          renderCatalog();
+        },
+        onFallbackToGiftCards: function () {
+          activateTabButton(giftCardsTabBtn, true);
+        },
       });
-
-      modalZipSaveBtn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        var check = validateModalZip(modalZipInput.value);
-        activeDeliveryZip =
-          check.isSupported && check.normalized
-            ? check.normalized
-            : String(modalZipInput.value || '')
-                .trim()
-                .slice(0, 16);
-        modalZipInput.value = activeDeliveryZip;
-        saveModalProfileNow({
-          deliveryZip: activeDeliveryZip,
-          floralPreferences: activeFloralPrefs,
-        });
-        renderCatalog();
-      });
-
-      syncModalFloralControls = function () {
-        var zipFocused =
-          (shadowRoot && shadowRoot.activeElement === modalZipInput) ||
-          (typeof document !== 'undefined' && document.activeElement === modalZipInput);
-        if (!zipFocused) {
-          modalZipInput.value = activeDeliveryZip;
-        }
-        renderCatalog();
-      };
+      var zipStrip = floralControls.elements.zipStrip;
+      var modalFacetsWrap = floralControls.elements.facetsWrap;
+      syncModalFloralControls = floralControls.syncControls;
 
       // --- PANEL 1: DIGITAL GIFT CARDS ($15-$100) ---
       var giftCardsSection = document.createElement('div');
@@ -4848,7 +4559,7 @@
 
       function buildBouquetOrderUrl(item, index) {
         var slot = 'slot' + (index + 1);
-        var zipCheck = validateModalZip(activeDeliveryZip);
+        var zipCheck = floralControlsUI.validateDeliveryZip(activeDeliveryZip, core);
         var validZip = zipCheck.isSupported ? zipCheck.normalized : undefined;
         var rawOrderUrl =
           core && typeof core.getFloristOneCartUrl === 'function'
@@ -4990,7 +4701,7 @@
           heroOrderLink.removeAttribute('href');
           var emptyDiv = document.createElement('div');
           emptyDiv.className = 'autogifter-empty-state';
-          var hasFacets = countActiveModalFacets(activeFloralPrefs) > 0;
+          var hasFacets = floralControlsUI.countActiveFloralFacets(activeFloralPrefs, core) > 0;
           emptyDiv.textContent = hasFacets
             ? 'No flower bouquets match your active filters. '
             : 'No flower bouquets match this budget filter (bouquets start at $79.95). ';
@@ -5001,7 +4712,7 @@
           resetBtn.addEventListener('click', function (e) {
             e.stopPropagation();
             activeBudget = 'all';
-            activeFloralPrefs = sanitizeModalFloralPrefs(null);
+            activeFloralPrefs = floralControlsUI.sanitizeFloralPrefs(null, core);
             renderCatalog();
           });
           emptyDiv.appendChild(resetBtn);
@@ -5184,7 +4895,10 @@
           tierRow.classList.add('autogifter-panel-hidden');
         } else if (allSelected) {
           if (addresslessSection) addresslessSection.classList.add('autogifter-panel-hidden');
-          if (lastFlowerCount > 0 || countActiveModalFacets(activeFloralPrefs) > 0) {
+          if (
+            lastFlowerCount > 0 ||
+            floralControlsUI.countActiveFloralFacets(activeFloralPrefs, core) > 0
+          ) {
             bouquetSection.classList.remove('autogifter-panel-hidden');
           } else {
             bouquetSection.classList.add('autogifter-panel-hidden');
@@ -5249,7 +4963,7 @@
 
         // Query unified catalog for flowers and gift cards
         var isNorthAmerica = Boolean(surfaceInfo && surfaceInfo.isNorthAmerica);
-        var zipCheck = updateModalZipStatus();
+        var zipCheck = floralControls.updateZipStatus();
         var validZip = zipCheck.isSupported ? zipCheck.normalized : undefined;
         var flowerItems = [];
         var giftCardItems = [];
@@ -5314,8 +5028,8 @@
                 : null;
           zipStrip.classList.remove('autogifter-panel-hidden');
           modalFacetsWrap.classList.remove('autogifter-panel-hidden');
-          updateModalFacetsToggleLabel();
-          renderModalFacetControls(modalFacetCounts);
+          floralControls.updateFacetsToggleLabel();
+          floralControls.renderFacetControls(modalFacetCounts);
         } else {
           zipStrip.classList.add('autogifter-panel-hidden');
           modalFacetsWrap.classList.add('autogifter-panel-hidden');
