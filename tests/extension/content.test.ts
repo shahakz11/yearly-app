@@ -4837,4 +4837,91 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       }
     });
   });
+
+  describe('Modal Delivery Details & Pinned Checkout Copy Bar', () => {
+    it('renders Checkout Copy Bar in bouquet section and pins a synchronized copy bar above quickLogPrompt on Order on FloristOne click', async () => {
+      // Seed a saved recipient profile with shipping address and phone
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.sync.set(
+          {
+            autogifter_recipient_profiles: {
+              sarah: {
+                tone: 'warm',
+                relationship: 'friend',
+                deliveryZip: '10001',
+                shippingAddress: {
+                  street: '350 Fifth Ave',
+                  unit: 'Suite 2100',
+                  city: 'New York',
+                  state: 'NY',
+                  postalCode: '10001',
+                },
+                recipientPhone: '212-555-0148',
+                updatedAt: '2026-06-01T00:00:00.000Z',
+              },
+            },
+          },
+          resolve
+        );
+      });
+
+      const copied: string[] = [];
+      (global as any).navigator = {
+        ...(global as any).navigator,
+        clipboard: {
+          writeText: jest.fn(async (txt: string) => {
+            copied.push(txt);
+          }),
+        },
+      };
+
+      content.openGiftModal({
+        eventId: 'evt-checkout-copy-1',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        eventDate: '2026-10-16',
+        region: 'US',
+      });
+      await new Promise((r) => setTimeout(r, 20));
+
+      const modal = getModalFromShadow();
+      expect(modal).toBeTruthy();
+
+      // Delivery Details editor starts expanded because saved shipping details exist
+      const deliveryToggle = modal?.querySelector('.autogifter-delivery-toggle-btn') as any;
+      expect(deliveryToggle).toBeTruthy();
+      expect(deliveryToggle.getAttribute('aria-expanded')).toBe('true');
+      const streetInput = modal?.querySelector('input[data-delivery-field="street"]') as any;
+      expect(streetInput?.value).toBe('350 Fifth Ave');
+
+      // Checkout Copy Bar in bouquet section is visible and copies formatted address
+      const copyBars = Array.from(modal?.querySelectorAll('.autogifter-checkout-copy-bar') || []);
+      expect(copyBars.length).toBe(2);
+      const pinnedBar = copyBars.find((el: any) =>
+        el.classList.contains('autogifter-panel-hidden')
+      ) as any;
+      expect(pinnedBar).toBeTruthy();
+      const bouquetBar = copyBars.find((el: any) => el !== pinnedBar) as any;
+      expect(bouquetBar).toBeTruthy();
+
+      const copyAddressBtn = bouquetBar.querySelector('[data-copy-field="address"]') as any;
+      expect(copyAddressBtn).toBeTruthy();
+      expect(copyAddressBtn.disabled).toBe(false);
+      copyAddressBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(copied[0]).toBe('350 Fifth Ave, Suite 2100\nNew York, NY 10001');
+
+      // Clicking "Order on FloristOne" reveals the pinned Checkout Copy Bar right next to quickLogPrompt
+      const heroCta = modal?.querySelector('.autogifter-btn-order') as any;
+      expect(heroCta).toBeTruthy();
+      expect(heroCta.href).toContain('zip=10001');
+      heroCta.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(pinnedBar.classList.contains('autogifter-panel-hidden')).toBe(false);
+      const quickLogPrompt = modal?.querySelector('.autogifter-quick-log-prompt') as any;
+      expect(quickLogPrompt).toBeTruthy();
+      expect(quickLogPrompt.classList.contains('autogifter-panel-hidden')).toBe(false);
+    });
+  });
 });
