@@ -2278,6 +2278,222 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       }
     });
 
+    it('partitions all 100 catalog.json SKUs across under_90 (46), 90_to_110 (32), and 110_plus (22) with 0 dropped items while preserving legacy budget presets', () => {
+      const catalog = require('../catalog.json') as Record<string, any[]>;
+      const occasions = Object.keys(catalog);
+      expect(occasions).toHaveLength(21);
+
+      const allUniqueIds = new Set<string>();
+      const u90Ids = new Set<string>();
+      const midIds = new Set<string>();
+      const p110Ids = new Set<string>();
+
+      for (const occ of occasions) {
+        const allItems = AutoGifterCore.queryUnifiedCatalog({
+          occasion: occ,
+          category: 'flowers',
+          budget: 'all',
+          flowerLimit: 100,
+        });
+        const u90Items = AutoGifterCore.queryUnifiedCatalog({
+          occasion: occ,
+          category: 'flowers',
+          budget: 'under_90',
+          flowerLimit: 100,
+        });
+        const midItems = AutoGifterCore.queryUnifiedCatalog({
+          occasion: occ,
+          category: 'flowers',
+          budget: '90_to_110',
+          flowerLimit: 100,
+        });
+        const p110Items = AutoGifterCore.queryUnifiedCatalog({
+          occasion: occ,
+          category: 'flowers',
+          budget: '110_plus',
+          flowerLimit: 100,
+        });
+
+        for (const it of allItems) allUniqueIds.add(it.id);
+        for (const it of u90Items) {
+          expect(it.price).toBeLessThan(90);
+          u90Ids.add(it.id);
+        }
+        for (const it of midItems) {
+          expect(it.price).toBeGreaterThanOrEqual(90);
+          expect(it.price).toBeLessThan(110);
+          midIds.add(it.id);
+        }
+        for (const it of p110Items) {
+          expect(it.price).toBeGreaterThanOrEqual(110);
+          p110Ids.add(it.id);
+        }
+
+        expect(
+          AutoGifterCore.getCatalogFacetCounts({ occasion: occ, budget: 'under_90' }).total
+        ).toBe(u90Items.length);
+        expect(
+          AutoGifterCore.getCatalogFacetCounts({ occasion: occ, budget: '90_to_110' }).total
+        ).toBe(midItems.length);
+        expect(
+          AutoGifterCore.getCatalogFacetCounts({ occasion: occ, budget: '110_plus' }).total
+        ).toBe(p110Items.length);
+      }
+
+      expect(allUniqueIds.size).toBe(100);
+      expect(u90Ids.size).toBe(46);
+      expect(midIds.size).toBe(32);
+      expect(p110Ids.size).toBe(22);
+      expect(u90Ids.size + midIds.size + p110Ids.size).toBe(100);
+
+      for (const id of u90Ids) {
+        expect(midIds.has(id)).toBe(false);
+        expect(p110Ids.has(id)).toBe(false);
+      }
+      for (const id of midIds) {
+        expect(p110Ids.has(id)).toBe(false);
+      }
+
+      expect(
+        AutoGifterCore.queryUnifiedCatalog({
+          occasion: 'birthday',
+          category: 'flowers',
+          budget: 'under_30',
+        })
+      ).toHaveLength(0);
+      expect(
+        AutoGifterCore.queryUnifiedCatalog({
+          occasion: 'birthday',
+          category: 'flowers',
+          budget: 'under_60',
+        })
+      ).toHaveLength(0);
+      expect(
+        AutoGifterCore.queryUnifiedCatalog({
+          occasion: 'birthday',
+          category: 'flowers',
+          budget: '75_plus',
+          flowerLimit: 100,
+        }).length
+      ).toBeGreaterThan(0);
+      expect(
+        AutoGifterCore.queryUnifiedCatalog({
+          occasion: 'birthday',
+          category: 'flowers',
+          budget: '80_plus',
+          flowerLimit: 100,
+        }).length
+      ).toBeGreaterThan(0);
+    });
+
+    it('returns floral presets from getActiveBudgetPresets when only FloristOne is active and restores under_30/under_60 when digital partners activate', () => {
+      AutoGifterCore.resetPartnerCredentials();
+      const floralOnly = AutoGifterCore.getActiveBudgetPresets({ region: 'US' });
+      expect(floralOnly.map((p: any) => p.value)).toEqual([
+        'all',
+        'under_90',
+        '90_to_110',
+        '110_plus',
+      ]);
+      expect(floralOnly.map((p: any) => p.label)).toEqual([
+        'All',
+        'Under $90',
+        '$90-$110',
+        '$110+',
+      ]);
+
+      const withSelectedLegacy = AutoGifterCore.getActiveBudgetPresets({
+        region: 'US',
+        activeBudget: 'under_30',
+      });
+      expect(withSelectedLegacy.map((p: any) => p.value)).toContain('under_30');
+
+      AutoGifterCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'preset_gc_1',
+      });
+      try {
+        const withCards = AutoGifterCore.getActiveBudgetPresets({ region: 'US' });
+        expect(withCards.map((p: any) => p.value)).toEqual([
+          'all',
+          'under_30',
+          'under_60',
+          'under_90',
+          '90_to_110',
+          '110_plus',
+        ]);
+        const gasWithCards = AutoGifterCore.getActiveBudgetPresets({
+          region: 'US',
+          surface: 'gas',
+        });
+        expect(gasWithCards[0].label).toBe('All Budgets');
+      } finally {
+        AutoGifterCore.resetPartnerCredentials();
+      }
+    });
+
+    it('orders floral facets by descending count with label tie-breaking and hides unselected zero-count facets across all 21 occasions', () => {
+      const catalog = require('../catalog.json') as Record<string, any[]>;
+      for (const occ of Object.keys(catalog)) {
+        const counts = AutoGifterCore.getCatalogFacetCounts({ occasion: occ });
+        const ordered = AutoGifterCore.getOrderedFloralFacetOptions({
+          facetCounts: counts,
+          activePrefs: null,
+        });
+
+        for (const group of [
+          ordered.categories,
+          ordered.colors,
+          ordered.stemTypes,
+          ordered.attributes,
+        ]) {
+          for (let i = 0; i < group.length; i++) {
+            expect(group[i].count).toBeGreaterThan(0);
+            if (i > 0) {
+              const prev = group[i - 1];
+              const curr = group[i];
+              expect(prev.count).toBeGreaterThanOrEqual(curr.count);
+              if (prev.count === curr.count) {
+                expect(prev.label.toLowerCase() <= curr.label.toLowerCase()).toBe(true);
+              }
+            }
+          }
+        }
+
+        if ((counts.colors.green || 0) > 0) {
+          expect(ordered.colors.some((c: any) => c.value === 'green')).toBe(true);
+        }
+        if ((counts.stemTypes.chrysanthemums || 0) > 0) {
+          expect(ordered.stemTypes.some((s: any) => s.value === 'chrysanthemums')).toBe(true);
+        }
+        if ((counts.stemTypes.plants || 0) > 0) {
+          expect(ordered.stemTypes.some((s: any) => s.value === 'plants')).toBe(true);
+        }
+      }
+
+      const xmasCounts = AutoGifterCore.getCatalogFacetCounts({ occasion: 'christmas' });
+      const xmasWithSelected = AutoGifterCore.getOrderedFloralFacetOptions({
+        facetCounts: xmasCounts,
+        activePrefs: {
+          floralCategory: 'balloon',
+          colors: ['blue'],
+          stemTypes: ['sunflowers'],
+          vaseIncluded: true,
+          petSafe: false,
+        },
+      });
+      expect(
+        xmasWithSelected.categories.some((c: any) => c.value === 'balloon' && c.selected)
+      ).toBe(true);
+      expect(xmasWithSelected.colors.some((c: any) => c.value === 'blue' && c.selected)).toBe(true);
+      expect(
+        xmasWithSelected.stemTypes.some((s: any) => s.value === 'sunflowers' && s.selected)
+      ).toBe(true);
+      expect(
+        xmasWithSelected.attributes.some((a: any) => a.value === 'vaseIncluded' && a.selected)
+      ).toBe(true);
+      expect(xmasWithSelected.attributes.some((a: any) => a.value === 'petSafe')).toBe(false);
+    });
+
     it('aligns buildAffiliateDisclosure across surfaces with active verified partners', () => {
       AutoGifterCore.resetPartnerCredentials();
       for (const variant of ['modal', 'popup', 'gas', 'calendar']) {

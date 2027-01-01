@@ -365,18 +365,79 @@
         return check;
       }
 
+      function orderFacetOptionsFallback(facetOptions, facetCounts, currentPrefs) {
+        var hasCounts = Boolean(facetCounts && typeof facetCounts === 'object');
+        var buildList = function (rawList, countMap, isSelectedFn) {
+          var out = [];
+          for (var i = 0; i < rawList.length; i++) {
+            var opt = rawList[i];
+            var cnt = countMap && countMap[opt.value] ? countMap[opt.value] : 0;
+            var selected = Boolean(isSelectedFn(opt.value));
+            if (hasCounts && cnt <= 0 && !selected) continue;
+            out.push({ value: opt.value, label: opt.label, count: cnt, selected: selected });
+          }
+          if (hasCounts) {
+            out.sort(function (a, b) {
+              return b.count !== a.count
+                ? b.count - a.count
+                : a.label.toLowerCase().localeCompare(b.label.toLowerCase());
+            });
+          }
+          return out;
+        };
+        var attrDefs = [
+          { value: 'vaseIncluded', label: 'Vase Included' },
+          { value: 'petSafe', label: 'Pet-Safe' },
+        ];
+        var attrMap = hasCounts
+          ? {
+              vaseIncluded: facetCounts.vaseIncluded || 0,
+              petSafe: facetCounts.petSafe || 0,
+            }
+          : null;
+        return {
+          categories: buildList(
+            facetOptions.categories,
+            hasCounts ? facetCounts.floralCategory : null,
+            function (v) {
+              return currentPrefs.floralCategory === v;
+            }
+          ),
+          colors: buildList(
+            facetOptions.colors,
+            hasCounts ? facetCounts.colors : null,
+            function (v) {
+              return currentPrefs.colors.indexOf(v) !== -1;
+            }
+          ),
+          stemTypes: buildList(
+            facetOptions.stemTypes,
+            hasCounts ? facetCounts.stemTypes : null,
+            function (v) {
+              return currentPrefs.stemTypes.indexOf(v) !== -1;
+            }
+          ),
+          attributes: buildList(attrDefs, attrMap, function (v) {
+            return v === 'vaseIncluded' ? currentPrefs.vaseIncluded : currentPrefs.petSafe;
+          }),
+        };
+      }
+
       function renderFacetControls(facetCounts) {
         facetsBody.innerHTML = '';
-        var counts = facetCounts || {
-          floralCategory: {},
-          colors: {},
-          stemTypes: {},
-          vaseIncluded: 0,
-          petSafe: 0,
-        };
+        var currentPrefs = getFloralPrefs();
         var facetOptions = (core && core.FLORAL_FACET_OPTIONS) || FALLBACK_FLORAL_FACET_OPTIONS;
+        var ordered =
+          core && typeof core.getOrderedFloralFacetOptions === 'function'
+            ? core.getOrderedFloralFacetOptions({
+                facetCounts: facetCounts,
+                activePrefs: currentPrefs,
+                facetOptions: facetOptions,
+              })
+            : orderFacetOptionsFallback(facetOptions, facetCounts, currentPrefs);
 
-        var buildGroup = function (label, list, isSelectedFn, onToggleFn, countMap) {
+        var buildGroup = function (label, list, onToggleFn) {
+          if (!Array.isArray(list) || list.length === 0) return;
           var group = document.createElement('div');
           group.className = clsFacetGroup;
           var lbl = document.createElement('span');
@@ -386,8 +447,8 @@
           var row = document.createElement('div');
           row.className = clsFacetPills;
           list.forEach(function (opt) {
-            var active = isSelectedFn(opt.value);
-            var cnt = countMap ? countMap[opt.value] || 0 : 0;
+            var active = Boolean(opt.selected);
+            var cnt = typeof opt.count === 'number' ? opt.count : 0;
             var pill = document.createElement('button');
             pill.type = 'button';
             pill.className = clsFacetPill + (active ? ' active' : '');
@@ -408,103 +469,65 @@
           facetsBody.appendChild(group);
         };
 
-        buildGroup(
-          'Category',
-          facetOptions.categories,
-          function (v) {
-            return getFloralPrefs().floralCategory === v;
-          },
-          function (v) {
-            var prefs = getFloralPrefs();
-            prefs.floralCategory = prefs.floralCategory === v ? '' : v;
-            setFloralPrefs(prefs);
-          },
-          counts.floralCategory
-        );
-
-        buildGroup(
-          'Color',
-          facetOptions.colors.slice(0, 7),
-          function (v) {
-            return getFloralPrefs().colors.indexOf(v) !== -1;
-          },
-          function (v) {
-            var prefs = getFloralPrefs();
-            var idx = prefs.colors.indexOf(v);
-            if (idx !== -1) prefs.colors.splice(idx, 1);
-            else prefs.colors.push(v);
-            setFloralPrefs(prefs);
-          },
-          counts.colors
-        );
-
-        buildGroup(
-          'Stem Type',
-          facetOptions.stemTypes.slice(0, 7),
-          function (v) {
-            return getFloralPrefs().stemTypes.indexOf(v) !== -1;
-          },
-          function (v) {
-            var prefs = getFloralPrefs();
-            var idx = prefs.stemTypes.indexOf(v);
-            if (idx !== -1) prefs.stemTypes.splice(idx, 1);
-            else prefs.stemTypes.push(v);
-            setFloralPrefs(prefs);
-          },
-          counts.stemTypes
-        );
-
-        var currentPrefs = getFloralPrefs();
-        var attrGroup = document.createElement('div');
-        attrGroup.className = clsFacetGroup;
-        var attrLbl = document.createElement('span');
-        attrLbl.className = clsFacetGroupLabel;
-        attrLbl.textContent = 'Attributes';
-        attrGroup.appendChild(attrLbl);
-        var attrRow = document.createElement('div');
-        attrRow.className = clsFacetPills;
-        [
-          {
-            key: 'vaseIncluded',
-            label: 'Vase Included',
-            count: counts.vaseIncluded || 0,
-            active: currentPrefs.vaseIncluded,
-            toggle: function () {
-              var prefs = getFloralPrefs();
-              prefs.vaseIncluded = !prefs.vaseIncluded;
-              setFloralPrefs(prefs);
-            },
-          },
-          {
-            key: 'petSafe',
-            label: 'Pet-Safe',
-            count: counts.petSafe || 0,
-            active: currentPrefs.petSafe,
-            toggle: function () {
-              var prefs = getFloralPrefs();
-              prefs.petSafe = !prefs.petSafe;
-              setFloralPrefs(prefs);
-            },
-          },
-        ].forEach(function (attr) {
-          var pill = document.createElement('button');
-          pill.type = 'button';
-          pill.className = clsFacetPill + (attr.active ? ' active' : '');
-          pill.dataset.facetKey = attr.key;
-          pill.dataset.facetValue = 'true';
-          pill.setAttribute('aria-pressed', attr.active ? 'true' : 'false');
-          pill.textContent = attr.count > 0 ? attr.label + ' (' + attr.count + ')' : attr.label;
-          pill.addEventListener('click', function (e) {
-            e.stopPropagation();
-            attr.toggle();
-            if (onFilterChange) {
-              onFilterChange();
-            }
-          });
-          attrRow.appendChild(pill);
+        buildGroup('Category', ordered.categories, function (v) {
+          var prefs = getFloralPrefs();
+          prefs.floralCategory = prefs.floralCategory === v ? '' : v;
+          setFloralPrefs(prefs);
         });
-        attrGroup.appendChild(attrRow);
-        facetsBody.appendChild(attrGroup);
+
+        buildGroup('Color', ordered.colors, function (v) {
+          var prefs = getFloralPrefs();
+          var idx = prefs.colors.indexOf(v);
+          if (idx !== -1) prefs.colors.splice(idx, 1);
+          else prefs.colors.push(v);
+          setFloralPrefs(prefs);
+        });
+
+        buildGroup('Stem Type', ordered.stemTypes, function (v) {
+          var prefs = getFloralPrefs();
+          var idx = prefs.stemTypes.indexOf(v);
+          if (idx !== -1) prefs.stemTypes.splice(idx, 1);
+          else prefs.stemTypes.push(v);
+          setFloralPrefs(prefs);
+        });
+
+        if (Array.isArray(ordered.attributes) && ordered.attributes.length > 0) {
+          var attrGroup = document.createElement('div');
+          attrGroup.className = clsFacetGroup;
+          var attrLbl = document.createElement('span');
+          attrLbl.className = clsFacetGroupLabel;
+          attrLbl.textContent = 'Attributes';
+          attrGroup.appendChild(attrLbl);
+          var attrRow = document.createElement('div');
+          attrRow.className = clsFacetPills;
+          ordered.attributes.forEach(function (attr) {
+            var active = Boolean(attr.selected);
+            var cnt = typeof attr.count === 'number' ? attr.count : 0;
+            var pill = document.createElement('button');
+            pill.type = 'button';
+            pill.className = clsFacetPill + (active ? ' active' : '');
+            pill.dataset.facetKey = attr.value;
+            pill.dataset.facetValue = 'true';
+            pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+            pill.textContent = cnt > 0 ? attr.label + ' (' + cnt + ')' : attr.label;
+            pill.addEventListener('click', function (e) {
+              e.stopPropagation();
+              var prefs = getFloralPrefs();
+              if (attr.value === 'vaseIncluded') {
+                prefs.vaseIncluded = !prefs.vaseIncluded;
+              } else if (attr.value === 'petSafe') {
+                prefs.petSafe = !prefs.petSafe;
+              }
+              setFloralPrefs(prefs);
+              if (onFilterChange) {
+                onFilterChange();
+              }
+            });
+            attrRow.appendChild(pill);
+          });
+          attrGroup.appendChild(attrRow);
+          facetsBody.appendChild(attrGroup);
+        }
 
         var actionsRow = document.createElement('div');
         actionsRow.className = clsFacetActions;

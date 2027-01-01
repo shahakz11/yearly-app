@@ -701,18 +701,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       celebrationType: 'birthday',
       region: 'US',
     });
-    const under30Chip = usModal
-      ?.querySelectorAll('.autogifter-budget-chip')
-      .find((b: any) => b.dataset.budget === 'under_30') as any;
-    const under60Chip = usModal
-      ?.querySelectorAll('.autogifter-budget-chip')
-      .find((b: any) => b.dataset.budget === 'under_60') as any;
-    const plus80Chip = usModal
-      ?.querySelectorAll('.autogifter-budget-chip')
-      .find((b: any) => b.dataset.budget === '80_plus') as any;
-    expect(under30Chip?.hidden).toBe(true);
-    expect(under60Chip?.hidden).toBe(true);
-    expect(plus80Chip?.hidden).toBe(false);
+    const usChips = Array.from(usModal?.querySelectorAll('.autogifter-budget-chip') || []).map(
+      (b: any) => b.dataset.budget
+    );
+    expect(usChips).toEqual(['all', 'under_90', '90_to_110', '110_plus']);
 
     const intlModal = content.openGiftModal({
       recipientName: 'Jordan',

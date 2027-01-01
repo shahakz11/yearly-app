@@ -4961,27 +4961,63 @@
       budgetChipsWrap.setAttribute('role', 'group');
       budgetChipsWrap.setAttribute('aria-label', 'Filter gifts by budget');
 
-      [
-        { value: 'all', label: 'All' },
-        { value: 'under_30', label: 'Under $30' },
-        { value: 'under_60', label: 'Under $60' },
-        { value: '80_plus', label: '$80+' },
-      ].forEach(function (preset) {
-        var chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className =
-          'autogifter-budget-chip' + (preset.value === activeBudget ? ' active' : '');
-        chip.dataset.budget = preset.value;
-        chip.setAttribute('aria-pressed', preset.value === activeBudget ? 'true' : 'false');
-        chip.textContent = preset.label;
-        chip.addEventListener('click', function (e) {
-          e.stopPropagation();
-          activeBudget = preset.value;
-          renderCatalog();
-          updateShareLinks();
+      function renderModalBudgetChips() {
+        var presets =
+          core && typeof core.getActiveBudgetPresets === 'function'
+            ? core.getActiveBudgetPresets({
+                region: activeRegion,
+                activeBudget: activeBudget,
+                surface: 'modal',
+              })
+            : [
+                { value: 'all', label: 'All' },
+                { value: 'under_90', label: 'Under $90' },
+                { value: '90_to_110', label: '$90-$110' },
+                { value: '110_plus', label: '$110+' },
+              ];
+        var existingChips = budgetChipsWrap.querySelectorAll('.autogifter-budget-chip');
+        var sameOrder = existingChips.length === presets.length;
+        if (sameOrder) {
+          for (var ei = 0; ei < presets.length; ei++) {
+            if (existingChips[ei].dataset.budget !== presets[ei].value) {
+              sameOrder = false;
+              break;
+            }
+          }
+        }
+        if (sameOrder) {
+          for (var si = 0; si < existingChips.length; si++) {
+            var isSelected = existingChips[si].dataset.budget === activeBudget;
+            existingChips[si].textContent = presets[si].label;
+            if (isSelected) {
+              existingChips[si].classList.add('active');
+              existingChips[si].setAttribute('aria-pressed', 'true');
+            } else {
+              existingChips[si].classList.remove('active');
+              existingChips[si].setAttribute('aria-pressed', 'false');
+            }
+          }
+          return;
+        }
+        budgetChipsWrap.innerHTML = '';
+        presets.forEach(function (preset) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className =
+            'autogifter-budget-chip' + (preset.value === activeBudget ? ' active' : '');
+          chip.dataset.budget = preset.value;
+          chip.setAttribute('aria-pressed', preset.value === activeBudget ? 'true' : 'false');
+          chip.textContent = preset.label;
+          chip.addEventListener('click', function (e) {
+            e.stopPropagation();
+            activeBudget = preset.value;
+            renderCatalog();
+            updateShareLinks();
+          });
+          budgetChipsWrap.appendChild(chip);
         });
-        budgetChipsWrap.appendChild(chip);
-      });
+      }
+      renderModalBudgetChips();
       budgetBar.appendChild(budgetChipsWrap);
       budgetBar.appendChild(sortSelect);
       giftColumn.appendChild(budgetBar);
@@ -5838,30 +5874,7 @@
           budgetBar.classList.remove('autogifter-panel-hidden');
           budgetBar.hidden = false;
         }
-        var bChips = budgetChipsWrap.querySelectorAll('.autogifter-budget-chip');
-        for (var bc = 0; bc < bChips.length; bc++) {
-          var chipBudget = bChips[bc].dataset.budget;
-          var isTierAvailable =
-            !modalBudgetTiers ||
-            chipBudget === 'all' ||
-            chipBudget === activeBudget ||
-            Boolean(modalBudgetTiers[chipBudget]);
-          if (isTierAvailable) {
-            bChips[bc].classList.remove('autogifter-panel-hidden');
-            bChips[bc].hidden = false;
-          } else {
-            bChips[bc].classList.add('autogifter-panel-hidden');
-            bChips[bc].hidden = true;
-          }
-          var isSelectedBudget = chipBudget === activeBudget;
-          if (isSelectedBudget) {
-            bChips[bc].classList.add('active');
-            bChips[bc].setAttribute('aria-pressed', 'true');
-          } else {
-            bChips[bc].classList.remove('active');
-            bChips[bc].setAttribute('aria-pressed', 'false');
-          }
-        }
+        renderModalBudgetChips();
 
         // Update tier pills active state
         var pills = tierBtnsWrap.querySelectorAll('.autogifter-tier-pill');
