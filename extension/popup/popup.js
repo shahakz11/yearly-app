@@ -771,6 +771,22 @@
     var giftTrackerEditingNoteKey = null;
     var giftTrackerEditingTrackingKey = null;
     var giftTrackerFeedback = null;
+    var SENT_HISTORY_PAGE_SIZE = 10;
+    var sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+    var sentHistorySearchDebounceTimer = null;
+    var sentHistoryCacheRef = null;
+    var sentHistoryCache = null;
+    var lastSentHistoryRenderSignature = null;
+    var lastSentHistoryCardsEl = null;
+    var lastSentHistoryListEl = null;
+    var lastSentHistoryInputRef = null;
+    var SENT_HISTORY_FILTER_DEFS = [
+      { id: 'all', label: 'All' },
+      { id: 'ordered', label: 'Ordered' },
+      { id: 'shipped', label: 'Shipped' },
+      { id: 'delivered', label: 'Delivered' },
+      { id: 'thanked', label: 'Thanked' },
+    ];
     var loadedRecipientProfiles = {};
     var renderedProfileControllers = [];
     var activeDeliveryCountdownTimers = [];
@@ -793,8 +809,14 @@
     }
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('pagehide', clearDeliveryCountdownTimers);
-      window.addEventListener('unload', clearDeliveryCountdownTimers);
+      window.addEventListener('pagehide', function () {
+        clearDeliveryCountdownTimers();
+        clearSentHistorySearchDebounceTimer();
+      });
+      window.addEventListener('unload', function () {
+        clearDeliveryCountdownTimers();
+        clearSentHistorySearchDebounceTimer();
+      });
     }
     var NOTES_SAVE_DEBOUNCE_MS = 400;
     var SEARCH_DEBOUNCE_MS = 120;
@@ -813,6 +835,13 @@
       if (searchDebounceTimer) {
         clearTimeout(searchDebounceTimer);
         searchDebounceTimer = null;
+      }
+    }
+
+    function clearSentHistorySearchDebounceTimer() {
+      if (sentHistorySearchDebounceTimer) {
+        clearTimeout(sentHistorySearchDebounceTimer);
+        sentHistorySearchDebounceTimer = null;
       }
     }
 
@@ -3017,11 +3046,185 @@
       );
     }
 
+    function getNormalizedSentHistoryCache(rawItems) {
+      if (sentHistoryCacheRef === rawItems && sentHistoryCache !== null) {
+        return sentHistoryCache;
+      }
+      var items = [];
+      var haystacks = [];
+      var counts = {
+        all: rawItems.length,
+        ordered: 0,
+        shipped: 0,
+        delivered: 0,
+        thanked: 0,
+      };
+      for (var i = 0; i < rawItems.length; i++) {
+        var rec = rawItems[i];
+        var st = normalizePopupGiftStatus(rec && rec.status);
+        var normalized = Object.assign({}, rec, { status: st });
+        items.push(normalized);
+        if (typeof counts[st] === 'number') {
+          counts[st] += 1;
+        }
+        haystacks.push(
+          [
+            normalized.recipientName || '',
+            normalized.giftName || '',
+            normalized.brand || '',
+            normalized.thankYouNote || '',
+          ]
+            .join(' ')
+            .toLowerCase()
+        );
+      }
+      sentHistoryCacheRef = rawItems;
+      sentHistoryCache = {
+        items: items,
+        counts: counts,
+        haystacks: haystacks,
+      };
+      return sentHistoryCache;
+    }
+
+    function ensureSentHistoryFilterChips(chipsEl) {
+      if (!chipsEl) return [];
+      var existing =
+        typeof chipsEl.querySelectorAll === 'function'
+          ? chipsEl.querySelectorAll('.gift-tracker-filter-chip')
+          : [];
+      if (existing.length === SENT_HISTORY_FILTER_DEFS.length) {
+        return existing;
+      }
+      chipsEl.innerHTML = '';
+      var chipNodes = [];
+      SENT_HISTORY_FILTER_DEFS.forEach(function (def) {
+        var chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className =
+          'gift-tracker-filter-chip' + (giftTrackerStatusFilter === def.id ? ' active' : '');
+        chip.setAttribute('data-status-filter', def.id);
+        chip.setAttribute('aria-pressed', giftTrackerStatusFilter === def.id ? 'true' : 'false');
+        chip.textContent = def.label + ' (0)';
+        chip.addEventListener('click', function () {
+          clearSentHistorySearchDebounceTimer();
+          if (giftTrackerStatusFilter !== def.id) {
+            giftTrackerStatusFilter = def.id;
+            sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+          }
+          renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
+        });
+        chipsEl.appendChild(chip);
+        chipNodes.push(chip);
+      });
+      return chipNodes;
+    }
+
+    function updateSentHistoryFilterChips(chipsEl, counts) {
+      if (!chipsEl) return;
+      var chipNodes = ensureSentHistoryFilterChips(chipsEl);
+      for (var i = 0; i < SENT_HISTORY_FILTER_DEFS.length; i++) {
+        var def = SENT_HISTORY_FILTER_DEFS[i];
+        var chip = chipNodes[i];
+        if (!chip) continue;
+        var nextText = def.label + ' (' + counts[def.id] + ')';
+        if (chip.textContent !== nextText) {
+          chip.textContent = nextText;
+        }
+        var isActive = giftTrackerStatusFilter === def.id;
+        if (isActive && !chip.classList.contains('active')) {
+          chip.classList.add('active');
+        } else if (!isActive && chip.classList.contains('active')) {
+          chip.classList.remove('active');
+        }
+        var nextPressed = isActive ? 'true' : 'false';
+        if (chip.getAttribute('aria-pressed') !== nextPressed) {
+          chip.setAttribute('aria-pressed', nextPressed);
+        }
+      }
+    }
+
+    function buildSentHistoryRenderSignature(
+      visibleItems,
+      filteredCount,
+      counts,
+      normalizedQuery,
+      statusFilter,
+      visibleLimit
+    ) {
+      var list = Array.isArray(visibleItems) ? visibleItems : [];
+      var activeReg = String(getActiveRegion() || '');
+      var core = getCoreEngine();
+      var activePartnerIds = '';
+      if (core && typeof core.getActivePartners === 'function') {
+        try {
+          var partners = core.getActivePartners({
+            category: 'digital_gift_card',
+            region: activeReg,
+          });
+          if (Array.isArray(partners) && partners.length > 0) {
+            activePartnerIds = partners
+              .map(function (p) {
+                return p && p.id ? String(p.id) : '';
+              })
+              .join(',');
+          }
+        } catch (_) {}
+      }
+      var feedbackSig = giftTrackerFeedback
+        ? [
+            giftTrackerFeedback.key || '',
+            giftTrackerFeedback.message || '',
+            giftTrackerFeedback.isError ? '1' : '0',
+          ].join('\u001f')
+        : '';
+      var parts = [
+        String((counts && counts.all) || 0),
+        String((counts && counts.ordered) || 0),
+        String((counts && counts.shipped) || 0),
+        String((counts && counts.delivered) || 0),
+        String((counts && counts.thanked) || 0),
+        String(statusFilter || 'all'),
+        String(normalizedQuery || ''),
+        String(visibleLimit || SENT_HISTORY_PAGE_SIZE),
+        String(filteredCount || 0),
+        String(giftTrackerEditingNoteKey || ''),
+        String(giftTrackerEditingTrackingKey || ''),
+        feedbackSig,
+        activeReg,
+        activePartnerIds,
+      ];
+      for (var i = 0; i < list.length; i++) {
+        var entry = list[i] || {};
+        var entryKey = getGiftHistoryEntryKey(entry, i);
+        parts.push(
+          [
+            entryKey,
+            normalizePopupGiftStatus(entry.status),
+            entry.recipientName || '',
+            entry.giftName || '',
+            entry.brand || '',
+            entry.celebrationType || '',
+            entry.eventDate || '',
+            entry.timestamp != null ? String(entry.timestamp) : '',
+            entry.trackingUrl || '',
+            entry.thankYouNote || '',
+            entry.giftCode || '',
+            entry.reorderUrl || '',
+            entry.partnerId || '',
+          ].join('\u001f')
+        );
+      }
+      return parts.join('\u001e');
+    }
+
     function ensureSentHistoryContainers(listEl) {
       var controlsEl = listEl.querySelector('#sentHistoryControls');
       var searchInput = listEl.querySelector('#sentHistorySearch');
       var chipsEl = listEl.querySelector('#sentHistoryFilterChips');
       var cardsEl = listEl.querySelector('#sentHistoryCards');
+      var loadMoreContainer = listEl.querySelector('#sentHistoryLoadMoreContainer');
+      var loadMoreBtn = listEl.querySelector('#sentHistoryLoadMoreBtn');
 
       if (!controlsEl) {
         controlsEl = document.createElement('div');
@@ -3045,9 +3248,12 @@
         chipsEl.className = 'gift-tracker-filter-chips';
         chipsEl.setAttribute('role', 'group');
         chipsEl.setAttribute('aria-label', 'Filter sent gifts by status');
+        ensureSentHistoryFilterChips(chipsEl);
         controlsEl.appendChild(chipsEl);
 
         listEl.appendChild(controlsEl);
+      } else if (chipsEl) {
+        ensureSentHistoryFilterChips(chipsEl);
       }
 
       if (!cardsEl) {
@@ -3057,11 +3263,42 @@
         listEl.appendChild(cardsEl);
       }
 
+      if (!loadMoreContainer) {
+        loadMoreContainer = document.createElement('div');
+        loadMoreContainer.id = 'sentHistoryLoadMoreContainer';
+        loadMoreContainer.className = 'load-more-container sent-history-load-more hidden';
+
+        loadMoreBtn = document.createElement('button');
+        loadMoreBtn.type = 'button';
+        loadMoreBtn.id = 'sentHistoryLoadMoreBtn';
+        loadMoreBtn.className = 'btn-load-more sent-history-load-more-btn';
+        loadMoreBtn.textContent = 'Show more';
+        loadMoreContainer.appendChild(loadMoreBtn);
+        listEl.appendChild(loadMoreContainer);
+      }
+
       if (searchInput && !searchInput.dataset.trackerSearchBound) {
         searchInput.dataset.trackerSearchBound = 'true';
         searchInput.addEventListener('input', function () {
+          clearSentHistorySearchDebounceTimer();
           giftTrackerSearchQuery = String(searchInput.value || '');
-          renderSentGiftsHistory(loadedGiftHistory);
+          sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+          if (giftTrackerSearchQuery === '') {
+            renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
+          } else {
+            sentHistorySearchDebounceTimer = setTimeout(function () {
+              sentHistorySearchDebounceTimer = null;
+              renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
+            }, SEARCH_DEBOUNCE_MS);
+          }
+        });
+      }
+
+      if (loadMoreBtn && !loadMoreBtn.dataset.trackerLoadMoreBound) {
+        loadMoreBtn.dataset.trackerLoadMoreBound = 'true';
+        loadMoreBtn.addEventListener('click', function () {
+          sentHistoryVisibleLimit += SENT_HISTORY_PAGE_SIZE;
+          renderSentGiftsHistory(lastSentHistoryInputRef || loadedGiftHistory);
         });
       }
 
@@ -3070,6 +3307,8 @@
         searchInput: searchInput,
         chipsEl: chipsEl,
         cardsEl: cardsEl,
+        loadMoreContainer: loadMoreContainer,
+        loadMoreBtn: loadMoreBtn,
       };
     }
 
@@ -3125,30 +3364,41 @@
     }
 
     function renderSentGiftsHistory(historyList) {
-      if (typeof document === 'undefined') return;
+      if (typeof document === 'undefined') return false;
       var section = document.getElementById('sentHistorySection');
       var titleEl = document.getElementById('sentHistoryTitle');
       var listEl = document.getElementById('sentHistoryList');
-      if (!section || !titleEl || !listEl) return;
+      if (!section || !titleEl || !listEl) return false;
 
       var rawItems = Array.isArray(historyList) ? historyList : loadedGiftHistory;
-      var items = rawItems.map(function (rec) {
-        return Object.assign({}, rec, {
-          status: normalizePopupGiftStatus(rec && rec.status),
-        });
-      });
+      lastSentHistoryInputRef = rawItems;
+      var cached = getNormalizedSentHistoryCache(rawItems);
+      var items = cached.items;
+      var counts = cached.counts;
+      var haystacks = cached.haystacks;
 
-      titleEl.textContent = 'Sent Gifts History (' + items.length + ')';
+      var nextTitle = 'Sent Gifts History (' + items.length + ')';
+      if (titleEl.textContent !== nextTitle) {
+        titleEl.textContent = nextTitle;
+      }
 
       if (items.length === 0) {
         section.classList.add('hidden');
+        sentHistoryVisibleLimit = SENT_HISTORY_PAGE_SIZE;
+        lastSentHistoryRenderSignature = null;
+        lastSentHistoryCardsEl = null;
+        lastSentHistoryListEl = null;
         var existingCards = listEl.querySelector('#sentHistoryCards');
         if (existingCards) {
           existingCards.innerHTML = '';
         } else {
           listEl.innerHTML = '';
         }
-        return;
+        var existingLoadMore = listEl.querySelector('#sentHistoryLoadMoreContainer');
+        if (existingLoadMore) {
+          existingLoadMore.classList.add('hidden');
+        }
+        return true;
       }
 
       section.classList.remove('hidden');
@@ -3156,76 +3406,50 @@
       var searchInput = containers.searchInput;
       var chipsEl = containers.chipsEl;
       var cardsEl = containers.cardsEl;
+      var loadMoreContainer = containers.loadMoreContainer;
+      var loadMoreBtn = containers.loadMoreBtn;
 
       if (searchInput && searchInput.value !== giftTrackerSearchQuery) {
         searchInput.value = giftTrackerSearchQuery;
       }
 
-      // Compute accurate counts across all tracked gifts
-      var counts = {
-        all: items.length,
-        ordered: 0,
-        shipped: 0,
-        delivered: 0,
-        thanked: 0,
-      };
-      items.forEach(function (entry) {
-        var st = normalizePopupGiftStatus(entry.status);
-        if (typeof counts[st] === 'number') {
-          counts[st] += 1;
-        }
-      });
+      // Update persistent status filter chips in place
+      updateSentHistoryFilterChips(chipsEl, counts);
 
-      // Render status filter chips
-      if (chipsEl) {
-        chipsEl.innerHTML = '';
-        var filterDefs = [
-          { id: 'all', label: 'All' },
-          { id: 'ordered', label: 'Ordered' },
-          { id: 'shipped', label: 'Shipped' },
-          { id: 'delivered', label: 'Delivered' },
-          { id: 'thanked', label: 'Thanked' },
-        ];
-        filterDefs.forEach(function (def) {
-          var chip = document.createElement('button');
-          chip.type = 'button';
-          chip.className =
-            'gift-tracker-filter-chip' + (giftTrackerStatusFilter === def.id ? ' active' : '');
-          chip.setAttribute('data-status-filter', def.id);
-          chip.setAttribute('aria-pressed', giftTrackerStatusFilter === def.id ? 'true' : 'false');
-          chip.textContent = def.label + ' (' + counts[def.id] + ')';
-          chip.addEventListener('click', function () {
-            giftTrackerStatusFilter = def.id;
-            renderSentGiftsHistory(loadedGiftHistory);
-          });
-          chipsEl.appendChild(chip);
-        });
-      }
-
-      // Apply search and status filter
+      // Apply status and cached-haystack search filter
       var q = String(giftTrackerSearchQuery || '')
         .trim()
         .toLowerCase();
-      var filteredItems = items.filter(function (entry) {
-        var st = normalizePopupGiftStatus(entry.status);
-        if (giftTrackerStatusFilter !== 'all' && st !== giftTrackerStatusFilter) {
-          return false;
+      var filteredItems = [];
+      for (var i = 0; i < items.length; i++) {
+        var candidate = items[i];
+        if (giftTrackerStatusFilter !== 'all' && candidate.status !== giftTrackerStatusFilter) {
+          continue;
         }
-        if (q) {
-          var haystack = [
-            entry.recipientName || '',
-            entry.giftName || '',
-            entry.brand || '',
-            entry.thankYouNote || '',
-          ]
-            .join(' ')
-            .toLowerCase();
-          if (haystack.indexOf(q) === -1) {
-            return false;
-          }
+        if (q && haystacks[i].indexOf(q) === -1) {
+          continue;
         }
-        return true;
-      });
+        filteredItems.push(candidate);
+      }
+
+      var visibleItems = filteredItems.slice(0, sentHistoryVisibleLimit);
+      var nextSignature = buildSentHistoryRenderSignature(
+        visibleItems,
+        filteredItems.length,
+        counts,
+        q,
+        giftTrackerStatusFilter,
+        sentHistoryVisibleLimit
+      );
+
+      if (
+        lastSentHistoryRenderSignature !== null &&
+        nextSignature === lastSentHistoryRenderSignature &&
+        lastSentHistoryCardsEl === cardsEl &&
+        lastSentHistoryListEl === listEl
+      ) {
+        return false;
+      }
 
       cardsEl.innerHTML = '';
       if (filteredItems.length === 0) {
@@ -3233,10 +3457,21 @@
         emptyEl.className = 'gift-tracker-empty';
         emptyEl.textContent = 'No sent gifts match your filter.';
         cardsEl.appendChild(emptyEl);
-        return;
+        if (loadMoreContainer) {
+          loadMoreContainer.classList.add('hidden');
+        }
+        lastSentHistoryRenderSignature = nextSignature;
+        lastSentHistoryCardsEl = cardsEl;
+        lastSentHistoryListEl = listEl;
+        return true;
       }
 
-      filteredItems.forEach(function (entry, idx) {
+      var cardsFragment =
+        typeof document.createDocumentFragment === 'function'
+          ? document.createDocumentFragment()
+          : cardsEl;
+
+      visibleItems.forEach(function (entry, idx) {
         var entryKey = getGiftHistoryEntryKey(entry, idx);
         var status = normalizePopupGiftStatus(entry.status);
         var statusLabel = GIFT_TRACKER_STATUS_LABELS[status] || 'Ordered';
@@ -3544,8 +3779,28 @@
         footerRow.appendChild(undoBtn);
 
         card.appendChild(footerRow);
-        cardsEl.appendChild(card);
+        cardsFragment.appendChild(card);
       });
+
+      if (cardsFragment !== cardsEl) {
+        cardsEl.appendChild(cardsFragment);
+      }
+
+      if (loadMoreContainer && loadMoreBtn) {
+        if (filteredItems.length > visibleItems.length) {
+          var remaining = filteredItems.length - visibleItems.length;
+          var nextCount = Math.min(SENT_HISTORY_PAGE_SIZE, remaining);
+          loadMoreBtn.textContent = 'Show more (+' + nextCount + ' of ' + remaining + ')';
+          loadMoreContainer.classList.remove('hidden');
+        } else {
+          loadMoreContainer.classList.add('hidden');
+        }
+      }
+
+      lastSentHistoryRenderSignature = nextSignature;
+      lastSentHistoryCardsEl = cardsEl;
+      lastSentHistoryListEl = listEl;
+      return true;
     }
 
     function getCelebrationItemKey(item) {
@@ -12821,6 +13076,7 @@
       handleUndoAllRecentEdits: handleUndoAllRecentEdits,
       renderCelebrationCard: renderCelebrationCard,
       buildCelebrationsRenderSignature: buildCelebrationsRenderSignature,
+      buildSentHistoryRenderSignature: buildSentHistoryRenderSignature,
       renderCelebrationsPage: renderCelebrationsPage,
       renderSentGiftsHistory: renderSentGiftsHistory,
       refreshGiftHistory: refreshGiftHistory,
