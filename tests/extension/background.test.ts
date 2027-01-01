@@ -385,6 +385,47 @@ describe('Background Service Worker (extension/background.js)', () => {
       expect(env.chrome.windows._focusedWindowId).toBe(77);
     });
 
+    it('prioritizes the active Google Calendar tab in the current window before falling back to other tabs', async () => {
+      const queryCalls: any[] = [];
+      env.chrome.tabs.query = jest.fn((queryInfo: any, cb: (tabs: any[]) => void) => {
+        queryCalls.push(queryInfo);
+        if (queryInfo && queryInfo.active === true && queryInfo.currentWindow === true) {
+          cb([
+            {
+              id: 88,
+              windowId: 99,
+              active: true,
+              url: 'https://calendar.google.com/calendar/u/1/r',
+            },
+          ]);
+          return;
+        }
+        cb([
+          {
+            id: 42,
+            windowId: 77,
+            active: false,
+            url: 'https://calendar.google.com/calendar/u/0/r',
+          },
+          {
+            id: 88,
+            windowId: 99,
+            active: true,
+            url: 'https://calendar.google.com/calendar/u/1/r',
+          },
+        ]);
+      });
+
+      const tab = await bg.openOrFocusGoogleCalendar();
+      expect(queryCalls[0]).toEqual({
+        url: '*://calendar.google.com/*',
+        active: true,
+        currentWindow: true,
+      });
+      expect(tab).toEqual({ id: 88, active: true });
+      expect(env.chrome.windows._focusedWindowId).toBe(99);
+    });
+
     it('opens a new Google Calendar tab when none are open', async () => {
       env.chrome.tabs._mockTabs = [];
       const tab = await bg.openOrFocusGoogleCalendar();

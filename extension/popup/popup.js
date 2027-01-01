@@ -11080,6 +11080,33 @@
       var sync = syncData || {};
       var events = Array.isArray(sync.events) ? sync.events : [];
       var totalCount = events.length;
+
+      if (sync.source === 'dom_tab') {
+        var tabLabel = sync.usedActiveTab ? 'active Google Calendar tab' : 'Google Calendar tab';
+        if (totalCount === 0) {
+          return '✓ Synced from ' + tabLabel + ' · No celebrations found on open tab.';
+        }
+        var addedCount = typeof sync.addedCount === 'number' ? sync.addedCount : 0;
+        var detailParts = [];
+        if (addedCount > 0) {
+          detailParts.push(addedCount + ' new');
+        }
+        if (sync.mergedWithCache) {
+          detailParts.push('merged with cached calendar');
+        }
+        var detailSuffix =
+          detailParts.length > 0 ? ' (' + detailParts.join(', ') + ')' : ' refreshed';
+        return (
+          '✓ Synced from ' +
+          tabLabel +
+          ' · ' +
+          totalCount +
+          ' celebration' +
+          (totalCount === 1 ? '' : 's') +
+          detailSuffix
+        );
+      }
+
       var windowDays = normalizeWindowDays(sync.syncWindowDays || fallbackDays);
       var calendarsScanned =
         typeof sync.calendarsScanned === 'number' && sync.calendarsScanned >= 0
@@ -11201,8 +11228,13 @@
             }
             renderCelebrationsPageIfChanged();
             setStatusPill('cached', 'Showing cached celebrations');
+            var noCalendarTab = Boolean(res.noCalendarTabOpen || syncData.noCalendarTabOpen);
             var reasonSummary = summarizeSyncError(syncError);
-            var warningText = 'Showing cached celebrations. Live sync failed: ' + reasonSummary;
+            var warningText = noCalendarTab
+              ? 'Showing cached celebrations. No Google Calendar tab is open — open calendar.google.com or reconnect to refresh. (' +
+                reasonSummary +
+                ')'
+              : 'Showing cached celebrations. Live sync failed: ' + reasonSummary;
             renderSyncFeedbackBanner('warning', warningText, true);
           } else {
             if (syncSource !== 'dom_tab') {
@@ -11246,14 +11278,12 @@
               setStatusPill('connected');
               renderAccountSection();
             } else {
-              setStatusPill(
-                isGoogleAuthorized ? 'connected' : 'cached',
-                isGoogleAuthorized
-                  ? connectedAccountEmail
-                    ? 'Connected as ' + connectedAccountEmail
-                    : 'Google Calendar connected'
-                  : 'Scanned from open Google Calendar tab'
-              );
+              lastSyncTimestamp = res.lastSyncedAt || syncData.lastSyncedAt || Date.now();
+              var domTabPillText =
+                res.usedActiveTab || syncData.usedActiveTab
+                  ? 'Synced from active Calendar tab'
+                  : 'Synced from Google Calendar tab';
+              setStatusPill(isGoogleAuthorized ? 'connected' : 'cached', domTabPillText);
             }
 
             updateSyncProgress({
@@ -11283,6 +11313,7 @@
         } else {
           hideSyncProgress();
           var rawErr = (res && res.error) || '';
+          var noTabOpenErr = Boolean(res && res.noCalendarTabOpen);
           var authFailed = isAuthFailureError(rawErr);
           if (authFailed) {
             isGoogleAuthorized = false;
@@ -11292,7 +11323,12 @@
             authFailed ? 'sync_error' : loadedCelebrations.length > 0 ? 'cached' : 'sync_error'
           );
           var syncErrSummary = summarizeSyncError(rawErr);
-          renderSyncFeedbackBanner('error', 'Live sync failed: ' + syncErrSummary, true, {
+          var errorBannerMsg = noTabOpenErr
+            ? 'Live sync failed: ' +
+              syncErrSummary +
+              ' No Google Calendar tab is open — open calendar.google.com to scan your calendar.'
+            : 'Live sync failed: ' + syncErrSummary;
+          renderSyncFeedbackBanner('error', errorBannerMsg, true, {
             isReconnect: authFailed,
             actionLabel: authFailed ? 'Reconnect' : 'Retry Sync',
           });

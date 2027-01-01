@@ -4487,4 +4487,229 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       if (!popupPage.isClosed()) await popupPage.close();
     }
   });
+
+  test('Calendar tab sync merges DOM-scanned celebrations with dated OAuth cache, preserves OAuth dates, prioritizes active Calendar tab, and surfaces no-tab feedback', async () => {
+    const stubPopupAuth = () => {
+      const g = globalThis as any;
+      if (g.chrome && g.chrome.identity) {
+        Object.defineProperty(g.chrome.identity, 'getAuthToken', {
+          configurable: true,
+          writable: true,
+          value: (_opts: unknown, cb?: (token: string) => void) => {
+            if (typeof cb === 'function') cb('dom-tab-merge-oauth-token');
+            return Promise.resolve({ token: 'dom-tab-merge-oauth-token' });
+          },
+        });
+      }
+    };
+
+    // Fail OAuth API requests with 503 so sync exercises the Calendar DOM tab fallback path
+    calendarApiMock = () => ({
+      status: 503,
+      body: { error: { code: 503, message: 'Service Unavailable' } },
+    });
+    await stubServiceWorkerAuthToken('dom-tab-merge-oauth-token');
+
+    let backgroundCalPage: any = null;
+    let activeCalPage: any = null;
+    let popupPage: any = null;
+    let popupWindowId: number | null = null;
+
+    try {
+      // Close any leftover calendar tabs from previous tests and seed dated OAuth cache
+      const [sw] = context.serviceWorkers();
+      await sw.evaluate(async () => {
+        const g = globalThis as any;
+        const existingCalTabs = await new Promise<any[]>((resolve) =>
+          g.chrome.tabs.query({ url: '*://calendar.google.com/*' }, (tabs: any[]) =>
+            resolve(tabs || [])
+          )
+        );
+        for (const t of existingCalTabs) {
+          if (t && t.id != null) {
+            await new Promise<void>((resolve) => g.chrome.tabs.remove(t.id, () => resolve()));
+          }
+        }
+        await new Promise<void>((resolve) => g.chrome.storage.local.clear(() => resolve()));
+        await new Promise<void>((resolve) => g.chrome.storage.sync.clear(() => resolve()));
+        await new Promise<void>((resolve) =>
+          g.chrome.storage.local.set(
+            {
+              autogifter_cached_celebrations: [
+                {
+                  id: 'evt-offscreen-alice',
+                  recipientName: 'Alice',
+                  celebrationType: 'birthday',
+                  occasionCategory: 'birthday',
+                  rawTitle: "Alice's Birthday",
+                  date: '2027-02-14',
+                  daysUntil: 44,
+                  source: 'oauth',
+                  calendarId: 'primary',
+                  hasYearlyLinks: true,
+                },
+                {
+                  id: 'evt-sarah-bday',
+                  recipientName: 'Sarah',
+                  celebrationType: 'birthday',
+                  occasionCategory: 'birthday',
+                  rawTitle: "Sarah's Birthday",
+                  date: '2027-01-15',
+                  daysUntil: 14,
+                  source: 'oauth',
+                  calendarId: 'primary',
+                  hasYearlyLinks: true,
+                },
+              ],
+            },
+            () => resolve()
+          )
+        );
+      });
+
+      // 1. Open background Calendar tab (tabs[0]) with a distinct chip ("BackgroundOnly")
+      backgroundCalPage = await context.newPage();
+      await backgroundCalPage.goto('https://calendar.google.com/calendar/u/0/r', {
+        waitUntil: 'domcontentloaded',
+      });
+      await expect(backgroundCalPage.locator('[data-eventid="evt-sarah-bday"]')).toHaveAttribute(
+        'data-yearly-badge',
+        'true',
+        { timeout: 8000 }
+      );
+      await backgroundCalPage.evaluate(() => {
+        const cell = document.getElementById('dynamicDayCell');
+        if (!cell) return;
+        const chip = document.createElement('div');
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', 'evt-bg-tab-only');
+        const span = document.createElement('span');
+        span.className = 'event-title';
+        span.textContent = "BgOnly's Birthday 🎂";
+        chip.appendChild(span);
+        cell.appendChild(chip);
+      });
+
+      // 2. Open a second Google Calendar tab, make it active, and add an undated DOM chip ("Maya")
+      activeCalPage = await context.newPage();
+      await activeCalPage.goto('https://calendar.google.com/calendar/u/1/r', {
+        waitUntil: 'domcontentloaded',
+      });
+      await expect(activeCalPage.locator('[data-eventid="evt-sarah-bday"]')).toHaveAttribute(
+        'data-yearly-badge',
+        'true',
+        { timeout: 8000 }
+      );
+      await activeCalPage.evaluate(() => {
+        const cell = document.getElementById('dynamicDayCell');
+        if (!cell) return;
+        const chip = document.createElement('div');
+        chip.setAttribute('role', 'button');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', 'evt-maya-active-dom');
+        const span = document.createElement('span');
+        span.className = 'event-title';
+        span.textContent = "Maya's Birthday 🎂";
+        chip.appendChild(span);
+        cell.appendChild(chip);
+      });
+      await expect(activeCalPage.locator('[data-eventid="evt-maya-active-dom"]')).toHaveAttribute(
+        'data-yearly-badge',
+        'true',
+        { timeout: 8000 }
+      );
+      await activeCalPage.bringToFront();
+
+      // 3. Open popup in a separate popup window so activeCalPage stays active: true in the main window
+      const popupPagePromise = context.waitForEvent('page', { timeout: 10000 });
+      popupWindowId = await sw.evaluate(
+        (extId) =>
+          new Promise<number | null>((resolve) => {
+            const g = globalThis as any;
+            g.chrome.windows.create(
+              {
+                url: `chrome-extension://${extId}/popup/popup.html`,
+                type: 'popup',
+                width: 440,
+                height: 700,
+              },
+              (win: any) => resolve(win && win.id != null ? win.id : null)
+            );
+          }),
+        extensionId
+      );
+      popupPage = await popupPagePromise;
+      await popupPage.waitForLoadState('domcontentloaded');
+      await popupPage.evaluate(stubPopupAuth);
+      await popupPage.setViewportSize({ width: 420, height: 680 });
+
+      // Trigger manual sync from popup
+      await popupPage.locator('#syncAllEventsBtn').click();
+      await expect(popupPage.locator('#syncFeedback')).toBeVisible({ timeout: 10000 });
+      await expect(popupPage.locator('#syncFeedback')).toHaveClass(/success/);
+      await expect(popupPage.locator('#syncFeedback')).toContainText(
+        'Synced from active Google Calendar tab'
+      );
+
+      // Verify persisted cache merged new DOM chips from active tab while preserving OAuth dates
+      const mergedCache = await sw.evaluate(
+        () =>
+          new Promise<any[]>((resolve) => {
+            const g = globalThis as any;
+            g.chrome.storage.local.get(['autogifter_cached_celebrations'], (res: any) =>
+              resolve(res.autogifter_cached_celebrations || [])
+            );
+          })
+      );
+      const alice = mergedCache.find((e: any) => e.id === 'evt-offscreen-alice');
+      const sarah = mergedCache.find((e: any) => e.id === 'evt-sarah-bday');
+      const maya = mergedCache.find((e: any) => e.id === 'evt-maya-active-dom');
+      const bgOnly = mergedCache.find((e: any) => e.id === 'evt-bg-tab-only');
+
+      expect(alice).toMatchObject({ date: '2027-02-14', source: 'oauth' });
+      expect(sarah).toMatchObject({ date: '2027-01-15', daysUntil: 14, source: 'oauth' });
+      expect(sarah.dateSource).not.toBe('dom_unknown');
+      expect(maya).toMatchObject({
+        id: 'evt-maya-active-dom',
+        recipientName: 'Maya',
+        date: null,
+        dateSource: 'dom_unknown',
+        source: 'dom',
+      });
+      // Active Calendar tab was prioritized over background tabs[0]
+      expect(bgOnly).toBeUndefined();
+
+      // 4. Close both Calendar tabs and trigger sync again to verify clear "no Calendar tab open" feedback
+      await activeCalPage.close();
+      await backgroundCalPage.close();
+      await popupPage.locator('#syncAllEventsBtn').click();
+      await expect(popupPage.locator('#syncFeedback')).toBeVisible({ timeout: 10000 });
+      await expect(popupPage.locator('#syncFeedback')).toContainText(
+        'No Google Calendar tab is open'
+      );
+    } finally {
+      calendarApiMock = null;
+      await stubServiceWorkerAuthToken(null);
+      if (popupWindowId != null) {
+        const [sw] = context.serviceWorkers();
+        if (sw) {
+          await sw
+            .evaluate(
+              (winId) =>
+                new Promise<void>((resolve) => {
+                  const g = globalThis as any;
+                  g.chrome.windows.remove(winId, () => resolve());
+                }),
+              popupWindowId
+            )
+            .catch(() => {});
+        }
+      }
+      if (popupPage && !popupPage.isClosed()) await popupPage.close().catch(() => {});
+      if (activeCalPage && !activeCalPage.isClosed()) await activeCalPage.close().catch(() => {});
+      if (backgroundCalPage && !backgroundCalPage.isClosed())
+        await backgroundCalPage.close().catch(() => {});
+    }
+  });
 });
