@@ -275,6 +275,11 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       global as any
     ).AutoGifterGreetingShareProfileUI = require('../../extension/shared/greetingShareProfileUI.js');
 
+    delete require.cache[require.resolve('../../extension/shared/floralControlsUI.js')];
+    (
+      global as any
+    ).AutoGifterFloralControlsUI = require('../../extension/shared/floralControlsUI.js');
+
     delete require.cache[require.resolve('../../extension/storage.js')];
     storage = require('../../extension/storage.js');
     (global as any).AutoGifterStorage = storage;

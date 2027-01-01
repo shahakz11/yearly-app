@@ -24,6 +24,8 @@
     "web:css:watch": "node scripts/build-docs-css.mjs --watch",
     "sync:docs:chrome": "node scripts/sync-docs-chrome.mjs",
     "sync:sitemap": "node scripts/sync-sitemap.mjs",
+    "gsc:submit-sitemap": "node scripts/gsc-sitemap-monitor.mjs submit",
+    "gsc:inspect": "node scripts/gsc-sitemap-monitor.mjs inspect",
     "verify:docs": "node scripts/verify-docs.mjs",
     "verify:docs:parity": "node scripts/verify-docs-parity.mjs",
     "lint": "eslint . --max-warnings 0",
