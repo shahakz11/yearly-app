@@ -201,6 +201,21 @@ export function shortScopeName(scopeUri) {
   return String(scopeUri || '').replace(/^https:\/\/www\.googleapis\.com\/auth\//, '');
 }
 
+export function extractReferencedSourcePaths(markdown) {
+  const paths = new Set();
+  const backtickRe = /`([^`\r\n]+)`/g;
+  let match;
+  while ((match = backtickRe.exec(String(markdown || ''))) !== null) {
+    const raw = match[1].trim();
+    if (!raw || /[{}\s*?]/.test(raw)) continue;
+    const normalized = raw.replace(/[#:]L?\d+(?:-L?\d+)?$/i, '');
+    if (/^(?:gas|shared)\/[A-Za-z0-9._/-]+$/.test(normalized) && !normalized.endsWith('/')) {
+      paths.add(normalized);
+    }
+  }
+  return [...paths];
+}
+
 export function extractTableFirstColumnByAriaLabel(html, ariaLabel) {
   const escapedLabel = ariaLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regionRe = new RegExp(
@@ -782,6 +797,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       typeof extManifest.version === 'string' ? extManifest.version.trim() : '';
 
     const extPermissions = Array.isArray(extManifest.permissions) ? extManifest.permissions : [];
+    const extOptionalPermissions = Array.isArray(extManifest.optional_permissions)
+      ? extManifest.optional_permissions
+      : [];
     const extScopes = Array.isArray(extManifest.oauth2?.scopes) ? extManifest.oauth2.scopes : [];
     const extHostPermissions = Array.isArray(extManifest.host_permissions)
       ? extManifest.host_permissions
@@ -810,11 +828,14 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
           ...extPermissions.filter(
             (p) => !new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(extCol)
           ),
+          ...extOptionalPermissions.filter(
+            (p) => !new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(extCol)
+          ),
           ...extScopes.map(shortScopeName).filter((s) => !extCol.includes(s)),
         ];
         if (missingExtItems.length === 0) {
           pass(
-            `docs/llms-full.txt: Chrome Extension permissions & scopes match extension/manifest.json (${extPermissions.length} permissions, ${extScopes.length} scopes)`
+            `docs/llms-full.txt: Chrome Extension permissions & scopes match extension/manifest.json (${extPermissions.length} permissions, ${extOptionalPermissions.length} optional permissions, ${extScopes.length} scopes)`
           );
         } else {
           fail(
@@ -891,7 +912,12 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       if (!documentedExtItems) {
         fail('docs/privacy.html: missing Google Chrome Extension Manifest V3 Permissions table');
       } else {
-        const expectedExtItems = [...extPermissions, ...extScopes, ...extHostPermissions];
+        const expectedExtItems = [
+          ...extPermissions,
+          ...extOptionalPermissions,
+          ...extScopes,
+          ...extHostPermissions,
+        ];
         const expectedExtSet = new Set(expectedExtItems);
         const docExtSet = new Set(documentedExtItems);
         const missingExt = expectedExtItems.filter((item) => !docExtSet.has(item));
@@ -900,7 +926,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
 
         if (missingExt.length === 0 && extraExt.length === 0 && !hasDuplicates) {
           pass(
-            `docs/privacy.html: Section 3.2 matches all ${expectedExtItems.length} permissions, OAuth scopes, and host permissions in extension/manifest.json`
+            `docs/privacy.html: Section 3.2 matches all ${expectedExtItems.length} permissions, optional permissions, OAuth scopes, and host permissions in extension/manifest.json`
           );
         } else {
           const details = [];
@@ -924,7 +950,12 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       if (!sec4Match) {
         fail('marketing-kit/cws-store-listing.md: missing Section 4 Manifest V3 Permission table');
       } else {
-        const expectedExtItems = [...extPermissions, ...extScopes, ...extHostPermissions];
+        const expectedExtItems = [
+          ...extPermissions,
+          ...extOptionalPermissions,
+          ...extScopes,
+          ...extHostPermissions,
+        ];
         const expectedExtSet = new Set(expectedExtItems);
         const cwsEntries = [
           ...new Set(
@@ -953,7 +984,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       }
     }
 
-    // 6e. marketing-kit/gwm-store-listing.md Section 1 App Title & Section 4/5 GAS OAuth scope parity
+    // 6e. Marketplace review docs parity (marketing-kit/gwm-store-listing.md & internal-docs/OAUTH_SCOPE_JUSTIFICATION.md)
     const gwmListingPath = path.join(repoRoot, 'marketing-kit', 'gwm-store-listing.md');
     if (fs.existsSync(gwmListingPath)) {
       const gwmMarkdown = fs.readFileSync(gwmListingPath, 'utf8');
@@ -1126,6 +1157,38 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
             `marketing-kit/gwm-store-listing.md: Section 5 declared scope count matches gas/appsscript.json (${gasScopes.length})`
           );
         }
+      }
+    }
+
+    const marketplaceReviewDocs = [
+      'marketing-kit/gwm-store-listing.md',
+      'internal-docs/OAUTH_SCOPE_JUSTIFICATION.md',
+    ];
+    for (const relDocPath of marketplaceReviewDocs) {
+      const docPath = path.join(repoRoot, relDocPath);
+      if (!fs.existsSync(docPath)) {
+        continue;
+      }
+      const docContent = fs.readFileSync(docPath, 'utf8');
+      const staleHits = STALE_SYNC_PATTERNS.filter(({ pattern }) => pattern.test(docContent)).map(
+        ({ name }) => name
+      );
+      if (staleHits.length === 0) {
+        pass(`${relDocPath}: contains no stale 30-day sync window claims`);
+      } else {
+        fail(`${relDocPath}: contains stale sync claim(s): ${staleHits.join(', ')}`);
+      }
+
+      const referencedPaths = extractReferencedSourcePaths(docContent);
+      const missingPaths = referencedPaths.filter(
+        (refPath) => !fs.existsSync(path.join(repoRoot, refPath))
+      );
+      if (missingPaths.length === 0) {
+        pass(
+          `${relDocPath}: all ${referencedPaths.length} referenced gas/ and shared/ source path(s) exist`
+        );
+      } else {
+        fail(`${relDocPath}: references missing source file path(s): ${missingPaths.join(', ')}`);
       }
     }
   }

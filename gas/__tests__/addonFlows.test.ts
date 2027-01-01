@@ -3,6 +3,7 @@ import {
   resetGasGlobals,
   MockCacheService,
   MockCalendarAdvancedService,
+  MockLockService,
   MockPropertiesService,
   MockSession,
 } from './mocks/GasMocks';
@@ -4473,6 +4474,136 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(eventGetProjected.conferenceData).toBeUndefined();
       expect(eventGetProjected.attachments).toBeUndefined();
       expect(descProjected).toEqual({ description: fullSharedEvent.description });
+    });
+  });
+
+  describe('findCalendarEvent 404 probe miss log downgrade', () => {
+    it('isCalendarNotFoundError classifies 404 objects, error messages, and plain strings while rejecting non-404 errors', () => {
+      expect(AddOn.isCalendarNotFoundError(null)).toBe(false);
+      expect(AddOn.isCalendarNotFoundError(undefined)).toBe(false);
+      expect(AddOn.isCalendarNotFoundError({ code: 404 })).toBe(true);
+      expect(AddOn.isCalendarNotFoundError({ details: { code: 404 } })).toBe(true);
+      expect(AddOn.isCalendarNotFoundError(new Error('Event evt_1 not found in calendar c1'))).toBe(
+        true
+      );
+      expect(AddOn.isCalendarNotFoundError(new Error('No such event'))).toBe(true);
+      expect(AddOn.isCalendarNotFoundError(new Error('Resource has been deleted'))).toBe(true);
+      expect(AddOn.isCalendarNotFoundError(new Error('Event does not exist'))).toBe(true);
+      expect(
+        AddOn.isCalendarNotFoundError(
+          'GoogleJsonResponseException: API call to calendar.events.get failed with error: 404'
+        )
+      ).toBe(true);
+      expect(AddOn.isCalendarNotFoundError(new Error('500 Internal Server Error'))).toBe(false);
+      expect(AddOn.isCalendarNotFoundError(new Error('429 Rate Limit Exceeded'))).toBe(false);
+      expect(AddOn.isCalendarNotFoundError(new Error('403 Forbidden: usageLimits'))).toBe(false);
+    });
+
+    it('makes 0 LockService.getUserLock calls and 0 AUTOGIFTER_HEALTH_LOGS writes on a 10-calendar 3-variant fallback match', () => {
+      for (let i = 2; i <= 10; i++) {
+        MockCalendarAdvancedService.addCalendar({
+          id: `cal_${i}`,
+          summary: `Calendar ${i}`,
+          accessRole: 'owner',
+        });
+      }
+      // Match only on calendar 10 with the 3rd ID variant (base ID before '_')
+      MockCalendarAdvancedService.addEvent('cal_10', {
+        id: 'evt10',
+        summary: "Nora's Birthday",
+        start: { date: '2026-10-15' },
+        end: { date: '2026-10-16' },
+      });
+
+      const getUserLockSpy = jest.spyOn(MockLockService, 'getUserLock');
+      const setPropertySpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'setProperty');
+      try {
+        const found = AddOn.findCalendarEvent('primary', 'evt10_20261015@google.com');
+        expect(found).not.toBeNull();
+        expect(found.id).toBe('evt10');
+        expect(found._calendarId).toBe('cal_10');
+        expect(found._calendar?.id).toBe('cal_10');
+        expect(getUserLockSpy).not.toHaveBeenCalled();
+        expect(MockLockService.getUserLock().tryLockCalls).toBe(0);
+        expect(
+          setPropertySpy.mock.calls.filter((c) => c[0] === 'AUTOGIFTER_HEALTH_LOGS')
+        ).toHaveLength(0);
+        expect(
+          MockPropertiesService.getUserProperties().getProperty('AUTOGIFTER_HEALTH_LOGS')
+        ).toBeNull();
+      } finally {
+        getUserLockSpy.mockRestore();
+        setPropertySpy.mockRestore();
+      }
+    });
+
+    it('writes exactly 1 summary WARN health log entry on a total miss across 10 calendars with 3 ID variants', () => {
+      for (let i = 2; i <= 10; i++) {
+        MockCalendarAdvancedService.addCalendar({
+          id: `cal_${i}`,
+          summary: `Calendar ${i}`,
+          accessRole: 'owner',
+        });
+      }
+
+      const getUserLockSpy = jest.spyOn(MockLockService, 'getUserLock');
+      const setPropertySpy = jest.spyOn(MockPropertiesService.getUserProperties(), 'setProperty');
+      try {
+        const found = AddOn.findCalendarEvent('primary', 'missing10_20261015@google.com');
+        expect(found).toBeNull();
+        expect(getUserLockSpy).toHaveBeenCalledTimes(1);
+        expect(MockLockService.getUserLock().tryLockCalls).toBe(1);
+        expect(
+          setPropertySpy.mock.calls.filter((c) => c[0] === 'AUTOGIFTER_HEALTH_LOGS')
+        ).toHaveLength(1);
+
+        const raw = MockPropertiesService.getUserProperties().getProperty('AUTOGIFTER_HEALTH_LOGS');
+        expect(raw).toBeTruthy();
+        const logs = JSON.parse(raw!);
+        expect(logs).toHaveLength(1);
+        expect(logs[0].severity).toBe('WARN');
+        expect(logs[0].component).toBe('AddOn:findCalendarEvent');
+        expect(logs[0].message).toContain('Could not resolve event with ID:');
+        expect(logs[0].message).toContain('10 calendar(s)');
+      } finally {
+        getUserLockSpy.mockRestore();
+        setPropertySpy.mockRestore();
+      }
+    });
+
+    it('still persists WARN health logs for non-404 API errors and re-throws authorization errors', () => {
+      const eventsGetSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'get')
+        .mockImplementation(() => {
+          throw new Error('403 Forbidden: usageLimits');
+        });
+      try {
+        const found = AddOn.findCalendarEvent('primary', 'evt_non_404');
+        expect(found).toBeNull();
+        const raw = MockPropertiesService.getUserProperties().getProperty('AUTOGIFTER_HEALTH_LOGS');
+        expect(raw).toBeTruthy();
+        const logs = JSON.parse(raw!);
+        // 1 WARN from the non-404 probe failure + 1 summary WARN for unresolved event
+        expect(logs.length).toBeGreaterThanOrEqual(2);
+        expect(
+          logs.some((l: any) => l.severity === 'WARN' && l.message.includes('403 Forbidden'))
+        ).toBe(true);
+      } finally {
+        eventsGetSpy.mockRestore();
+      }
+
+      const authSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'get')
+        .mockImplementation(() => {
+          throw new Error('Authorization is required to perform that action.');
+        });
+      try {
+        expect(() => AddOn.findCalendarEvent('primary', 'evt_auth_err')).toThrow(
+          /Authorization is required/
+        );
+      } finally {
+        authSpy.mockRestore();
+      }
     });
   });
 

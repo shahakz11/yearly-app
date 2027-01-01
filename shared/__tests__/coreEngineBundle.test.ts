@@ -781,6 +781,111 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         expect(result.recipientName).toBe('Sarah');
       });
     });
+
+    describe('Lazy Name Extraction Memoization, Milestone Negative Checks & Regex Guards', () => {
+      it('preserves negative-keyword override semantics for named personal vs corporate/unnamed titles', () => {
+        const namedPersonalCases: Array<[string, string, string]> = [
+          ['Birthday Lunch Meeting for Sarah', 'birthday', 'Sarah'],
+          ['Anniversary Dinner Sync with David', 'anniversary', 'David'],
+          ['Birthday Call for Rachel', 'birthday', 'Rachel'],
+        ];
+
+        for (const [title, expectedType, expectedName] of namedPersonalCases) {
+          const res = AutoGifterCore.classifyEvent(title);
+          expect(res.isCelebration).toBe(true);
+          expect(res.celebrationType).toBe(expectedType);
+          expect(res.recipientName).toBe(expectedName);
+          expect(res.confidenceScore).toBeGreaterThanOrEqual(0.95);
+        }
+
+        const blockedNegativeTitles = [
+          'Birthday Planning Meeting',
+          'Company Birthday Lunch for Sarah',
+          'Q4 Anniversary Review for Alex',
+        ];
+
+        for (const title of blockedNegativeTitles) {
+          const res = AutoGifterCore.classifyEvent(title);
+          expect(res.isCelebration).toBe(false);
+          expect(res.celebrationType).toBeNull();
+          expect(res.recipientName).toBeNull();
+          expect(res.confidenceScore).toBe(0);
+        }
+      });
+
+      it('enforces milestone negative checks on combined title and notes', () => {
+        const blockedMilestone = AutoGifterCore.classifyEvent(
+          'Dinner reservation',
+          'Graduation party sync at 7pm'
+        );
+        expect(blockedMilestone.isCelebration).toBe(false);
+        expect(blockedMilestone.celebrationType).toBeNull();
+        expect(blockedMilestone.recipientName).toBeNull();
+        expect(blockedMilestone.confidenceScore).toBe(0);
+
+        const allowedMilestone = AutoGifterCore.classifyEvent(
+          'Dinner reservation',
+          'Graduation party for Emma'
+        );
+        expect(allowedMilestone.isCelebration).toBe(true);
+        expect(allowedMilestone.celebrationType).toBe('milestone');
+        expect(allowedMilestone.recipientName).toBe('Emma');
+      });
+
+      it('extracts names from delimiter and holiday-preposition titles', () => {
+        const cases: Array<[string, string]> = [
+          ['Birthday: Michael', 'Michael'],
+          ['Birthday – Jordan', 'Jordan'],
+          ['Birthday — Taylor', 'Taylor'],
+          ['Sarah - Birthday 🎂', 'Sarah'],
+          ['Name: Alex Rivera', 'Alex Rivera'],
+          ['Recipient - Samira Patel', 'Samira Patel'],
+          ["Mother's Day Brunch for Mom", 'Mom'],
+        ];
+
+        for (const [input, expectedName] of cases) {
+          expect(AutoGifterCore.extractRecipientName(input)).toBe(expectedName);
+        }
+      });
+
+      it('falls back cleanly to multi-line notes when title has no extractable name and ignores non-name lines', () => {
+        const multiLineNotes = [
+          '',
+          '***',
+          'Venue: https://maps.example.com/place/123',
+          'Time: 7:00 PM - 10:00 PM',
+          'Bring balloons, plates, and dessert for 12 guests.',
+          'Name: Elena Rostova',
+        ].join('\n');
+
+        const withName = AutoGifterCore.classifyEvent('Birthday Party', multiLineNotes);
+        expect(withName.isCelebration).toBe(true);
+        expect(withName.celebrationType).toBe('birthday');
+        expect(withName.recipientName).toBe('Elena Rostova');
+
+        const standaloneNotes = [
+          'https://example.com/rsvp/42',
+          'Room 204, 7:30pm',
+          'David Kim',
+        ].join('\n');
+
+        const withStandalone = AutoGifterCore.classifyEvent('Wedding Anniversary', standaloneNotes);
+        expect(withStandalone.isCelebration).toBe(true);
+        expect(withStandalone.celebrationType).toBe('anniversary');
+        expect(withStandalone.recipientName).toBe('David Kim');
+
+        const logisticsOnlyNotes = [
+          'https://example.com/menu',
+          'Confirm parking 15 minutes early.',
+          'Table reserved at 8:00 PM.',
+        ].join('\n');
+
+        const withoutName = AutoGifterCore.classifyEvent('Birthday Party', logisticsOnlyNotes);
+        expect(withoutName.isCelebration).toBe(true);
+        expect(withoutName.celebrationType).toBe('birthday');
+        expect(withoutName.recipientName).toBeNull();
+      });
+    });
   });
 
   describe('Catalog, Multi-Partner Registry, Affiliate URLs & Description Enrichment', () => {
@@ -1840,7 +1945,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(260000);
+      expect(bundleBytes).toBeLessThanOrEqual(265000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);

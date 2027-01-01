@@ -90,6 +90,7 @@ export function validateManifestDisclosureParity(inputs: {
   gasManifest: { oauthScopes?: string[] };
   extensionManifest: {
     permissions?: string[];
+    optional_permissions?: string[];
     oauth2?: { scopes?: string[] };
     host_permissions?: string[];
   };
@@ -103,6 +104,7 @@ export function validateManifestDisclosureParity(inputs: {
 
   const extensionManifestEntries = sortedUnique([
     ...(inputs.extensionManifest.permissions || []),
+    ...(inputs.extensionManifest.optional_permissions || []),
     ...(inputs.extensionManifest.oauth2?.scopes || []),
     ...(inputs.extensionManifest.host_permissions || []),
   ]);
