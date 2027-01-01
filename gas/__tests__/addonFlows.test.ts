@@ -3403,6 +3403,140 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(missingResp.navigation.updateCard).toBeDefined();
       expect(missingResp.navigation.updateCard.header.subtitle).not.toContain("Alex's Celebration");
     });
+
+    it('filters upcoming celebrations in onSyncAllCelebrations by saved relationship and interest tag and supports clearing filters', () => {
+      const futureIso = (daysAhead: number) => {
+        const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+        return d.toISOString().slice(0, 10);
+      };
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_elena',
+        summary: "Elena Vance's Birthday",
+        start: { date: futureIso(5) },
+        end: { date: futureIso(6) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_marcus',
+        summary: "Marcus Chen's Birthday",
+        start: { date: futureIso(10) },
+        end: { date: futureIso(11) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_gas_filter_daniel',
+        summary: "Daniel Vance's Anniversary",
+        start: { date: futureIso(15) },
+        end: { date: futureIso(16) },
+      });
+
+      AddOn.saveGasRecipientProfile('Elena Vance', {
+        relationship: 'family',
+        tags: ['orchids', 'travel'],
+      });
+      AddOn.saveGasRecipientProfile('Marcus Chen', {
+        relationship: 'client',
+        tags: ['coffee'],
+      });
+      AddOn.saveGasRecipientProfile('Daniel Vance', {
+        relationship: 'family',
+        tags: ['coffee', 'orchids'],
+      });
+
+      // Pure helper verification
+      const profilesMap = JSON.parse(
+        MockPropertiesService.getUserProperties().getProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY) ||
+          '{}'
+      );
+      expect(AddOn.collectGasAvailableProfileTags(profilesMap)).toEqual([
+        'coffee',
+        'orchids',
+        'travel',
+      ]);
+
+      // Unfiltered sync renders all 3 celebrations plus Relationship & Tag dropdowns in the unified filter toolbar
+      const initialResp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '365' } });
+      const initialCard = initialResp.navigation.pushCard;
+      const listSection = initialCard.sections[1];
+      expect(listSection.widgets).toHaveLength(3);
+
+      const toolbarSection = initialCard.sections[0];
+      expect(toolbarSection).toBeDefined();
+      const relSelect = toolbarSection.widgets.find(
+        (w: any) => w.fieldName === 'celebrationRelationshipFilter'
+      );
+      const tagSelect = toolbarSection.widgets.find(
+        (w: any) => w.fieldName === 'celebrationTagFilter'
+      );
+      expect(relSelect).toBeDefined();
+      expect(tagSelect).toBeDefined();
+      expect(tagSelect.items.map((i: any) => i.value)).toEqual([
+        'all',
+        'coffee',
+        'orchids',
+        'travel',
+      ]);
+
+      // Filter via cached onFilterSyncResults by relationship=family AND tag=coffee -> matches Daniel Vance only
+      const filteredResp = AddOn.onFilterSyncResults({
+        parameters: {
+          syncWindowDays: '365',
+          pageOffset: '0',
+        },
+        commonEventObject: {
+          formInputs: {
+            celebrationRelationshipFilter: { stringInputs: { value: ['family'] } },
+            celebrationTagFilter: { stringInputs: { value: ['coffee'] } },
+          },
+        },
+      });
+      const filteredCard = filteredResp.navigation.updateCard;
+      expect(filteredCard.sections[1].widgets).toHaveLength(1);
+      expect(filteredCard.sections[1].widgets[0].text).toContain('Daniel Vance');
+
+      // Search via #tag query also indexes saved recipient profile tags
+      const tagSearchResp = AddOn.onFilterSyncResults({
+        commonEventObject: {
+          formInputs: {
+            syncSearchQuery: { stringInputs: { value: ['#travel'] } },
+          },
+        },
+      });
+      expect(tagSearchResp.navigation.updateCard.sections[1].widgets).toHaveLength(1);
+      expect(tagSearchResp.navigation.updateCard.sections[1].widgets[0].text).toContain(
+        'Elena Vance'
+      );
+
+      // Reset button restores all 3 celebrations
+      const resetResp = AddOn.onResetSyncFilters({});
+      expect(resetResp.navigation.updateCard.sections[1].widgets).toHaveLength(3);
+
+      // onSyncAllCelebrations pagination also honors relationship/tag filters and clearCelebrationFilters
+      const pagedFilteredResp = AddOn.onSyncAllCelebrations({
+        parameters: {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: '365',
+          pageOffset: '0',
+          celebrationRelationshipFilter: 'family',
+          celebrationTagFilter: 'coffee',
+        },
+      });
+      expect(pagedFilteredResp.navigation.updateCard.sections[1].widgets).toHaveLength(1);
+      expect(pagedFilteredResp.navigation.updateCard.sections[1].widgets[0].text).toContain(
+        'Daniel Vance'
+      );
+
+      const clearedResp = AddOn.onSyncAllCelebrations({
+        parameters: {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: '365',
+          pageOffset: '0',
+          clearCelebrationFilters: 'true',
+        },
+      });
+      expect(clearedResp.navigation.updateCard.sections[1].widgets).toHaveLength(3);
+    });
   });
 
   describe('Add-on Error Recovery, Sync Pagination & Gift Tracker Cancel Stack', () => {

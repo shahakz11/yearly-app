@@ -681,6 +681,9 @@
     var cachedCelebrationsRef = null;
     var cachedGiftHistoryRef = loadedGiftHistory;
     var cachedIgnoredEventsRef = null;
+    var recipientProfilesVersion = 0;
+    var cachedRecipientProfilesRef = loadedRecipientProfiles;
+    var cachedRecipientProfilesVersion = -1;
 
     function clearSearchDebounceTimer() {
       if (searchDebounceTimer) {
@@ -696,16 +699,34 @@
       cachedCelebrationsRef = loadedCelebrations;
       cachedGiftHistoryRef = loadedGiftHistory;
       cachedIgnoredEventsRef = ignoredEventsList;
+      cachedRecipientProfilesRef = loadedRecipientProfiles;
+      cachedRecipientProfilesVersion = recipientProfilesVersion;
     }
 
     function ensureCelebrationCacheFresh() {
       if (
         cachedCelebrationsRef !== loadedCelebrations ||
         cachedGiftHistoryRef !== loadedGiftHistory ||
-        cachedIgnoredEventsRef !== ignoredEventsList
+        cachedIgnoredEventsRef !== ignoredEventsList ||
+        cachedRecipientProfilesRef !== loadedRecipientProfiles ||
+        cachedRecipientProfilesVersion !== recipientProfilesVersion
       ) {
         invalidateCelebrationLookupCache();
       }
+    }
+
+    function normalizeFilterTagValue(rawTag) {
+      return String(rawTag || '')
+        .trim()
+        .replace(/^#+/, '')
+        .toLowerCase();
+    }
+
+    function getCelebrationRecipientProfile(item) {
+      if (!item || typeof item !== 'object') return null;
+      var candidateName = item.recipientName || item.title || '';
+      if (!candidateName) return null;
+      return getLoadedRecipientProfile(candidateName);
     }
 
     function getCelebrationSearchHaystack(item) {
@@ -714,12 +735,31 @@
       if (celebrationHaystackCache && celebrationHaystackCache.has(item)) {
         return celebrationHaystackCache.get(item);
       }
+      var profile = getCelebrationRecipientProfile(item);
+      var profileRelationship =
+        profile && typeof profile.relationship === 'string' ? profile.relationship : '';
+      var profileNotes = profile && typeof profile.notes === 'string' ? profile.notes : '';
+      var profileTagsText = '';
+      if (profile && Array.isArray(profile.tags) && profile.tags.length > 0) {
+        var tagParts = [];
+        for (var ti = 0; ti < profile.tags.length; ti++) {
+          var normalizedTag = normalizeFilterTagValue(profile.tags[ti]);
+          if (normalizedTag) {
+            tagParts.push(normalizedTag);
+            tagParts.push('#' + normalizedTag);
+          }
+        }
+        profileTagsText = tagParts.join(' ');
+      }
       var haystack = [
         item.recipientName || '',
         item.rawTitle || '',
         item.title || '',
         item.celebrationType || '',
         item.calendarName || '',
+        profileRelationship,
+        profileTagsText,
+        profileNotes,
       ]
         .join(' ')
         .toLowerCase();
@@ -727,6 +767,67 @@
         celebrationHaystackCache.set(item, haystack);
       }
       return haystack;
+    }
+
+    function matchesCelebrationSearchQuery(item, rawQuery) {
+      var query = String(rawQuery || '')
+        .trim()
+        .toLowerCase();
+      if (!query) return true;
+      if (!item || typeof item !== 'object') return false;
+
+      if (query.indexOf('#') === -1) {
+        return getCelebrationSearchHaystack(item).indexOf(query) !== -1;
+      }
+
+      var rawTokens = query.split(/\s+/);
+      var hashTagTokens = [];
+      var textTokens = [];
+      for (var i = 0; i < rawTokens.length; i++) {
+        var tok = rawTokens[i];
+        if (!tok) continue;
+        if (tok.charAt(0) === '#') {
+          var cleanedTag = normalizeFilterTagValue(tok);
+          if (cleanedTag) {
+            hashTagTokens.push(cleanedTag);
+          }
+        } else {
+          textTokens.push(tok);
+        }
+      }
+
+      if (hashTagTokens.length > 0) {
+        var profile = getCelebrationRecipientProfile(item);
+        var savedTags =
+          profile && Array.isArray(profile.tags)
+            ? profile.tags.map(normalizeFilterTagValue).filter(Boolean)
+            : [];
+        if (savedTags.length === 0) {
+          return false;
+        }
+        for (var h = 0; h < hashTagTokens.length; h++) {
+          var wantedTag = hashTagTokens[h];
+          var tagMatched = false;
+          for (var s = 0; s < savedTags.length; s++) {
+            if (savedTags[s] === wantedTag || savedTags[s].indexOf(wantedTag) !== -1) {
+              tagMatched = true;
+              break;
+            }
+          }
+          if (!tagMatched) {
+            return false;
+          }
+        }
+      }
+
+      if (textTokens.length > 0) {
+        var remainingQuery = textTokens.join(' ');
+        if (getCelebrationSearchHaystack(item).indexOf(remainingQuery) === -1) {
+          return false;
+        }
+      }
+
+      return true;
     }
 
     function getDismissedSearchHaystack(entry) {
@@ -2442,6 +2543,7 @@
           var profiles = await storage.listRecipientProfiles();
           loadedRecipientProfiles =
             profiles && typeof profiles === 'object' && !Array.isArray(profiles) ? profiles : {};
+          markRecipientProfilesMutated(false);
         }
       } catch (_) {}
       refreshDataBackupSection();
@@ -2453,6 +2555,7 @@
         nextProfilesMap && typeof nextProfilesMap === 'object' && !Array.isArray(nextProfilesMap)
           ? nextProfilesMap
           : {};
+      markRecipientProfilesMutated(true);
       for (var i = 0; i < renderedProfileControllers.length; i++) {
         var ctrl = renderedProfileControllers[i];
         if (!ctrl || !ctrl.recipientKey) continue;
@@ -4621,6 +4724,7 @@
             }
           }
           loadedRecipientProfiles[recipientProfileKey] = nextProfile;
+          markRecipientProfilesMutated(true);
           syncCardHeaderCustomLeadPill(nextProfile.reminderDays);
           var notifySaved =
             typeof onSaved === 'function'
@@ -4640,6 +4744,7 @@
                 .then(function (saved) {
                   if (saved) {
                     loadedRecipientProfiles[recipientProfileKey] = saved;
+                    markRecipientProfilesMutated(true);
                     syncCardHeaderCustomLeadPill(saved.reminderDays);
                   }
                   notifySaved();
@@ -5011,6 +5116,7 @@
                   .then(function (fetched) {
                     if (fetched) {
                       loadedRecipientProfiles[recipientProfileKey] = fetched;
+                      markRecipientProfilesMutated(true);
                       applyExternalProfile(fetched);
                     }
                   })
@@ -7231,6 +7337,8 @@
     var isGoogleAuthorized = false;
     var activeStatusFilter = 'upcoming';
     var activeOccasionFilter = 'all';
+    var activeRelationshipFilter = 'all';
+    var activeTagFilters = [];
     var searchQuery = '';
     var ignoredEventsList = [];
     var undoToastTimer = null;
@@ -7285,6 +7393,10 @@
         .toLowerCase();
       var status = String(activeStatusFilter || 'upcoming').toLowerCase();
       var occasion = String(activeOccasionFilter || 'all').toLowerCase();
+      var relationship = String(activeRelationshipFilter || 'all').toLowerCase();
+      var selectedTags = Array.isArray(activeTagFilters)
+        ? activeTagFilters.map(normalizeFilterTagValue).filter(Boolean)
+        : [];
 
       if (status === 'dismissed') {
         var dismissedEntries = Array.isArray(ignoredEventsList) ? ignoredEventsList : [];
@@ -7384,7 +7496,7 @@
         });
       }
 
-      if (!query && occasion === 'all') {
+      if (!query && occasion === 'all' && relationship === 'all' && selectedTags.length === 0) {
         return candidates;
       }
 
@@ -7393,13 +7505,189 @@
         if (occasion !== 'all' && getOccasionFilterBucket(item) !== occasion) {
           return false;
         }
+        if (relationship !== 'all') {
+          var relProfile = getCelebrationRecipientProfile(item);
+          var itemRel =
+            relProfile && typeof relProfile.relationship === 'string'
+              ? relProfile.relationship.trim().toLowerCase()
+              : '';
+          if (itemRel !== relationship) {
+            return false;
+          }
+        }
+        if (selectedTags.length > 0) {
+          var tagProfile = getCelebrationRecipientProfile(item);
+          var itemTags =
+            tagProfile && Array.isArray(tagProfile.tags)
+              ? tagProfile.tags.map(normalizeFilterTagValue).filter(Boolean)
+              : [];
+          if (itemTags.length === 0) {
+            return false;
+          }
+          for (var tIdx = 0; tIdx < selectedTags.length; tIdx++) {
+            if (itemTags.indexOf(selectedTags[tIdx]) === -1) {
+              return false;
+            }
+          }
+        }
         if (query) {
-          if (getCelebrationSearchHaystack(item).indexOf(query) === -1) {
+          if (!matchesCelebrationSearchQuery(item, query)) {
             return false;
           }
         }
         return true;
       });
+    }
+
+    function collectAvailableProfileTags() {
+      var seen = {};
+      var tags = [];
+      if (!loadedRecipientProfiles || typeof loadedRecipientProfiles !== 'object') {
+        return tags;
+      }
+      var keys = Object.keys(loadedRecipientProfiles);
+      for (var i = 0; i < keys.length; i++) {
+        var profile = loadedRecipientProfiles[keys[i]];
+        if (!profile || !Array.isArray(profile.tags)) continue;
+        for (var j = 0; j < profile.tags.length; j++) {
+          var normalized = normalizeFilterTagValue(profile.tags[j]);
+          if (normalized && !seen[normalized]) {
+            seen[normalized] = true;
+            tags.push(normalized);
+          }
+        }
+      }
+      tags.sort();
+      return tags;
+    }
+
+    function updateRelationshipFilterChips() {
+      if (typeof document === 'undefined') return;
+      var group = document.getElementById('relationshipFilterChips');
+      if (!group || typeof group.querySelectorAll !== 'function') return;
+      var chips = group.querySelectorAll('.relationship-filter-chip');
+      for (var i = 0; i < chips.length; i++) {
+        var chipRel = String((chips[i].dataset && chips[i].dataset.relationship) || 'all');
+        var isActive = chipRel === activeRelationshipFilter;
+        if (isActive) {
+          chips[i].classList.add('active');
+          chips[i].setAttribute('aria-pressed', 'true');
+        } else {
+          chips[i].classList.remove('active');
+          chips[i].setAttribute('aria-pressed', 'false');
+        }
+      }
+      updateActiveFilterBadge();
+    }
+
+    function updateTagFilterChips() {
+      if (typeof document === 'undefined') return;
+      var group = document.getElementById('tagFilterChips');
+      if (!group || typeof group.querySelectorAll !== 'function') return;
+      var chips = group.querySelectorAll('.tag-filter-chip');
+      for (var i = 0; i < chips.length; i++) {
+        var chipTag = normalizeFilterTagValue(chips[i].dataset && chips[i].dataset.tag);
+        var isActive = chipTag && activeTagFilters.indexOf(chipTag) !== -1;
+        if (isActive) {
+          chips[i].classList.add('active');
+          chips[i].setAttribute('aria-pressed', 'true');
+        } else {
+          chips[i].classList.remove('active');
+          chips[i].setAttribute('aria-pressed', 'false');
+        }
+      }
+      updateActiveFilterBadge();
+    }
+
+    function renderTagFilterChips() {
+      var availableTags = collectAvailableProfileTags();
+      if (activeTagFilters.length > 0) {
+        activeTagFilters = activeTagFilters.filter(function (tag) {
+          return availableTags.indexOf(tag) !== -1;
+        });
+      }
+      if (typeof document === 'undefined') return availableTags;
+      var groupWrap = document.getElementById('tagFilterGroup');
+      var container = document.getElementById('tagFilterChips');
+      var isDismissedView = String(activeStatusFilter || 'upcoming').toLowerCase() === 'dismissed';
+      if (!container) {
+        if (groupWrap) {
+          if (availableTags.length === 0 || isDismissedView) {
+            groupWrap.classList.add('hidden');
+          } else {
+            groupWrap.classList.remove('hidden');
+          }
+        }
+        return availableTags;
+      }
+      if (groupWrap) {
+        if (availableTags.length === 0 || isDismissedView) {
+          groupWrap.classList.add('hidden');
+        } else {
+          groupWrap.classList.remove('hidden');
+        }
+      }
+      container.innerHTML = '';
+      for (var i = 0; i < availableTags.length; i++) {
+        (function (tagValue) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          var isSelected = activeTagFilters.indexOf(tagValue) !== -1;
+          chip.className = isSelected ? 'tag-filter-chip active' : 'tag-filter-chip';
+          if (chip.dataset) chip.dataset.tag = tagValue;
+          chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+          chip.textContent = '#' + tagValue;
+          chip.addEventListener('click', function () {
+            toggleTagFilter(tagValue);
+          });
+          container.appendChild(chip);
+        })(availableTags[i]);
+      }
+      updateActiveFilterBadge();
+      return availableTags;
+    }
+
+    function setRelationshipFilter(relationship) {
+      var normalized = String(relationship || 'all')
+        .trim()
+        .toLowerCase();
+      activeRelationshipFilter = normalized || 'all';
+      currentLimit = PAGE_SIZE;
+      updateRelationshipFilterChips();
+      renderCelebrationsPage(false, 'immediate');
+    }
+
+    function toggleTagFilter(rawTag) {
+      var normalized = normalizeFilterTagValue(rawTag);
+      if (!normalized) return;
+      var idx = activeTagFilters.indexOf(normalized);
+      if (idx === -1) {
+        activeTagFilters = activeTagFilters.concat([normalized]);
+      } else {
+        activeTagFilters = activeTagFilters.filter(function (t) {
+          return t !== normalized;
+        });
+      }
+      currentLimit = PAGE_SIZE;
+      updateTagFilterChips();
+      renderCelebrationsPage(false, 'immediate');
+    }
+
+    function getActiveRelationshipFilter() {
+      return activeRelationshipFilter;
+    }
+
+    function getActiveTagFilters() {
+      return activeTagFilters.slice();
+    }
+
+    function markRecipientProfilesMutated(shouldRerender) {
+      recipientProfilesVersion += 1;
+      invalidateCelebrationLookupCache();
+      renderTagFilterChips();
+      if (shouldRerender) {
+        renderCelebrationsPageIfChanged();
+      }
     }
 
     function updateStatusFilterChips() {
@@ -7466,13 +7754,21 @@
       if (typeof document === 'undefined') return;
       var badge = document.getElementById('activeFilterCountBadge');
       var toggleBtn = document.getElementById('filterDrawerToggleBtn');
-      var count = 0;
+      var drawerClearBtn = document.getElementById('drawerClearFiltersBtn');
+      var facetFilterCount = 0;
       if (activeStatusFilter && activeStatusFilter !== 'upcoming') {
-        count += 1;
+        facetFilterCount += 1;
       }
       if (activeOccasionFilter && activeOccasionFilter !== 'all') {
-        count += 1;
+        facetFilterCount += 1;
       }
+      if (activeRelationshipFilter && activeRelationshipFilter !== 'all') {
+        facetFilterCount += 1;
+      }
+      if (Array.isArray(activeTagFilters) && activeTagFilters.length > 0) {
+        facetFilterCount += activeTagFilters.length;
+      }
+      var count = facetFilterCount;
       var core = null;
       try {
         core = getCoreEngine();
@@ -7499,12 +7795,21 @@
           toggleBtn.classList.remove('has-active-filters');
         }
       }
+      if (drawerClearBtn) {
+        if (facetFilterCount > 0) {
+          drawerClearBtn.classList.remove('hidden');
+        } else {
+          drawerClearBtn.classList.add('hidden');
+        }
+      }
     }
 
     function resetCelebrationFilters(shouldAnnounce) {
       clearSearchDebounceTimer();
       activeStatusFilter = 'upcoming';
       activeOccasionFilter = 'all';
+      activeRelationshipFilter = 'all';
+      activeTagFilters = [];
       searchQuery = '';
       currentLimit = PAGE_SIZE;
       if (typeof document !== 'undefined') {
@@ -7513,6 +7818,8 @@
       }
       updateStatusFilterChips();
       updateOccasionFilterChips();
+      updateRelationshipFilterChips();
+      updateTagFilterChips();
       updateActiveFilterBadge();
       renderCelebrationsPage(false, shouldAnnounce ? 'immediate' : undefined);
     }
@@ -7860,6 +8167,8 @@
         String(currentLimit),
         String(activeStatusFilter || ''),
         String(activeOccasionFilter || ''),
+        String(activeRelationshipFilter || ''),
+        Array.isArray(activeTagFilters) ? activeTagFilters.join(',') : '',
         hasSearchQueryFlag ? '1' : '0',
         String(activeBudgetFilter || ''),
         String(activeSortOrder || ''),
@@ -8015,6 +8324,7 @@
       var emptyFilterState = document.getElementById('emptyFilterState');
       var celebrationsFilters = document.getElementById('celebrationsFilters');
       var occasionFilterChips = document.getElementById('occasionFilterChips');
+      var relationshipFilterGroup = document.getElementById('relationshipFilterGroup');
       var welcomeCard = document.getElementById('welcomeCard');
       var syncAllEventsBtn = document.getElementById('syncAllEventsBtn');
       var toggleQuickAddBtn = document.getElementById('toggleQuickAddBtn');
@@ -8130,6 +8440,14 @@
           occasionFilterChips.classList.remove('hidden');
         }
       }
+      if (relationshipFilterGroup) {
+        if (isDismissedView) {
+          relationshipFilterGroup.classList.add('hidden');
+        } else {
+          relationshipFilterGroup.classList.remove('hidden');
+        }
+      }
+      renderTagFilterChips();
 
       if (filteredCelebrations.length === 0) {
         clearDeliveryCountdownTimers();
@@ -8141,9 +8459,12 @@
         var hasSearchQuery = Boolean(String(searchQuery || '').trim());
         var hasOccasionFilter =
           !isDismissedView && String(activeOccasionFilter || 'all').toLowerCase() !== 'all';
+        var hasRelationshipFilter =
+          !isDismissedView && String(activeRelationshipFilter || 'all').toLowerCase() !== 'all';
+        var hasTagFilter = !isDismissedView && activeTagFilters.length > 0;
         var emptyConfig = updateEmptyFilterState(
           normalizedStatus,
-          hasSearchQuery || hasOccasionFilter
+          hasSearchQuery || hasOccasionFilter || hasRelationshipFilter || hasTagFilter
         );
         if (budgetFilterBar) budgetFilterBar.classList.add('hidden');
         if (welcomeCard) welcomeCard.classList.add('hidden');
@@ -9539,10 +9860,37 @@
       }
       updateOccasionFilterChips();
 
+      var relationshipFilterChips = document.getElementById('relationshipFilterChips');
+      if (
+        relationshipFilterChips &&
+        typeof relationshipFilterChips.querySelectorAll === 'function'
+      ) {
+        var relChipBtns = relationshipFilterChips.querySelectorAll('.relationship-filter-chip');
+        for (var relChipIdx = 0; relChipIdx < relChipBtns.length; relChipIdx++) {
+          (function (chipBtn) {
+            if (chipBtn.dataset && chipBtn.dataset.relationshipBound) return;
+            if (chipBtn.dataset) chipBtn.dataset.relationshipBound = 'true';
+            chipBtn.addEventListener('click', function () {
+              setRelationshipFilter((chipBtn.dataset && chipBtn.dataset.relationship) || 'all');
+            });
+          })(relChipBtns[relChipIdx]);
+        }
+      }
+      updateRelationshipFilterChips();
+      renderTagFilterChips();
+
       var clearFiltersBtn = document.getElementById('clearFiltersBtn');
       if (clearFiltersBtn && !clearFiltersBtn.dataset.clearBound) {
         clearFiltersBtn.dataset.clearBound = 'true';
         clearFiltersBtn.addEventListener('click', function () {
+          resetCelebrationFilters(true);
+        });
+      }
+
+      var drawerClearFiltersBtn = document.getElementById('drawerClearFiltersBtn');
+      if (drawerClearFiltersBtn && !drawerClearFiltersBtn.dataset.clearBound) {
+        drawerClearFiltersBtn.dataset.clearBound = 'true';
+        drawerClearFiltersBtn.addEventListener('click', function () {
           resetCelebrationFilters(true);
         });
       }
@@ -11718,6 +12066,13 @@
       setStatusPill: setStatusPill,
       summarizeSyncError: summarizeSyncError,
       getOccasionFilterBucket: getOccasionFilterBucket,
+      getCelebrationSearchHaystack: getCelebrationSearchHaystack,
+      matchesCelebrationSearchQuery: matchesCelebrationSearchQuery,
+      collectAvailableProfileTags: collectAvailableProfileTags,
+      setRelationshipFilter: setRelationshipFilter,
+      toggleTagFilter: toggleTagFilter,
+      getActiveRelationshipFilter: getActiveRelationshipFilter,
+      getActiveTagFilters: getActiveTagFilters,
       getFilteredCelebrations: getFilteredCelebrations,
       resetCelebrationFilters: resetCelebrationFilters,
       handleDismissCelebration: handleDismissCelebration,

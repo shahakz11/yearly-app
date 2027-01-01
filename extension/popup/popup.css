@@ -4456,13 +4456,50 @@ textarea:focus-visible,
   gap: 4px;
 }
 
+.filter-drawer-group.hidden {
+  display: none !important;
+}
+
 .filter-drawer-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 6px;
   border-top: 1px solid var(--popup-surface-muted, #f1f5f9);
+}
+
+.filter-drawer-region-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.btn-drawer-clear-filters {
+  flex: 0 0 auto;
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--popup-accent-text, #be123c);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.btn-drawer-clear-filters:hover {
+  background: var(--popup-accent-surface, #fff1f2);
+  color: var(--popup-accent-text, #be123c);
+}
+
+.btn-drawer-clear-filters.hidden {
+  display: none !important;
 }
 
 .filter-drawer-label {
@@ -4506,7 +4543,9 @@ textarea:focus-visible,
   color: #ffffff;
 }
 
-.occasion-filter-chips {
+.occasion-filter-chips,
+.relationship-filter-chips,
+.tag-filter-chips {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -4514,11 +4553,15 @@ textarea:focus-visible,
   padding-bottom: 2px;
 }
 
-.occasion-filter-chips.hidden {
+.occasion-filter-chips.hidden,
+.relationship-filter-chips.hidden,
+.tag-filter-chips.hidden {
   display: none !important;
 }
 
-.occasion-filter-chip {
+.occasion-filter-chip,
+.relationship-filter-chip,
+.tag-filter-chip {
   flex: 0 0 auto;
   appearance: none;
   display: inline-flex;
@@ -4538,12 +4581,16 @@ textarea:focus-visible,
   transition: all 0.15s ease;
 }
 
-.occasion-filter-chip:hover {
+.occasion-filter-chip:hover,
+.relationship-filter-chip:hover,
+.tag-filter-chip:hover {
   background: var(--popup-surface-muted);
   border-color: #94a3b8;
 }
 
-.occasion-filter-chip.active {
+.occasion-filter-chip.active,
+.relationship-filter-chip.active,
+.tag-filter-chip.active {
   background: var(--yearly-rose-primary, #e11d48);
   border-color: var(--yearly-rose-primary, #e11d48);
   color: #ffffff;
@@ -4551,6 +4598,9 @@ textarea:focus-visible,
 
 .status-filter-chip:focus-visible,
 .occasion-filter-chip:focus-visible,
+.relationship-filter-chip:focus-visible,
+.tag-filter-chip:focus-visible,
+.btn-drawer-clear-filters:focus-visible,
 .card-dismiss-btn:focus-visible,
 .card-snooze-btn:focus-visible,
 .btn-unsnooze-card:focus-visible,
@@ -5621,20 +5671,35 @@ textarea:focus-visible,
     color: #ffffff;
   }
 
-  .occasion-filter-chip {
+  .occasion-filter-chip,
+  .relationship-filter-chip,
+  .tag-filter-chip {
     background: var(--popup-surface);
     border-color: var(--popup-border-strong);
     color: var(--popup-text-secondary);
   }
 
-  .occasion-filter-chip:hover {
+  .occasion-filter-chip:hover,
+  .relationship-filter-chip:hover,
+  .tag-filter-chip:hover {
     background: var(--popup-surface-muted);
   }
 
-  .occasion-filter-chip.active {
+  .occasion-filter-chip.active,
+  .relationship-filter-chip.active,
+  .tag-filter-chip.active {
     background: var(--yearly-rose-primary, #e11d48);
     border-color: var(--yearly-rose-primary, #e11d48);
     color: #ffffff;
+  }
+
+  .btn-drawer-clear-filters {
+    color: #fda4af;
+  }
+
+  .btn-drawer-clear-filters:hover {
+    background: rgba(225, 29, 72, 0.22);
+    color: #fecdd3;
   }
 
   .card-dismiss-btn {

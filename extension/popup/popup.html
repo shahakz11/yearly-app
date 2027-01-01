@@ -462,8 +462,8 @@
               type="search"
               id="celebrationSearchInput"
               class="celebration-search-input"
-              placeholder="Search celebrations or names..."
-              aria-label="Search celebrations or names"
+              placeholder="Search names, #tags, or notes..."
+              aria-label="Search celebrations, #tags, or notes"
               autocomplete="off"
             />
             <span id="celebrationCount" class="celebration-count" data-testid="celebration-count" title="Upcoming celebrations">0</span>
@@ -481,7 +481,7 @@
           </button>
         </div>
 
-        <!-- Collapsible Filter Tray (Status, Occasion, Region) -->
+        <!-- Collapsible Filter Tray (Status, Occasion, Relationship, Tags, Region) -->
         <div id="filterDrawerPanel" class="filter-drawer-panel hidden" role="region" aria-label="Filter celebrations">
           <div class="filter-drawer-group">
             <span class="filter-drawer-label">Status</span>
@@ -504,12 +504,30 @@
               <button type="button" class="occasion-filter-chip" data-occasion="holiday" aria-pressed="false">Holiday</button>
             </div>
           </div>
-          <div class="filter-drawer-row">
-            <span class="filter-drawer-label">Recipient Region</span>
-            <div class="popup-region-toggle" role="group" aria-label="Recipient region">
-              <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true"><span aria-hidden="true">🇺🇸🇨🇦</span> US &amp; Canada</button>
-              <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> International</button>
+          <div id="relationshipFilterGroup" class="filter-drawer-group">
+            <span class="filter-drawer-label">Relationship</span>
+            <div id="relationshipFilterChips" class="relationship-filter-chips" role="group" aria-label="Filter by relationship">
+              <button type="button" class="relationship-filter-chip active" data-relationship="all" aria-pressed="true">All</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="friend" aria-pressed="false">Friend</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="family" aria-pressed="false">Family</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="partner" aria-pressed="false">Partner</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="colleague" aria-pressed="false">Colleague</button>
+              <button type="button" class="relationship-filter-chip" data-relationship="client" aria-pressed="false">Client</button>
             </div>
+          </div>
+          <div id="tagFilterGroup" class="filter-drawer-group hidden">
+            <span class="filter-drawer-label">Tags</span>
+            <div id="tagFilterChips" class="tag-filter-chips" role="group" aria-label="Filter by interest tags"></div>
+          </div>
+          <div class="filter-drawer-row">
+            <div class="filter-drawer-region-wrap">
+              <span class="filter-drawer-label">Recipient Region</span>
+              <div class="popup-region-toggle" role="group" aria-label="Recipient region">
+                <button type="button" id="regionUSBtn" class="popup-region-btn active" data-region="US" aria-pressed="true"><span aria-hidden="true">🇺🇸🇨🇦</span> US &amp; Canada</button>
+                <button type="button" id="regionGlobalBtn" class="popup-region-btn" data-region="GLOBAL" aria-pressed="false"><span aria-hidden="true">🌍</span> International</button>
+              </div>
+            </div>
+            <button type="button" id="drawerClearFiltersBtn" class="btn-drawer-clear-filters hidden">Clear filters</button>
           </div>
         </div>
       </div>
