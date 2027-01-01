@@ -17,6 +17,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     (
       global as any
     ).AutoGifterGreetingShareProfileUI = require('../../extension/shared/greetingShareProfileUI.js');
+    delete require.cache[require.resolve('../../extension/shared/floralControlsUI.js')];
+    (
+      global as any
+    ).AutoGifterFloralControlsUI = require('../../extension/shared/floralControlsUI.js');
     delete require.cache[require.resolve('../../extension/content/dialogController.js')];
     (
       global as any
