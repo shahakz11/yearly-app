@@ -26,6 +26,47 @@
   function () {
     'use strict';
 
+    var facetsBodyIdCounter = 0;
+
+    function escapeAttrValue(val) {
+      return String(val || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"');
+    }
+
+    function isNodeInside(container, node) {
+      if (!container || !node) return false;
+      if (typeof container.contains === 'function') {
+        try {
+          return container.contains(node);
+        } catch (_) {}
+      }
+      var cur = node;
+      while (cur) {
+        if (cur === container) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+
+    function getActiveElementForNode(node, shadowRoot) {
+      if (shadowRoot && shadowRoot.activeElement) {
+        return shadowRoot.activeElement;
+      }
+      if (node && typeof node.getRootNode === 'function') {
+        try {
+          var root = node.getRootNode();
+          if (root && root.activeElement) {
+            return root.activeElement;
+          }
+        } catch (_) {}
+      }
+      if (typeof document !== 'undefined' && document.activeElement) {
+        return document.activeElement;
+      }
+      return null;
+    }
+
     var FALLBACK_FLORAL_FACET_OPTIONS = {
       categories: [
         { value: 'bouquet', label: 'Bouquets' },
@@ -309,13 +350,20 @@
       var facetsWrap = document.createElement('div');
       facetsWrap.className = clsFacetsWrap;
 
+      var facetsBodyId =
+        typeof opts.facetsBodyId === 'string' && opts.facetsBodyId.trim()
+          ? opts.facetsBodyId.trim()
+          : 'autogifter-facets-body-' + ++facetsBodyIdCounter;
+
       var facetsToggle = document.createElement('button');
       facetsToggle.type = 'button';
       facetsToggle.className = clsFacetsToggle;
       facetsToggle.setAttribute('aria-expanded', 'false');
+      facetsToggle.setAttribute('aria-controls', facetsBodyId);
       facetsWrap.appendChild(facetsToggle);
 
       var facetsBody = document.createElement('div');
+      facetsBody.id = facetsBodyId;
       facetsBody.className = clsFacetsBody + ' ' + hiddenClass;
       facetsWrap.appendChild(facetsBody);
 
@@ -366,6 +414,40 @@
       }
 
       function renderFacetControls(facetCounts) {
+        var activeElBeforeRender = getActiveElementForNode(facetsBody, shadowRoot);
+        var hadFocusInsideFacets = isNodeInside(facetsBody, activeElBeforeRender);
+        var restoreSelector = '';
+        if (hadFocusInsideFacets && activeElBeforeRender) {
+          var activeFacetKey =
+            (activeElBeforeRender.dataset && activeElBeforeRender.dataset.facetKey) ||
+            (typeof activeElBeforeRender.getAttribute === 'function'
+              ? activeElBeforeRender.getAttribute('data-facet-key')
+              : '');
+          var activeFacetVal =
+            (activeElBeforeRender.dataset && activeElBeforeRender.dataset.facetValue) ||
+            (typeof activeElBeforeRender.getAttribute === 'function'
+              ? activeElBeforeRender.getAttribute('data-facet-value')
+              : '');
+          if (activeFacetKey && activeFacetVal) {
+            restoreSelector =
+              'button[data-facet-key="' +
+              escapeAttrValue(activeFacetKey) +
+              '"][data-facet-value="' +
+              escapeAttrValue(activeFacetVal) +
+              '"]';
+          } else if (
+            activeElBeforeRender.classList &&
+            activeElBeforeRender.classList.contains(clsFacetResetBtn)
+          ) {
+            restoreSelector = '.' + clsFacetResetBtn;
+          } else if (
+            activeElBeforeRender.classList &&
+            activeElBeforeRender.classList.contains(clsFacetSaveBtn)
+          ) {
+            restoreSelector = '.' + clsFacetSaveBtn;
+          }
+        }
+
         facetsBody.innerHTML = '';
         var counts = facetCounts || {
           floralCategory: {},
@@ -377,9 +459,14 @@
         var facetOptions = (core && core.FLORAL_FACET_OPTIONS) || FALLBACK_FLORAL_FACET_OPTIONS;
 
         var buildGroup = function (label, list, isSelectedFn, onToggleFn, countMap) {
+          var groupSlug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          var groupLabelId = facetsBodyId + '-group-' + groupSlug;
           var group = document.createElement('div');
           group.className = clsFacetGroup;
+          group.setAttribute('role', 'group');
+          group.setAttribute('aria-labelledby', groupLabelId);
           var lbl = document.createElement('span');
+          lbl.id = groupLabelId;
           lbl.className = clsFacetGroupLabel;
           lbl.textContent = label;
           group.appendChild(lbl);
@@ -393,6 +480,8 @@
             pill.className = clsFacetPill + (active ? ' active' : '');
             pill.dataset.facetKey = label.toLowerCase();
             pill.dataset.facetValue = opt.value;
+            pill.setAttribute('data-facet-key', label.toLowerCase());
+            pill.setAttribute('data-facet-value', opt.value);
             pill.setAttribute('aria-pressed', active ? 'true' : 'false');
             pill.textContent = cnt > 0 ? opt.label + ' (' + cnt + ')' : opt.label;
             pill.addEventListener('click', function (e) {
@@ -455,9 +544,13 @@
         );
 
         var currentPrefs = getFloralPrefs();
+        var attrGroupLabelId = facetsBodyId + '-group-attributes';
         var attrGroup = document.createElement('div');
         attrGroup.className = clsFacetGroup;
+        attrGroup.setAttribute('role', 'group');
+        attrGroup.setAttribute('aria-labelledby', attrGroupLabelId);
         var attrLbl = document.createElement('span');
+        attrLbl.id = attrGroupLabelId;
         attrLbl.className = clsFacetGroupLabel;
         attrLbl.textContent = 'Attributes';
         attrGroup.appendChild(attrLbl);
@@ -492,6 +585,8 @@
           pill.className = clsFacetPill + (attr.active ? ' active' : '');
           pill.dataset.facetKey = attr.key;
           pill.dataset.facetValue = 'true';
+          pill.setAttribute('data-facet-key', attr.key);
+          pill.setAttribute('data-facet-value', 'true');
           pill.setAttribute('aria-pressed', attr.active ? 'true' : 'false');
           pill.textContent = attr.count > 0 ? attr.label + ' (' + attr.count + ')' : attr.label;
           pill.addEventListener('click', function (e) {
@@ -541,6 +636,28 @@
         });
         actionsRow.appendChild(resetBtn);
         facetsBody.appendChild(actionsRow);
+
+        if (hadFocusInsideFacets) {
+          var a11y = getA11yHelpers();
+          var restoreCandidates = [];
+          if (restoreSelector) restoreCandidates.push(restoreSelector);
+          restoreCandidates.push('.' + clsFacetPill);
+          restoreCandidates.push('.' + clsFacetResetBtn);
+          if (a11y && typeof a11y.restoreFocusAfterRender === 'function') {
+            a11y.restoreFocusAfterRender({
+              rootNode: facetsBody,
+              candidates: restoreCandidates,
+              fallback: facetsToggle,
+            });
+          } else if (restoreSelector && typeof facetsBody.querySelector === 'function') {
+            var rebuilt = facetsBody.querySelector(restoreSelector);
+            if (rebuilt && typeof rebuilt.focus === 'function') {
+              rebuilt.focus();
+            } else if (typeof facetsToggle.focus === 'function') {
+              facetsToggle.focus();
+            }
+          }
+        }
       }
 
       zipInput.addEventListener('click', function (e) {
