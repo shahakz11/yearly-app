@@ -105,6 +105,8 @@ describe('Semantic dark-mode tokens for inline edit & delete controls', () => {
     'dangerConfirmBg',
     'dangerConfirmHover',
     'dangerConfirmText',
+    'roseAccentText',
+    'borderControl',
   ];
 
   test('shared/tokens.json defines all inline edit and destructive semantic tokens for both light and dark modes and syncs into extension/shared/tokens.css', () => {
@@ -190,6 +192,18 @@ describe('Semantic dark-mode tokens for inline edit & delete controls', () => {
       fg: 'inlineReadonlyText',
       bg: 'inlineReadonlyBg',
       min: 4.5,
+    },
+    {
+      label: 'light rose accent text on white surface',
+      fg: 'roseAccentText',
+      bg: 'inlineInputBg',
+      min: 4.5,
+    },
+    {
+      label: 'light interactive control border on white surface (non-text)',
+      fg: 'borderControl',
+      bg: 'inlineInputBg',
+      min: 3.0,
     },
   ];
 
@@ -304,6 +318,36 @@ describe('Semantic dark-mode tokens for inline edit & delete controls', () => {
       fg: 'inlineReadonlyText',
       bg: 'inlineReadonlyBg',
       min: 4.5,
+    },
+    {
+      label: 'dark rose accent text on dark card surface (#1e293b)',
+      fg: 'roseAccentText',
+      bg: 'surface',
+      min: 4.5,
+    },
+    {
+      label: 'dark rose accent text on deep dark surface (#0f172a)',
+      fg: 'roseAccentText',
+      bg: 'inlineInputBg',
+      min: 4.5,
+    },
+    {
+      label: 'dark rose accent text on dark hover surface (#4c1629)',
+      fg: 'roseAccentText',
+      bg: 'accentButtonHoverBg',
+      min: 4.5,
+    },
+    {
+      label: 'dark interactive control border on dark card surface (#1e293b)',
+      fg: 'borderControl',
+      bg: 'surface',
+      min: 3.0,
+    },
+    {
+      label: 'dark interactive control border on deep dark surface (#0f172a)',
+      fg: 'borderControl',
+      bg: 'inlineInputBg',
+      min: 3.0,
     },
   ];
 
@@ -483,5 +527,37 @@ describe('Semantic dark-mode tokens for inline edit & delete controls', () => {
     expect(modalInlineRules).toContain('var(--ag-danger-confirm-bg)');
     expect(modalInlineRules).toContain('var(--ag-danger-confirm-text)');
     expect(modalInlineRules).not.toMatch(/#(?:b91c1c|fef2f2|fecaca|7f1d1d|ffffff)\b/i);
+
+    // Verify unified light/dark modal active chip fill, interactive borders (>= 3.0:1), and reduced-motion guard
+    expect(lightTokens['--ag-accent']).toBe('#be123c');
+    expect(
+      contrastRatio(lightTokens['--ag-cta-text'], lightTokens['--ag-accent'])
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(lightTokens['--ag-copied-border'], lightTokens['--ag-surface-bg'])
+    ).toBeGreaterThanOrEqual(3.0);
+    expect(
+      contrastRatio(lightTokens['--ag-danger-btn-border'], lightTokens['--ag-surface-bg'])
+    ).toBeGreaterThanOrEqual(3.0);
+    expect(
+      contrastRatio(lightTokens['--ag-border-strong'], lightTokens['--ag-surface-bg'])
+    ).toBeGreaterThanOrEqual(3.0);
+
+    expect(darkMediaTokens['--ag-border-strong']).toBe(darkAttrTokens['--ag-border-strong']);
+    expect(
+      contrastRatio(darkAttrTokens['--ag-border-strong'], darkAttrTokens['--ag-surface-bg'])
+    ).toBeGreaterThanOrEqual(3.0);
+    expect(
+      contrastRatio(darkAttrTokens['--ag-border-strong'], darkAttrTokens['--ag-modal-bg'])
+    ).toBeGreaterThanOrEqual(3.0);
+
+    expect(shadowStyles).toContain(
+      '.autogifter-tab-btn { flex: 1 1 auto; min-width: 0; padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 10px; border: 1.5px solid var(--ag-border-strong);'
+    );
+    expect(shadowStyles).toContain(
+      '.autogifter-addressless-chip { appearance: none; padding: 9px 6px; border-radius: 8px; border: 1px solid var(--ag-border-strong);'
+    );
+    expect(shadowStyles).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(shadowStyles).toContain('.autogifter-modal-card { animation: none; }');
   });
 });
