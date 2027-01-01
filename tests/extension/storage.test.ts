@@ -3370,27 +3370,48 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(taylor.description).toBe('semantic-from-primary');
     });
 
-    it('returns API error and preserves cache when primary or secondary calendar fails', async () => {
+    it('aborts on primary failure and completes partial sync while preserving failed secondary calendar cache', async () => {
       mockChrome.identity.getAuthToken.mockImplementation(
         (_opts: any, cb: (token: string | null) => void) => cb('error-semantics-token')
       );
 
       const futureDate = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const secondaryFutureDate = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
       const calendars = [
-        { id: 'primary', primary: true, selected: true, accessRole: 'owner' },
-        { id: 'secondary@group.calendar.google.com', selected: true, accessRole: 'owner' },
+        { id: 'primary', summary: 'Primary', primary: true, selected: true, accessRole: 'owner' },
+        {
+          id: 'secondary@group.calendar.google.com',
+          summary: 'Family Calendar',
+          selected: true,
+          accessRole: 'reader',
+        },
       ];
       const existingCached = [
         {
-          id: 'cached-1',
-          recipientName: 'Existing Friend',
+          id: 'cached-primary-1',
+          calendarId: 'primary',
+          recipientName: 'Existing Primary Friend',
           celebrationType: 'birthday',
-          daysUntil: 3,
+          rawTitle: "Existing Primary Friend's Birthday",
+          date: futureDate,
+          daysUntil: 6,
+        },
+        {
+          id: 'cached-secondary-1',
+          calendarId: 'secondary@group.calendar.google.com',
+          calendarName: 'Family Calendar',
+          recipientName: 'Aunt Clara',
+          celebrationType: 'birthday',
+          rawTitle: "Aunt Clara's Birthday",
+          date: secondaryFutureDate,
+          daysUntil: 9,
         },
       ];
       await storage.saveCachedCelebrations(existingCached);
 
-      // Case 1: primary fails (HTTP 403, non-retryable) and secondary returns zero items -> error
+      // Case 1: primary fails (HTTP 403, non-retryable) and secondary returns zero items -> abort & preserve cache
       (global as any).fetch = jest.fn(async (url: string) => {
         if (url.includes('/users/me/calendarList')) {
           return makeResponse(200, { items: calendars });
@@ -3409,7 +3430,8 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(primaryFailRes.error).toContain('Google Calendar API error (HTTP 403)');
       expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
 
-      // Case 2: secondary fails (HTTP 403) while primary succeeds -> abort cache write & return error
+      // Case 2: secondary fails (HTTP 403) while primary succeeds -> partial sync succeeds,
+      // saves fresh healthy events + preserves cached celebrations from failed secondary calendar
       (global as any).fetch = jest.fn(async (url: string) => {
         if (url.includes('/users/me/calendarList')) {
           return makeResponse(200, { items: calendars });
@@ -3432,8 +3454,214 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       });
 
       const partialRes = await storage.fetchCalendarEventsViaOAuth(30, false);
-      expect(partialRes.ok).toBe(false);
-      expect(partialRes.error).toContain('Google Calendar API error (HTTP 403)');
+      expect(partialRes.ok).toBe(true);
+      expect(partialRes.partialFailure).toBe(true);
+      expect(partialRes.calendarsSucceeded).toBe(1);
+      expect(partialRes.failedCalendars).toEqual([
+        {
+          calendarId: 'secondary@group.calendar.google.com',
+          calendarName: 'Family Calendar',
+          status: 403,
+          error: 'Google Calendar API error (HTTP 403)',
+        },
+      ]);
+      expect(partialRes.data.sync.partialFailure).toBe(true);
+      expect(partialRes.data.sync.calendarsSucceeded).toBe(1);
+      expect(partialRes.data.sync.failedCalendars).toEqual(partialRes.failedCalendars);
+
+      const savedAfterPartial = await storage.getCachedCelebrationsAsync();
+      expect(savedAfterPartial.map((e: any) => e.id)).toEqual([
+        'evt-primary-ok',
+        'cached-secondary-1',
+      ]);
+      expect(savedAfterPartial.find((e: any) => e.id === 'cached-primary-1')).toBeUndefined();
+    });
+
+    it('completes partial sync on secondary network error and filters preserved cache by ignore, overdue lookback, and dedup', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('partial-network-token')
+      );
+
+      const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const keepSecondaryDate = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+      const expiredDate = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+      const calendars = [
+        { id: 'primary', summary: 'Primary', primary: true, selected: true, accessRole: 'owner' },
+        {
+          id: 'shared-team@group.calendar.google.com',
+          summary: 'Team Birthdays',
+          selected: true,
+          accessRole: 'reader',
+        },
+      ];
+
+      await storage.ignoreEvent({ id: 'sec-ignored', title: "Ignored Person's Birthday" });
+      await storage.saveCachedCelebrations([
+        {
+          id: 'sec-keep',
+          calendarId: 'shared-team@group.calendar.google.com',
+          recipientName: 'Marcus',
+          celebrationType: 'birthday',
+          rawTitle: "Marcus's Birthday",
+          date: keepSecondaryDate,
+          daysUntil: 8,
+        },
+        {
+          id: 'sec-ignored',
+          calendarId: 'shared-team@group.calendar.google.com',
+          recipientName: 'Ignored Person',
+          celebrationType: 'birthday',
+          rawTitle: "Ignored Person's Birthday",
+          date: keepSecondaryDate,
+          daysUntil: 8,
+        },
+        {
+          id: 'sec-expired',
+          calendarId: 'shared-team@group.calendar.google.com',
+          recipientName: 'Old Event',
+          celebrationType: 'birthday',
+          rawTitle: "Old Event's Birthday",
+          date: expiredDate,
+          daysUntil: -12,
+        },
+        {
+          id: 'evt-shared-dup-id',
+          calendarId: 'shared-team@group.calendar.google.com',
+          recipientName: 'Duplicate By Id',
+          celebrationType: 'birthday',
+          rawTitle: "Duplicate By Id's Birthday",
+          date: futureDate,
+          daysUntil: 5,
+        },
+        {
+          id: 'sec-semantic-dup',
+          calendarId: 'shared-team@group.calendar.google.com',
+          recipientName: 'Elena',
+          celebrationType: 'birthday',
+          rawTitle: "Elena's Birthday",
+          date: futureDate,
+          daysUntil: 5,
+        },
+      ]);
+
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        if (url.includes('/calendars/primary/events')) {
+          return makeResponse(200, {
+            items: [
+              {
+                id: 'evt-shared-dup-id',
+                summary: "Elena's Birthday",
+                start: { date: futureDate },
+              },
+            ],
+          });
+        }
+        if (url.includes('/calendars/shared-team%40group.calendar.google.com/events')) {
+          throw new Error('Failed to fetch secondary calendar');
+        }
+        return makeResponse(404, {});
+      });
+
+      const res = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(res.ok).toBe(true);
+      expect(res.partialFailure).toBe(true);
+      expect(res.calendarsSucceeded).toBe(1);
+      expect(res.failedCalendars).toEqual([
+        {
+          calendarId: 'shared-team@group.calendar.google.com',
+          calendarName: 'Team Birthdays',
+          status: 0,
+          error: 'Failed to fetch secondary calendar',
+        },
+      ]);
+
+      const saved = await storage.getCachedCelebrationsAsync();
+      expect(saved.map((e: any) => e.id)).toEqual(['evt-shared-dup-id', 'sec-keep']);
+    });
+
+    it('aborts and preserves cache when any calendar returns HTTP 401 or all selected calendars fail', async () => {
+      mockChrome.identity.getAuthToken.mockImplementation(
+        (_opts: any, cb: (token: string | null) => void) => cb('auth-abort-token')
+      );
+
+      const futureDate = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const existingCached = [
+        {
+          id: 'cached-protected',
+          calendarId: 'primary',
+          recipientName: 'Protected Friend',
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 4,
+        },
+      ];
+      await storage.saveCachedCelebrations(existingCached);
+
+      // Case 1: secondary calendar returns HTTP 401 (after retry) while primary succeeds -> abort
+      const calendars = [
+        { id: 'primary', summary: 'Primary', primary: true, selected: true, accessRole: 'owner' },
+        {
+          id: 'secondary@group.calendar.google.com',
+          summary: 'Shared',
+          selected: true,
+          accessRole: 'reader',
+        },
+      ];
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: calendars });
+        }
+        if (url.includes('/calendars/primary/events')) {
+          return makeResponse(200, {
+            items: [{ id: 'fresh-1', summary: "Fresh's Birthday", start: { date: futureDate } }],
+          });
+        }
+        if (url.includes('/calendars/secondary%40group.calendar.google.com/events')) {
+          return makeResponse(401, { error: { code: 401 } });
+        }
+        return makeResponse(404, {});
+      });
+
+      const authAbortRes = await storage.fetchCalendarEventsViaOAuth(30, false);
+      expect(authAbortRes.ok).toBe(false);
+      expect(authAbortRes.error).toContain('Google Calendar API error (HTTP 401)');
+      expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
+
+      // Case 2: two selected secondary calendars both fail (zero succeeded) -> abort
+      const twoSecondaries = [
+        { id: 'primary', summary: 'Primary', primary: true, selected: true, accessRole: 'owner' },
+        {
+          id: 'sec-a@group.calendar.google.com',
+          summary: 'Sec A',
+          selected: true,
+          accessRole: 'reader',
+        },
+        {
+          id: 'sec-b@group.calendar.google.com',
+          summary: 'Sec B',
+          selected: true,
+          accessRole: 'reader',
+        },
+      ];
+      (global as any).fetch = jest.fn(async (url: string) => {
+        if (url.includes('/users/me/calendarList')) {
+          return makeResponse(200, { items: twoSecondaries });
+        }
+        return makeResponse(403, { error: { code: 403 } });
+      });
+
+      const allFailRes = await storage.fetchCalendarEventsViaOAuth(30, false, {
+        selectedCalendarIds: ['sec-a@group.calendar.google.com', 'sec-b@group.calendar.google.com'],
+      });
+      expect(allFailRes.ok).toBe(false);
+      expect(allFailRes.error).toContain('Google Calendar API error (HTTP 403)');
       expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
     });
   });
@@ -4737,7 +4965,7 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       }
     });
 
-    it('preserves cache and skips autogifter_last_sync_at on partial multi-calendar failure (Contacts calendar HTTP 500)', async () => {
+    it('completes partial multi-calendar sync and preserves failed Contacts calendar cache (HTTP 500)', async () => {
       jest.useFakeTimers();
       try {
         mockChrome.identity.getAuthToken.mockImplementation(
@@ -4746,17 +4974,25 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         const futureDate = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
           .toISOString()
           .split('T')[0];
+        const secondaryDate = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .split('T')[0];
         const existingCached = [
           {
             id: 'keep-partial-1',
+            calendarId: emailPrimaryCal.id,
             recipientName: 'Liam',
             celebrationType: 'birthday',
-            daysUntil: 1,
+            date: futureDate,
+            daysUntil: 5,
           },
           {
             id: 'keep-partial-2',
+            calendarId: birthdaysCal.id,
             recipientName: 'Zoe',
             celebrationType: 'anniversary',
+            rawTitle: "Zoe's Anniversary",
+            date: secondaryDate,
             daysUntil: 6,
           },
         ];
@@ -4784,10 +5020,19 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
         await jest.runAllTimersAsync();
         const res = await syncPromise;
 
-        expect(res.ok).toBe(false);
-        expect(res.error).toContain('HTTP 500');
-        expect(await storage.getCachedCelebrationsAsync()).toEqual(existingCached);
-        expect(localStore.autogifter_last_sync_at).toBeUndefined();
+        expect(res.ok).toBe(true);
+        expect(res.partialFailure).toBe(true);
+        expect(res.calendarsSucceeded).toBe(1);
+        expect(res.failedCalendars).toEqual([
+          expect.objectContaining({
+            calendarId: birthdaysCal.id,
+            status: 500,
+            error: 'Google Calendar API error (HTTP 500)',
+          }),
+        ]);
+        const saved = await storage.getCachedCelebrationsAsync();
+        expect(saved.map((e: any) => e.id)).toEqual(['evt-primary-only', 'keep-partial-2']);
+        expect(typeof localStore.autogifter_last_sync_at).toBe('number');
       } finally {
         jest.useRealTimers();
       }
@@ -6440,6 +6685,75 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect((cachedById.get('evt-js-link') as any).htmlLink).toBeNull();
       expect((cachedById.get('evt-spoof-subdomain') as any).htmlLink).toBeNull();
       expect((cachedById.get('evt-cred-url') as any).htmlLink).toBeNull();
+    });
+  });
+
+  describe('Recipient shipping details & two-way deliveryZip sync', () => {
+    it('normalizes shippingAddress and recipientPhone, truncates long fields, strips control chars, and syncs postalCode <-> deliveryZip', async () => {
+      const longStreet = '123 ' + 'Main '.repeat(30) + '\x00\x07St';
+      const saved = await storage.saveRecipientProfile('Sarah', {
+        tone: 'warm',
+        shippingAddress: {
+          street: longStreet,
+          unit: '  Apt 4B\n\r  ',
+          city: 'Austin',
+          state: 'TX',
+          postalCode: '78701',
+        },
+        recipientPhone: '  (512) 555-0199\u0007  ',
+      });
+
+      expect(saved.shippingAddress).toBeDefined();
+      expect(saved.shippingAddress.street.length).toBeLessThanOrEqual(
+        storage.MAX_SHIPPING_STREET_LENGTH
+      );
+      expect(saved.shippingAddress.street).not.toContain('\u0000');
+      expect(saved.shippingAddress.street).not.toContain('\u0007');
+      expect(saved.shippingAddress.unit).toBe('Apt 4B');
+      expect(saved.shippingAddress.city).toBe('Austin');
+      expect(saved.shippingAddress.state).toBe('TX');
+      expect(saved.shippingAddress.postalCode).toBe('78701');
+      expect(saved.deliveryZip).toBe('78701');
+      expect(saved.recipientPhone).toBe('(512) 555-0199');
+
+      // Reload from storage and verify persistence
+      const loaded = await storage.getRecipientProfile('Sarah');
+      expect(loaded.deliveryZip).toBe('78701');
+      expect(loaded.shippingAddress).toEqual(saved.shippingAddress);
+      expect(loaded.recipientPhone).toBe('(512) 555-0199');
+
+      // Updating deliveryZip directly keeps shippingAddress.postalCode synchronized
+      const updated = await storage.saveRecipientProfile('Sarah', {
+        deliveryZip: '10001',
+      });
+      expect(updated.deliveryZip).toBe('10001');
+      expect(updated.shippingAddress.postalCode).toBe('10001');
+      expect(updated.shippingAddress.city).toBe('Austin');
+      expect(updated.recipientPhone).toBe('(512) 555-0199');
+    });
+
+    it('preserves backward compatibility with legacy deliveryZip-only profiles and omits empty shipping objects', async () => {
+      const legacy = await storage.saveRecipientProfile('Legacy Friend', {
+        deliveryZip: '94107',
+        shippingAddress: { street: '   ', unit: '', city: '', state: '', postalCode: '' },
+        recipientPhone: '   ',
+      });
+
+      expect(legacy.deliveryZip).toBe('94107');
+      expect(legacy.shippingAddress).toBeUndefined();
+      expect(legacy.recipientPhone).toBeUndefined();
+
+      // Clearing shipping fields removes them cleanly without leaving empty objects
+      await storage.saveRecipientProfile('Legacy Friend', {
+        shippingAddress: { street: '500 Oak Ave', city: 'SF', state: 'CA', postalCode: '94107' },
+        recipientPhone: '415-555-0100',
+      });
+      const cleared = await storage.saveRecipientProfile('Legacy Friend', {
+        shippingAddress: { street: '', unit: '', city: '', state: '', postalCode: '' },
+        recipientPhone: '',
+      });
+      expect(cleared.shippingAddress).toBeUndefined();
+      expect(cleared.recipientPhone).toBeUndefined();
     });
   });
 });

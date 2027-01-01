@@ -4499,10 +4499,47 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(card.classList.contains('celebration-card--expanded')).toBe(true);
 
-      // Clicking Snooze opens popover without collapsing the expanded card
+      // Clicking Snooze opens non-modal dialog popover without collapsing the expanded card
+      const snoozePopover = card.querySelector('.card-snooze-popover')!;
+      expect(snoozeBtn.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(snoozeBtn.getAttribute('aria-controls')).toBe(snoozePopover.id);
+      expect(snoozePopover.id).toBeTruthy();
+      expect(snoozePopover.getAttribute('role')).toBe('dialog');
+      expect(snoozePopover.getAttribute('aria-label')).toBe('Snooze options for Sarah Chen');
+      expect(snoozePopover.querySelectorAll('[role="menuitem"]')).toHaveLength(0);
+
       snoozeBtn.click();
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
-      expect(card.querySelector('.card-snooze-popover')?.classList.contains('hidden')).toBe(false);
+      expect(snoozeBtn.getAttribute('aria-expanded')).toBe('true');
+      expect(snoozePopover.classList.contains('hidden')).toBe(false);
+      expect(env.document.activeElement).toBe(
+        snoozePopover.querySelector('[data-snooze-preset="tonight"]')
+      );
+
+      // Opening Custom Date and pressing Escape closes popover, collapses custom row,
+      // restores focus to snoozeBtn, and keeps parent card accordion expanded
+      const customToggleBtn = snoozePopover.querySelector('[data-snooze-preset="custom"]')!;
+      const customRow = snoozePopover.querySelector('.snooze-custom-date-row')!;
+      const customDateInput = snoozePopover.querySelector('.snooze-custom-date-input')!;
+      customToggleBtn.click();
+      expect(customRow.classList.contains('hidden')).toBe(false);
+      expect(env.document.activeElement).toBe(customDateInput);
+
+      const escEvt = new MockEvent('keydown', { key: 'Escape', bubbles: true });
+      customDateInput.dispatchEvent(escEvt);
+      expect(escEvt.defaultPrevented).toBe(true);
+      expect(snoozePopover.classList.contains('hidden')).toBe(true);
+      expect(customRow.classList.contains('hidden')).toBe(true);
+      expect(snoozeBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(env.document.activeElement).toBe(snoozeBtn);
+      expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+      // Re-opening after Escape starts with customRow collapsed
+      snoozeBtn.click();
+      expect(snoozePopover.classList.contains('hidden')).toBe(false);
+      expect(customRow.classList.contains('hidden')).toBe(true);
+      snoozeBtn.click();
+      expect(snoozePopover.classList.contains('hidden')).toBe(true);
 
       // Clicking Row 2 again collapses the card
       metaRow.click();
@@ -6189,15 +6226,41 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(env.chrome.action._badgeText).toBe('2');
 
       const listEl = env.document.getElementById('celebrationsList')!;
-      const firstCard = listEl.querySelector('.celebration-card')!;
+      const allCards = listEl.querySelectorAll('.celebration-card');
+      expect(allCards).toHaveLength(2);
+      const firstCard = allCards[0];
+      const secondCard = allCards[1];
       const snoozeBtn = firstCard.querySelector('.card-snooze-btn')!;
+      const secondSnoozeBtn = secondCard.querySelector('.card-snooze-btn')!;
       expect(snoozeBtn).toBeTruthy();
+      expect(secondSnoozeBtn).toBeTruthy();
 
-      // Open snooze popover
+      // Open snooze popover on first card
       snoozeBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
       const popover = firstCard.querySelector('.card-snooze-popover')!;
+      const secondPopover = secondCard.querySelector('.card-snooze-popover')!;
       expect(popover).toBeTruthy();
+      expect(popover.getAttribute('role')).toBe('dialog');
+      expect(snoozeBtn.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(snoozeBtn.getAttribute('aria-expanded')).toBe('true');
       expect(popover.classList.contains('hidden')).toBe(false);
+
+      // Opening sibling card's snooze popover closes first popover and resets its aria-expanded
+      secondSnoozeBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(secondPopover.classList.contains('hidden')).toBe(false);
+      expect(secondSnoozeBtn.getAttribute('aria-expanded')).toBe('true');
+      expect(popover.classList.contains('hidden')).toBe(true);
+      expect(snoozeBtn.getAttribute('aria-expanded')).toBe('false');
+
+      // Dismiss second popover via Escape and re-open first card popover to snooze Maya
+      secondPopover.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(secondPopover.classList.contains('hidden')).toBe(true);
+      expect(secondSnoozeBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(env.document.activeElement).toBe(secondSnoozeBtn);
+
+      snoozeBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(popover.classList.contains('hidden')).toBe(false);
+      expect(snoozeBtn.getAttribute('aria-expanded')).toBe('true');
 
       // Click Tonight preset
       const tonightBtn = popover.querySelector('[data-snooze-preset="tonight"]')!;
@@ -7382,6 +7445,71 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       dom.importDropZone.dispatchEvent(new MockEvent('click'));
       expect(importClickSpy).toHaveBeenCalledTimes(2);
       expect(env.openedUrls).toHaveLength(0);
+    });
+  });
+
+  describe('Popup Delivery Details & Checkout Copy Bar', () => {
+    it('renders Delivery Details editor and Checkout Copy Bar inside celebration card and copies saved phone and address', async () => {
+      const futureDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+      await storage.saveCachedCelebrations([
+        {
+          id: 'evt-popup-copy-sarah',
+          calendarId: 'primary',
+          title: "Sarah's Birthday",
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 4,
+        },
+      ]);
+      await storage.saveRecipientProfile('Sarah', {
+        tone: 'warm',
+        relationship: 'friend',
+        deliveryZip: '90210',
+        shippingAddress: {
+          street: '100 Sunset Blvd',
+          city: 'Beverly Hills',
+          state: 'CA',
+          postalCode: '90210',
+        },
+        recipientPhone: '310-555-0188',
+      });
+
+      const copied: string[] = [];
+      (global as any).navigator = {
+        ...(global as any).navigator,
+        clipboard: {
+          writeText: jest.fn(async (txt: string) => {
+            copied.push(txt);
+          }),
+        },
+      };
+
+      await popup.init();
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const card = listEl.querySelector('.celebration-card') as any;
+      expect(card).toBeTruthy();
+      expandCard(card);
+
+      const deliverySection = card.querySelector('.popup-delivery-section');
+      expect(deliverySection).toBeTruthy();
+
+      const copyBar = card.querySelector('.popup-checkout-copy-bar');
+      expect(copyBar).toBeTruthy();
+
+      const copyAddressBtn = copyBar.querySelector('[data-copy-field="address"]') as any;
+      const copyPhoneBtn = copyBar.querySelector('[data-copy-field="phone"]') as any;
+      expect(copyAddressBtn.disabled).toBe(false);
+      expect(copyPhoneBtn.disabled).toBe(false);
+
+      copyAddressBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(copied[0]).toBe('100 Sunset Blvd\nBeverly Hills, CA 90210');
+
+      copyPhoneBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(copied[1]).toBe('310-555-0188');
     });
   });
 });
