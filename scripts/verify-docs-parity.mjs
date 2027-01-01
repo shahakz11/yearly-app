@@ -782,6 +782,9 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       typeof extManifest.version === 'string' ? extManifest.version.trim() : '';
 
     const extPermissions = Array.isArray(extManifest.permissions) ? extManifest.permissions : [];
+    const extOptionalPermissions = Array.isArray(extManifest.optional_permissions)
+      ? extManifest.optional_permissions
+      : [];
     const extScopes = Array.isArray(extManifest.oauth2?.scopes) ? extManifest.oauth2.scopes : [];
     const extHostPermissions = Array.isArray(extManifest.host_permissions)
       ? extManifest.host_permissions
@@ -810,11 +813,14 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
           ...extPermissions.filter(
             (p) => !new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(extCol)
           ),
+          ...extOptionalPermissions.filter(
+            (p) => !new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(extCol)
+          ),
           ...extScopes.map(shortScopeName).filter((s) => !extCol.includes(s)),
         ];
         if (missingExtItems.length === 0) {
           pass(
-            `docs/llms-full.txt: Chrome Extension permissions & scopes match extension/manifest.json (${extPermissions.length} permissions, ${extScopes.length} scopes)`
+            `docs/llms-full.txt: Chrome Extension permissions & scopes match extension/manifest.json (${extPermissions.length} permissions, ${extOptionalPermissions.length} optional permissions, ${extScopes.length} scopes)`
           );
         } else {
           fail(
@@ -891,7 +897,12 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       if (!documentedExtItems) {
         fail('docs/privacy.html: missing Google Chrome Extension Manifest V3 Permissions table');
       } else {
-        const expectedExtItems = [...extPermissions, ...extScopes, ...extHostPermissions];
+        const expectedExtItems = [
+          ...extPermissions,
+          ...extOptionalPermissions,
+          ...extScopes,
+          ...extHostPermissions,
+        ];
         const expectedExtSet = new Set(expectedExtItems);
         const docExtSet = new Set(documentedExtItems);
         const missingExt = expectedExtItems.filter((item) => !docExtSet.has(item));
@@ -900,7 +911,7 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
 
         if (missingExt.length === 0 && extraExt.length === 0 && !hasDuplicates) {
           pass(
-            `docs/privacy.html: Section 3.2 matches all ${expectedExtItems.length} permissions, OAuth scopes, and host permissions in extension/manifest.json`
+            `docs/privacy.html: Section 3.2 matches all ${expectedExtItems.length} permissions, optional permissions, OAuth scopes, and host permissions in extension/manifest.json`
           );
         } else {
           const details = [];
@@ -924,7 +935,12 @@ export function checkDocsParity(docsDir = DEFAULT_DOCS_DIR, options = {}) {
       if (!sec4Match) {
         fail('marketing-kit/cws-store-listing.md: missing Section 4 Manifest V3 Permission table');
       } else {
-        const expectedExtItems = [...extPermissions, ...extScopes, ...extHostPermissions];
+        const expectedExtItems = [
+          ...extPermissions,
+          ...extOptionalPermissions,
+          ...extScopes,
+          ...extHostPermissions,
+        ];
         const expectedExtSet = new Set(expectedExtItems);
         const cwsEntries = [
           ...new Set(
