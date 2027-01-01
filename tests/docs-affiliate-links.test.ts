@@ -153,7 +153,7 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     expect(giftingIdx).toBeGreaterThan(secondaryIdx);
 
     const anchors = extractAnchorTags(resultsSection);
-    const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_quiz__result__browse`;
+    const browseHref = `https://www.floristone.com/index.cfm?source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_quiz__general__browse`;
     const giftingAnchor = anchors.find((tag) => getAttr(tag, 'id') === 'result-gifting-cta');
     expect(giftingAnchor).toBeDefined();
     expect(getAttr(giftingAnchor!, 'href')).toBe(browseHref);
