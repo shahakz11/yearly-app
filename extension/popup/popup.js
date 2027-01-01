@@ -649,6 +649,29 @@
     var giftTrackerFeedback = null;
     var loadedRecipientProfiles = {};
     var renderedProfileControllers = [];
+    var activeDeliveryCountdownTimers = [];
+
+    function clearDeliveryCountdownTimers() {
+      for (var i = 0; i < activeDeliveryCountdownTimers.length; i++) {
+        clearInterval(activeDeliveryCountdownTimers[i]);
+      }
+      activeDeliveryCountdownTimers = [];
+    }
+
+    function registerDeliveryCountdownTimer(timerId) {
+      if (timerId !== null && timerId !== undefined) {
+        if (typeof timerId.unref === 'function') {
+          timerId.unref();
+        }
+        activeDeliveryCountdownTimers.push(timerId);
+      }
+      return timerId;
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', clearDeliveryCountdownTimers);
+      window.addEventListener('unload', clearDeliveryCountdownTimers);
+    }
     var NOTES_SAVE_DEBOUNCE_MS = 400;
     var SEARCH_DEBOUNCE_MS = 120;
     var searchDebounceTimer = null;
@@ -723,6 +746,8 @@
     var MAX_POPUP_PROFILE_TAGS = 10;
     var MAX_POPUP_NOTE_LENGTH = 300;
     var selectedReminderChannel = 'popup';
+    var selectedDigestCadence = 'off';
+    var testAlertFeedbackTimer = null;
     var connectedAccountEmail = null;
     var lastSyncTimestamp = null;
 
@@ -906,13 +931,356 @@
       if (typeof document === 'undefined') return;
       var enableToggle = document.getElementById('enableRemindersToggle');
       var controlsGroup = document.getElementById('reminderControlsGroup');
-      if (!controlsGroup) return;
-      var isMuted = enableToggle ? !enableToggle.checked : false;
-      if (isMuted) {
-        controlsGroup.classList.add('muted');
-      } else {
-        controlsGroup.classList.remove('muted');
+      if (controlsGroup) {
+        var isMuted = enableToggle ? !enableToggle.checked : false;
+        if (isMuted) {
+          controlsGroup.classList.add('muted');
+        } else {
+          controlsGroup.classList.remove('muted');
+        }
       }
+      updateDesktopAlertsControlsState();
+    }
+
+    function checkNotificationsPermission() {
+      if (typeof chrome === 'undefined') return Promise.resolve(false);
+      if (chrome.permissions && typeof chrome.permissions.contains === 'function') {
+        return new Promise(function (resolve) {
+          try {
+            var settled = false;
+            var finish = function (granted) {
+              if (settled) return;
+              settled = true;
+              resolve(Boolean(granted));
+            };
+            var maybePromise = chrome.permissions.contains(
+              { permissions: ['notifications'] },
+              function (granted) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  finish(false);
+                  return;
+                }
+                finish(granted);
+              }
+            );
+            if (maybePromise && typeof maybePromise.then === 'function') {
+              maybePromise.then(finish, function () {
+                finish(false);
+              });
+            }
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      }
+      return Promise.resolve(
+        Boolean(chrome.notifications && typeof chrome.notifications.create === 'function')
+      );
+    }
+
+    function requestNotificationsPermission() {
+      if (typeof chrome === 'undefined') return Promise.resolve(false);
+      if (chrome.permissions && typeof chrome.permissions.request === 'function') {
+        return new Promise(function (resolve) {
+          try {
+            var settled = false;
+            var finish = function (granted) {
+              if (settled) return;
+              settled = true;
+              resolve(Boolean(granted));
+            };
+            var maybePromise = chrome.permissions.request(
+              { permissions: ['notifications'] },
+              function (granted) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  finish(false);
+                  return;
+                }
+                finish(granted);
+              }
+            );
+            if (maybePromise && typeof maybePromise.then === 'function') {
+              maybePromise.then(finish, function () {
+                finish(false);
+              });
+            }
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      }
+      return checkNotificationsPermission();
+    }
+
+    function showDesktopAlertsNotice(message) {
+      if (typeof document === 'undefined') return;
+      var noticeEl = document.getElementById('desktopNotificationsNotice');
+      if (!noticeEl) return;
+      noticeEl.textContent = String(message || '');
+      noticeEl.classList.remove('hidden');
+    }
+
+    function clearDesktopAlertsNotice() {
+      if (typeof document === 'undefined') return;
+      var noticeEl = document.getElementById('desktopNotificationsNotice');
+      if (!noticeEl) return;
+      noticeEl.textContent = '';
+      noticeEl.classList.add('hidden');
+    }
+
+    function updateDigestCadenceButtons() {
+      if (typeof document === 'undefined') return;
+      var group = document.getElementById('digestCadenceGroup');
+      if (!group || typeof group.querySelectorAll !== 'function') return;
+      var btns = group.querySelectorAll('.reminder-channel-btn');
+      var matchedBtn = null;
+      for (var i = 0; i < btns.length; i++) {
+        var cad = btns[i].dataset && btns[i].dataset.cadence;
+        if (cad === selectedDigestCadence) {
+          matchedBtn = btns[i];
+          break;
+        }
+      }
+      if (
+        group._ariaCompositeController &&
+        typeof group._ariaCompositeController.sync === 'function'
+      ) {
+        group._ariaCompositeController.sync(matchedBtn || btns[0]);
+      } else {
+        for (var j = 0; j < btns.length; j++) {
+          var isActive = btns[j] === matchedBtn;
+          var isTabbable = matchedBtn ? isActive : j === 0;
+          if (isActive) {
+            btns[j].classList.add('active');
+            btns[j].setAttribute('aria-checked', 'true');
+          } else {
+            btns[j].classList.remove('active');
+            btns[j].setAttribute('aria-checked', 'false');
+          }
+          btns[j].setAttribute('tabindex', isTabbable ? '0' : '-1');
+          btns[j].tabIndex = isTabbable ? 0 : -1;
+        }
+      }
+      var digestHourSelect = document.getElementById('digestHourSelect');
+      var desktopToggle = document.getElementById('desktopNotificationsToggle');
+      var enableToggle = document.getElementById('enableRemindersToggle');
+      var isAlertsActive = Boolean(
+        desktopToggle && desktopToggle.checked && (!enableToggle || enableToggle.checked)
+      );
+      if (digestHourSelect) {
+        digestHourSelect.disabled = !isAlertsActive || selectedDigestCadence === 'off';
+      }
+    }
+
+    function updateQuietHoursHint() {
+      if (typeof document === 'undefined') return;
+      var hintEl = document.getElementById('quietHoursHint');
+      var endSelect = document.getElementById('quietHoursEndSelect');
+      if (!hintEl) return;
+      var endHour = endSelect ? Number(endSelect.value) : 8;
+      if (!isFinite(endHour) || endHour < 0 || endHour > 23) endHour = 8;
+      hintEl.textContent =
+        'Alerts during quiet hours wait until ' + formatAlertHourLabel(Math.round(endHour));
+    }
+
+    function updateDesktopAlertsControlsState() {
+      if (typeof document === 'undefined') return;
+      var enableToggle = document.getElementById('enableRemindersToggle');
+      var desktopToggle = document.getElementById('desktopNotificationsToggle');
+      var sendTestBtn = document.getElementById('sendTestAlertBtn');
+      var subControls = document.getElementById('desktopAlertsSubControls');
+      var quietToggle = document.getElementById('quietHoursToggle');
+      var quietPickers = document.getElementById('quietHoursPickers');
+      var quietStartSelect = document.getElementById('quietHoursStartSelect');
+      var quietEndSelect = document.getElementById('quietHoursEndSelect');
+      var digestHourSelect = document.getElementById('digestHourSelect');
+
+      var remindersMuted = Boolean(enableToggle && !enableToggle.checked);
+      var desktopEnabled = Boolean(desktopToggle && desktopToggle.checked);
+      var isActive = desktopEnabled && !remindersMuted;
+
+      if (sendTestBtn) {
+        sendTestBtn.disabled = !desktopEnabled;
+      }
+      if (subControls) {
+        if (isActive) {
+          subControls.classList.remove('muted');
+        } else {
+          subControls.classList.add('muted');
+        }
+      }
+      var digestGroup = document.getElementById('digestCadenceGroup');
+      if (digestGroup && typeof digestGroup.querySelectorAll === 'function') {
+        var cadenceButtons = digestGroup.querySelectorAll('.reminder-channel-btn');
+        for (var d = 0; d < cadenceButtons.length; d++) {
+          cadenceButtons[d].disabled = !isActive;
+        }
+      }
+      if (digestHourSelect) {
+        digestHourSelect.disabled = !isActive || selectedDigestCadence === 'off';
+      }
+      var quietOn = Boolean(quietToggle && quietToggle.checked);
+      if (quietToggle) {
+        quietToggle.disabled = !isActive;
+      }
+      if (quietPickers) {
+        if (isActive && quietOn) {
+          quietPickers.classList.remove('muted');
+        } else {
+          quietPickers.classList.add('muted');
+        }
+      }
+      if (quietStartSelect) quietStartSelect.disabled = !isActive || !quietOn;
+      if (quietEndSelect) quietEndSelect.disabled = !isActive || !quietOn;
+      updateQuietHoursHint();
+    }
+
+    function notifyBackgroundSyncDigestAlarm(settingsPayload) {
+      if (
+        typeof chrome !== 'undefined' &&
+        chrome.runtime &&
+        typeof chrome.runtime.sendMessage === 'function'
+      ) {
+        try {
+          chrome.runtime.sendMessage(
+            { action: 'SYNC_DIGEST_ALARM', settings: settingsPayload || null },
+            function () {}
+          );
+        } catch (_) {}
+      }
+    }
+
+    async function handleDesktopNotificationsToggleChange() {
+      var toggle = document.getElementById('desktopNotificationsToggle');
+      if (!toggle) return { ok: false };
+      var storage = getStorage();
+
+      if (toggle.checked) {
+        var granted = await requestNotificationsPermission();
+        if (!granted) {
+          toggle.checked = false;
+          showDesktopAlertsNotice(
+            'Chrome notifications permission was denied. Allow notifications to enable desktop alerts.'
+          );
+          updateDesktopAlertsControlsState();
+          return { ok: false, permissionDenied: true };
+        }
+        clearDesktopAlertsNotice();
+        if (storage && typeof storage.saveSettings === 'function') {
+          await storage.saveSettings({ desktopNotificationsEnabled: true });
+        }
+        currentSettings = Object.assign({}, currentSettings || {}, {
+          desktopNotificationsEnabled: true,
+        });
+        notifyBackgroundSyncDigestAlarm(currentSettings);
+        updateDesktopAlertsControlsState();
+        return { ok: true, enabled: true };
+      }
+
+      clearDesktopAlertsNotice();
+      if (storage && typeof storage.saveSettings === 'function') {
+        await storage.saveSettings({ desktopNotificationsEnabled: false });
+      }
+      currentSettings = Object.assign({}, currentSettings || {}, {
+        desktopNotificationsEnabled: false,
+      });
+      notifyBackgroundSyncDigestAlarm(currentSettings);
+      updateDesktopAlertsControlsState();
+      return { ok: true, enabled: false };
+    }
+
+    async function handleSendTestAlertClick() {
+      var sendBtn = document.getElementById('sendTestAlertBtn');
+      var feedbackEl = document.getElementById('testAlertFeedback');
+      var permitted = await checkNotificationsPermission();
+      if (!permitted) {
+        showDesktopAlertsNotice(
+          'Notifications permission is required before sending a test alert.'
+        );
+        return { ok: false, reason: 'permission_denied' };
+      }
+      clearDesktopAlertsNotice();
+      if (sendBtn) sendBtn.disabled = true;
+
+      var result = await new Promise(function (resolve) {
+        if (
+          typeof chrome !== 'undefined' &&
+          chrome.runtime &&
+          typeof chrome.runtime.sendMessage === 'function'
+        ) {
+          try {
+            chrome.runtime.sendMessage({ action: 'SEND_TEST_DESKTOP_ALERT' }, function (resp) {
+              if (chrome.runtime && chrome.runtime.lastError) {
+                resolve({ ok: false, error: chrome.runtime.lastError.message });
+                return;
+              }
+              resolve(resp || { ok: false });
+            });
+            return;
+          } catch (err) {
+            resolve({ ok: false, error: err && err.message ? err.message : String(err) });
+            return;
+          }
+        }
+        resolve({ ok: false, error: 'Background service unavailable.' });
+      });
+
+      // Fallback directly to chrome.notifications.create if background handler did not respond
+      if (
+        (!result || !result.ok) &&
+        typeof chrome !== 'undefined' &&
+        chrome.notifications &&
+        typeof chrome.notifications.create === 'function'
+      ) {
+        result = await new Promise(function (resolve) {
+          try {
+            chrome.notifications.create(
+              'yearly_test_' + Date.now(),
+              {
+                type: 'basic',
+                iconUrl:
+                  chrome.runtime && typeof chrome.runtime.getURL === 'function'
+                    ? chrome.runtime.getURL('icons/icon128.png')
+                    : 'icons/icon128.png',
+                title: 'Yearly Desktop Alerts Active',
+                message: 'You will receive reminders for due & snoozed celebrations here.',
+                priority: 1,
+              },
+              function (id) {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  resolve({ ok: false, error: chrome.runtime.lastError.message });
+                  return;
+                }
+                resolve({ ok: true, notificationId: id });
+              }
+            );
+          } catch (err) {
+            resolve({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        });
+      }
+
+      updateDesktopAlertsControlsState();
+      if (result && result.ok) {
+        if (feedbackEl) {
+          feedbackEl.textContent = 'Test alert sent!';
+          feedbackEl.classList.remove('hidden');
+          if (testAlertFeedbackTimer) clearTimeout(testAlertFeedbackTimer);
+          testAlertFeedbackTimer = setTimeout(function () {
+            testAlertFeedbackTimer = null;
+            feedbackEl.classList.add('hidden');
+          }, 2600);
+          if (testAlertFeedbackTimer && typeof testAlertFeedbackTimer.unref === 'function') {
+            testAlertFeedbackTimer.unref();
+          }
+        }
+        return { ok: true };
+      }
+
+      showDesktopAlertsNotice(
+        (result && result.error) || 'Could not display test desktop notification.'
+      );
+      return { ok: false, error: (result && result.error) || 'failed' };
     }
 
     function isCelebrationSent(item) {
@@ -3141,28 +3509,69 @@
           ? core.getAddresslessPartners({ region: region })
           : [];
       var addresslessPartner = addresslessPartners.length > 0 ? addresslessPartners[0] : null;
+      var policyEvaluatedAtMs = Date.now();
+      var baseNowDate =
+        item.now instanceof Date && !isNaN(item.now.getTime())
+          ? item.now
+          : item.now !== undefined && item.now !== null && item.now !== ''
+            ? new Date(item.now)
+            : null;
+      if (baseNowDate && isNaN(baseNowDate.getTime())) {
+        baseNowDate = null;
+      }
+
+      function getCurrentPolicyNow() {
+        if (baseNowDate) {
+          var elapsed = Math.max(0, Date.now() - policyEvaluatedAtMs);
+          return new Date(baseNowDate.getTime() + elapsed);
+        }
+        return new Date();
+      }
+
+      function evaluateCardDeliveryPolicy(targetDate, nowOverride) {
+        var effectiveNow = nowOverride || (baseNowDate ? baseNowDate : undefined);
+        if (core && typeof core.evaluateDeliveryPolicy === 'function') {
+          return core.evaluateDeliveryPolicy({
+            eventDate: targetDate,
+            region: region,
+            now: effectiveNow,
+          });
+        }
+        return {
+          region: region,
+          isNorthAmerica: surfaceInfo.isNorthAmerica,
+          scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
+          eventDate: targetDate || '',
+          holidayName: null,
+          isBlockedDate: false,
+          suggestedDeliveryDate: targetDate || '',
+          alternativeDates: [],
+          cutoffStatus: 'unknown',
+          cutoffNotice:
+            'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+          minutesUntilCutoff: null,
+          cutoffCountdownLabel: '',
+          isPastCutoff: false,
+          recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
+          digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
+        };
+      }
+
+      var baseDeliveryPolicy = evaluateCardDeliveryPolicy(eventDate);
+      var selectedDeliveryDate =
+        baseDeliveryPolicy &&
+        baseDeliveryPolicy.isBlockedDate &&
+        baseDeliveryPolicy.suggestedDeliveryDate
+          ? baseDeliveryPolicy.suggestedDeliveryDate
+          : baseDeliveryPolicy && baseDeliveryPolicy.eventDate
+            ? baseDeliveryPolicy.eventDate
+            : '';
       var deliveryPolicy =
-        core && typeof core.evaluateDeliveryPolicy === 'function'
-          ? core.evaluateDeliveryPolicy({
-              eventDate: eventDate,
-              region: region,
-              now: item.now,
-            })
-          : {
-              region: region,
-              isNorthAmerica: surfaceInfo.isNorthAmerica,
-              scopeAndFeeNotice:
-                'US & Canada local florist delivery · Service fee applies at checkout',
-              eventDate: eventDate || '',
-              cutoffStatus: 'unknown',
-              cutoffNotice:
-                'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
-              isPastCutoff: false,
-              recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
-              digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
-            };
-      var deliveryDateForUrls =
-        deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
+        selectedDeliveryDate &&
+        selectedDeliveryDate !== (baseDeliveryPolicy && baseDeliveryPolicy.eventDate)
+          ? evaluateCardDeliveryPolicy(selectedDeliveryDate)
+          : baseDeliveryPolicy;
+      var deliveryDateForUrls = selectedDeliveryDate || undefined;
 
       // Connect suggestedBrandId and suggestedAmount from storage.js to pre-select partner & tier
       var resolvedSuggested =
@@ -3766,11 +4175,9 @@
           giftsSubPanel.appendChild(inlineBudgetRefs.bar);
         }
 
-        // Compact Delivery Policy Banner (US & Canada scope, service fee disclosure & cutoff guidance)
+        // Compact Delivery Policy Banner (US & Canada scope, service fee disclosure, inline date picker & live countdown)
         var policyBanner = document.createElement('div');
-        policyBanner.className =
-          'popup-delivery-policy-banner' +
-          (deliveryPolicy.recommendDigitalGiftCard ? ' warning' : '');
+        policyBanner.className = 'popup-delivery-policy-banner';
         policyBanner.dataset.cutoffStatus = deliveryPolicy.cutoffStatus || 'unknown';
 
         var scopeLine = document.createElement('div');
@@ -3787,19 +4194,241 @@
         var cutoffLine = document.createElement('div');
         cutoffLine.className = 'popup-policy-line';
         var cutoffDot = document.createElement('span');
-        cutoffDot.className =
-          'popup-policy-dot ' +
-          (deliveryPolicy.isPastCutoff || deliveryPolicy.cutoffStatus === 'scheduled_sunday'
-            ? 'warning'
-            : 'cutoff');
+        cutoffDot.className = 'popup-policy-dot cutoff';
         cutoffDot.setAttribute('aria-hidden', 'true');
         var cutoffText = document.createElement('span');
-        cutoffText.textContent = deliveryPolicy.cutoffNotice;
+        cutoffText.className = 'popup-policy-cutoff-text';
         cutoffLine.appendChild(cutoffDot);
         cutoffLine.appendChild(cutoffText);
 
         policyBanner.appendChild(scopeLine);
         policyBanner.appendChild(cutoffLine);
+
+        var deliveryControlsRow = null;
+        var deliveryDateInput = null;
+        var shiftChipsWrap = null;
+        var countdownLine = document.createElement('div');
+        countdownLine.className = 'popup-policy-countdown hidden';
+        countdownLine.setAttribute('aria-live', 'polite');
+
+        var refreshPopupFloralViewFn = null;
+        var popupFallbackBtnRef = null;
+        var cardCountdownTimerId = null;
+
+        function stopCardCountdownTimer() {
+          if (cardCountdownTimerId !== null) {
+            clearInterval(cardCountdownTimerId);
+            var idx = activeDeliveryCountdownTimers.indexOf(cardCountdownTimerId);
+            if (idx !== -1) {
+              activeDeliveryCountdownTimers.splice(idx, 1);
+            }
+            cardCountdownTimerId = null;
+          }
+        }
+
+        function getActiveShiftAlternatives() {
+          if (
+            deliveryPolicy &&
+            Array.isArray(deliveryPolicy.alternativeDates) &&
+            deliveryPolicy.alternativeDates.length > 0
+          ) {
+            return deliveryPolicy.alternativeDates;
+          }
+          if (
+            baseDeliveryPolicy &&
+            Array.isArray(baseDeliveryPolicy.alternativeDates) &&
+            baseDeliveryPolicy.alternativeDates.length > 0
+          ) {
+            return baseDeliveryPolicy.alternativeDates;
+          }
+          return [];
+        }
+
+        function renderPopupShiftChips() {
+          if (!shiftChipsWrap) return;
+          shiftChipsWrap.innerHTML = '';
+          var alternatives = getActiveShiftAlternatives();
+          if (alternatives.length === 0) {
+            shiftChipsWrap.classList.add('hidden');
+            return;
+          }
+          shiftChipsWrap.classList.remove('hidden');
+          alternatives.forEach(function (alt) {
+            if (!alt || !alt.date) return;
+            var chipBtn = document.createElement('button');
+            chipBtn.type = 'button';
+            var isSelected = selectedDeliveryDate === alt.date;
+            chipBtn.className = 'popup-delivery-shift-chip' + (isSelected ? ' active' : '');
+            chipBtn.dataset.deliveryDate = alt.date;
+            chipBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+            var visibleChipText =
+              alt.kind === 'next_available'
+                ? 'Next available'
+                : alt.label || alt.shortLabel || alt.date;
+            chipBtn.setAttribute(
+              'aria-label',
+              alt.kind === 'next_available'
+                ? 'Next available (' + (alt.label || alt.date) + ')'
+                : 'Shift delivery date to ' + visibleChipText
+            );
+            chipBtn.textContent = visibleChipText;
+            chipBtn.addEventListener('click', function (e) {
+              if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+              applySelectedDeliveryDate(alt.date);
+            });
+            shiftChipsWrap.appendChild(chipBtn);
+          });
+        }
+
+        function syncDeliveryPolicyBanner(nowOverride) {
+          var effectiveNow = nowOverride || (baseNowDate ? baseNowDate : undefined);
+          baseDeliveryPolicy = evaluateCardDeliveryPolicy(eventDate, effectiveNow);
+          deliveryPolicy = selectedDeliveryDate
+            ? evaluateCardDeliveryPolicy(selectedDeliveryDate, effectiveNow)
+            : baseDeliveryPolicy;
+
+          var bannerPolicy =
+            baseDeliveryPolicy &&
+            baseDeliveryPolicy.isBlockedDate &&
+            deliveryPolicy &&
+            !deliveryPolicy.isBlockedDate
+              ? baseDeliveryPolicy
+              : deliveryPolicy;
+
+          var isWarningState = Boolean(
+            (deliveryPolicy && deliveryPolicy.recommendDigitalGiftCard) ||
+            (deliveryPolicy && deliveryPolicy.isBlockedDate) ||
+            (baseDeliveryPolicy && baseDeliveryPolicy.isBlockedDate)
+          );
+          policyBanner.className =
+            'popup-delivery-policy-banner' + (isWarningState ? ' warning' : '');
+          policyBanner.dataset.cutoffStatus =
+            (bannerPolicy && bannerPolicy.cutoffStatus) ||
+            (deliveryPolicy && deliveryPolicy.cutoffStatus) ||
+            'unknown';
+          policyBanner.dataset.deliveryDate = selectedDeliveryDate || '';
+
+          scopeDot.className =
+            'popup-policy-dot ' + (deliveryPolicy.isNorthAmerica ? 'scope' : 'warning');
+          scopeText.textContent = deliveryPolicy.scopeAndFeeNotice;
+
+          var isCutoffWarning = Boolean(
+            (deliveryPolicy &&
+              (deliveryPolicy.isPastCutoff ||
+                deliveryPolicy.isBlockedDate ||
+                deliveryPolicy.cutoffStatus === 'scheduled_sunday' ||
+                deliveryPolicy.cutoffStatus === 'scheduled_holiday')) ||
+            (bannerPolicy && bannerPolicy.isBlockedDate)
+          );
+          cutoffDot.className = 'popup-policy-dot ' + (isCutoffWarning ? 'warning' : 'cutoff');
+          cutoffText.textContent =
+            bannerPolicy && bannerPolicy.cutoffNotice
+              ? bannerPolicy.cutoffNotice
+              : deliveryPolicy.cutoffNotice;
+
+          if (deliveryDateInput) {
+            deliveryDateInput.value = selectedDeliveryDate || '';
+            var minNow = effectiveNow || new Date();
+            if (core && typeof core.formatDeliveryDateIso === 'function') {
+              deliveryDateInput.min = core.formatDeliveryDateIso(minNow);
+            }
+          }
+
+          renderPopupShiftChips();
+
+          var countdownText =
+            deliveryPolicy && deliveryPolicy.cutoffCountdownLabel
+              ? deliveryPolicy.cutoffCountdownLabel
+              : '';
+          if (countdownText) {
+            countdownLine.textContent = countdownText;
+            countdownLine.classList.remove('hidden');
+          } else {
+            countdownLine.textContent = '';
+            countdownLine.classList.add('hidden');
+          }
+
+          if (popupFallbackBtnRef && deliveryPolicy && deliveryPolicy.digitalFallbackCta) {
+            popupFallbackBtnRef.textContent = deliveryPolicy.digitalFallbackCta;
+          }
+
+          if (deliveryPolicy && deliveryPolicy.cutoffStatus === 'same_day_open') {
+            if (cardCountdownTimerId === null) {
+              cardCountdownTimerId = registerDeliveryCountdownTimer(
+                setInterval(function () {
+                  var prevStatus = deliveryPolicy ? deliveryPolicy.cutoffStatus : '';
+                  syncDeliveryPolicyBanner(getCurrentPolicyNow());
+                  if (
+                    prevStatus === 'same_day_open' &&
+                    deliveryPolicy &&
+                    deliveryPolicy.cutoffStatus !== 'same_day_open'
+                  ) {
+                    if (
+                      deliveryPolicy.isBlockedDate &&
+                      deliveryPolicy.suggestedDeliveryDate &&
+                      deliveryPolicy.suggestedDeliveryDate !== selectedDeliveryDate
+                    ) {
+                      selectedDeliveryDate = deliveryPolicy.suggestedDeliveryDate;
+                      deliveryDateForUrls = selectedDeliveryDate;
+                      syncDeliveryPolicyBanner(getCurrentPolicyNow());
+                    }
+                    if (typeof refreshPopupFloralViewFn === 'function') {
+                      refreshPopupFloralViewFn();
+                    }
+                  }
+                }, 60000)
+              );
+            }
+          } else {
+            stopCardCountdownTimer();
+          }
+        }
+
+        function applySelectedDeliveryDate(nextDateIso) {
+          var normalized =
+            core && typeof core.formatDeliveryDateIso === 'function'
+              ? core.formatDeliveryDateIso(nextDateIso)
+              : String(nextDateIso || '').trim();
+          if (!normalized) return;
+          selectedDeliveryDate = normalized;
+          deliveryDateForUrls = normalized;
+          syncDeliveryPolicyBanner();
+          if (typeof refreshPopupFloralViewFn === 'function') {
+            refreshPopupFloralViewFn();
+          }
+        }
+
+        if (surfaceInfo.isNorthAmerica) {
+          deliveryControlsRow = document.createElement('div');
+          deliveryControlsRow.className = 'popup-delivery-controls';
+
+          deliveryDateInput = document.createElement('input');
+          deliveryDateInput.type = 'date';
+          deliveryDateInput.className = 'popup-delivery-date-input';
+          deliveryDateInput.setAttribute('aria-label', 'Delivery date');
+          deliveryDateInput.value = selectedDeliveryDate || '';
+          deliveryDateInput.addEventListener('click', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          });
+          deliveryDateInput.addEventListener('change', function (e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            if (deliveryDateInput.value) {
+              applySelectedDeliveryDate(deliveryDateInput.value);
+            }
+          });
+          deliveryControlsRow.appendChild(deliveryDateInput);
+
+          shiftChipsWrap = document.createElement('div');
+          shiftChipsWrap.className = 'popup-delivery-shift-chips';
+          shiftChipsWrap.setAttribute('role', 'group');
+          shiftChipsWrap.setAttribute('aria-label', 'Quick shift delivery date');
+          deliveryControlsRow.appendChild(shiftChipsWrap);
+
+          policyBanner.appendChild(deliveryControlsRow);
+        }
+
+        policyBanner.appendChild(countdownLine);
+        syncDeliveryPolicyBanner();
 
         var affiliateId = getConfiguredAffiliateId(core);
         var budgetFilter = getActiveBudgetFilter();
@@ -3827,6 +4456,7 @@
               surface: 'ext_popup',
               affiliateId: affiliateId,
               deliveryDate: deliveryDateForUrls,
+              now: baseNowDate || undefined,
               deliveryZip: activeDeliveryZip,
               floralCategory: activeFloralPrefs.floralCategory,
               colors: activeFloralPrefs.colors,
@@ -5093,6 +5723,8 @@
                       occasion: celebrationType,
                       slot: slot,
                       deliveryDate: deliveryDateForUrls,
+                      now: baseNowDate || undefined,
+                      region: region,
                       deliveryZip: validZip || undefined,
                     })
                   : core && typeof core.buildGiftUrl === 'function'
@@ -5103,7 +5735,13 @@
                         undefined,
                         affiliateId,
                         undefined,
-                        deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
+                        deliveryDateForUrls
+                          ? {
+                              deliveryDate: deliveryDateForUrls,
+                              now: baseNowDate || undefined,
+                              region: region,
+                            }
+                          : undefined
                       )
                     : b.cartUrl || '';
               var cartUrl = normalizeHttpsUrl(rawCartUrl || b.cartUrl || '');
@@ -5221,6 +5859,7 @@
 
           syncPopupFloralControls = floralControls.syncControls;
 
+          refreshPopupFloralViewFn = renderPopupFloralView;
           renderPopupFloralView();
 
           if (unifiedGiftCards.length > 0) {
@@ -5228,6 +5867,7 @@
             popupFallbackBtn.type = 'button';
             popupFallbackBtn.className = 'popup-digital-fallback-link';
             popupFallbackBtn.textContent = deliveryPolicy.digitalFallbackCta;
+            popupFallbackBtnRef = popupFallbackBtn;
             popupFallbackBtn.addEventListener('click', function (e) {
               e.stopPropagation();
               activeGiftTab = 'giftcards';
@@ -7411,6 +8051,7 @@
       }
 
       if (!hasAnyItemsAcrossViews) {
+        clearDeliveryCountdownTimers();
         if (celebrationsList) celebrationsList.innerHTML = '';
         if (celebrationsFilters) celebrationsFilters.classList.add('hidden');
         if (filterDrawerPanel) filterDrawerPanel.classList.add('hidden');
@@ -7491,6 +8132,7 @@
       }
 
       if (filteredCelebrations.length === 0) {
+        clearDeliveryCountdownTimers();
         if (celebrationsList) celebrationsList.innerHTML = '';
         renderedCount = 0;
         renderedCelebrationsRef = loadedCelebrations;
@@ -7527,6 +8169,7 @@
       );
 
       if (!shouldAppend) {
+        clearDeliveryCountdownTimers();
         if (celebrationsList) celebrationsList.innerHTML = '';
         renderedCount = 0;
         renderedProfileControllers = [];
@@ -7771,12 +8414,57 @@
       }
 
       var autoEnrichVal = Boolean(autoEnrichToggle && autoEnrichToggle.checked);
+      var desktopToggle = document.getElementById('desktopNotificationsToggle');
+      var digestHourSelect = document.getElementById('digestHourSelect');
+      var quietHoursToggle = document.getElementById('quietHoursToggle');
+      var quietStartSelect = document.getElementById('quietHoursStartSelect');
+      var quietEndSelect = document.getElementById('quietHoursEndSelect');
+
+      var desktopNotificationsEnabled = desktopToggle
+        ? Boolean(desktopToggle.checked)
+        : Boolean(currentSettings && currentSettings.desktopNotificationsEnabled === true);
+      var digestCadence =
+        selectedDigestCadence === 'daily' || selectedDigestCadence === 'weekly'
+          ? selectedDigestCadence
+          : 'off';
+      var digestHour = digestHourSelect
+        ? Number(digestHourSelect.value)
+        : currentSettings && typeof currentSettings.digestHour === 'number'
+          ? currentSettings.digestHour
+          : 9;
+      if (!isFinite(digestHour) || digestHour < 0 || digestHour > 23) digestHour = 9;
+      var quietHoursEnabled = quietHoursToggle
+        ? Boolean(quietHoursToggle.checked)
+        : Boolean(currentSettings && currentSettings.quietHoursEnabled === true);
+      var quietHoursStart = quietStartSelect
+        ? Number(quietStartSelect.value)
+        : currentSettings && typeof currentSettings.quietHoursStart === 'number'
+          ? currentSettings.quietHoursStart
+          : 22;
+      if (!isFinite(quietHoursStart) || quietHoursStart < 0 || quietHoursStart > 23) {
+        quietHoursStart = 22;
+      }
+      var quietHoursEnd = quietEndSelect
+        ? Number(quietEndSelect.value)
+        : currentSettings && typeof currentSettings.quietHoursEnd === 'number'
+          ? currentSettings.quietHoursEnd
+          : 8;
+      if (!isFinite(quietHoursEnd) || quietHoursEnd < 0 || quietHoursEnd > 23) {
+        quietHoursEnd = 8;
+      }
+
       var settingsUpdate = {
         reminders: reminders,
         remindersMuted: remindersMuted,
         alertHour: Math.round(alertHour),
         reminderChannel: selectedReminderChannel || 'popup',
         showBadge: showBadge,
+        desktopNotificationsEnabled: desktopNotificationsEnabled,
+        digestCadence: digestCadence,
+        digestHour: Math.round(digestHour),
+        quietHoursEnabled: quietHoursEnabled,
+        quietHoursStart: Math.round(quietHoursStart),
+        quietHoursEnd: Math.round(quietHoursEnd),
         autoEnrichOnSync: autoEnrichVal,
         autoEnrichBackground: autoEnrichVal,
         syncWindowDays: normalizeWindowDays(selectedSyncWindowDays),
@@ -7788,6 +8476,7 @@
 
       await storage.saveSettings(settingsUpdate);
       currentSettings = Object.assign({}, currentSettings || {}, settingsUpdate);
+      notifyBackgroundSyncDigestAlarm(currentSettings);
       syncToolbarBadge(settingsUpdate);
       updateReminderControlsMutedState();
       updateRemindersSummaryText();
@@ -8565,6 +9254,71 @@
           });
           updateReminderChannelButtons();
         }
+      }
+
+      var desktopNotificationsToggle = document.getElementById('desktopNotificationsToggle');
+      if (desktopNotificationsToggle && !desktopNotificationsToggle.dataset.desktopAlertsBound) {
+        desktopNotificationsToggle.dataset.desktopAlertsBound = 'true';
+        desktopNotificationsToggle.addEventListener('change', function () {
+          handleDesktopNotificationsToggleChange();
+        });
+      }
+
+      var sendTestAlertBtn = document.getElementById('sendTestAlertBtn');
+      if (sendTestAlertBtn && !sendTestAlertBtn.dataset.testAlertBound) {
+        sendTestAlertBtn.dataset.testAlertBound = 'true';
+        sendTestAlertBtn.addEventListener('click', function () {
+          handleSendTestAlertClick();
+        });
+      }
+
+      var digestCadenceGroup = document.getElementById('digestCadenceGroup');
+      if (digestCadenceGroup && !digestCadenceGroup.dataset.digestCadenceBound) {
+        digestCadenceGroup.dataset.digestCadenceBound = 'true';
+        var digestCompositeApi = getAriaCompositeController();
+        if (
+          digestCompositeApi &&
+          typeof digestCompositeApi.createCompositeController === 'function'
+        ) {
+          digestCompositeApi.createCompositeController({
+            container: digestCadenceGroup,
+            mode: 'radiogroup',
+            itemSelector: '.reminder-channel-btn',
+            onSelect: function (btn) {
+              var cad = btn && btn.dataset && btn.dataset.cadence;
+              if (cad === 'off' || cad === 'daily' || cad === 'weekly') {
+                selectedDigestCadence = cad;
+                updateDigestCadenceButtons();
+              }
+            },
+          });
+        } else if (typeof digestCadenceGroup.querySelectorAll === 'function') {
+          var digestBtns = digestCadenceGroup.querySelectorAll('.reminder-channel-btn');
+          for (var dIdx = 0; dIdx < digestBtns.length; dIdx++) {
+            (function (btnEl) {
+              btnEl.addEventListener('click', function () {
+                var cad = btnEl.dataset && btnEl.dataset.cadence;
+                if (cad === 'off' || cad === 'daily' || cad === 'weekly') {
+                  selectedDigestCadence = cad;
+                  updateDigestCadenceButtons();
+                }
+              });
+            })(digestBtns[dIdx]);
+          }
+        }
+        updateDigestCadenceButtons();
+      }
+
+      var quietHoursToggle = document.getElementById('quietHoursToggle');
+      if (quietHoursToggle && !quietHoursToggle.dataset.quietHoursBound) {
+        quietHoursToggle.dataset.quietHoursBound = 'true';
+        quietHoursToggle.addEventListener('change', updateDesktopAlertsControlsState);
+      }
+
+      var quietHoursEndSelect = document.getElementById('quietHoursEndSelect');
+      if (quietHoursEndSelect && !quietHoursEndSelect.dataset.quietHoursEndBound) {
+        quietHoursEndSelect.dataset.quietHoursEndBound = 'true';
+        quietHoursEndSelect.addEventListener('change', updateQuietHoursHint);
       }
 
       if (exportDiagnosticsBtn && !exportDiagnosticsBtn.dataset.diagnosticsBound) {
@@ -9503,12 +10257,64 @@
           settings.autoEnrichOnSync === true || settings.autoEnrichBackground === true;
       }
 
+      // Hydrate Desktop Alerts, Digest Schedule, and Quiet Hours controls
+      var desktopToggleEl = document.getElementById('desktopNotificationsToggle');
+      var digestHourSelectEl = document.getElementById('digestHourSelect');
+      var quietHoursToggleEl = document.getElementById('quietHoursToggle');
+      var quietStartSelectEl = document.getElementById('quietHoursStartSelect');
+      var quietEndSelectEl = document.getElementById('quietHoursEndSelect');
+
+      var desktopEnabledSetting = settings.desktopNotificationsEnabled === true;
+      if (desktopEnabledSetting) {
+        var hasPerm = await checkNotificationsPermission();
+        if (!hasPerm) {
+          desktopEnabledSetting = false;
+        }
+      }
+      if (desktopToggleEl) desktopToggleEl.checked = desktopEnabledSetting;
+      selectedDigestCadence =
+        settings.digestCadence === 'daily' || settings.digestCadence === 'weekly'
+          ? settings.digestCadence
+          : 'off';
+      if (digestHourSelectEl) {
+        var cfgDigestHour =
+          typeof settings.digestHour === 'number' &&
+          isFinite(settings.digestHour) &&
+          settings.digestHour >= 0 &&
+          settings.digestHour <= 23
+            ? Math.round(settings.digestHour)
+            : 9;
+        digestHourSelectEl.value = String(cfgDigestHour);
+      }
+      if (quietHoursToggleEl) quietHoursToggleEl.checked = settings.quietHoursEnabled === true;
+      if (quietStartSelectEl) {
+        var cfgQuietStart =
+          typeof settings.quietHoursStart === 'number' &&
+          isFinite(settings.quietHoursStart) &&
+          settings.quietHoursStart >= 0 &&
+          settings.quietHoursStart <= 23
+            ? Math.round(settings.quietHoursStart)
+            : 22;
+        quietStartSelectEl.value = String(cfgQuietStart);
+      }
+      if (quietEndSelectEl) {
+        var cfgQuietEnd =
+          typeof settings.quietHoursEnd === 'number' &&
+          isFinite(settings.quietHoursEnd) &&
+          settings.quietHoursEnd >= 0 &&
+          settings.quietHoursEnd <= 23
+            ? Math.round(settings.quietHoursEnd)
+            : 8;
+        quietEndSelectEl.value = String(cfgQuietEnd);
+      }
+
       selectedSyncWindowDays = normalizeWindowDays(settings.syncWindowDays);
       selectedCalendarIdSet = Array.isArray(settings.selectedCalendarIds)
         ? settings.selectedCalendarIds
         : null;
       updateSyncWindowButtons();
       updateReminderChannelButtons();
+      updateDigestCadenceButtons();
       updateReminderControlsMutedState();
       validateReminderOverrideLimit();
       updateRemindersSummaryText();
@@ -10882,6 +11688,10 @@
       savePopupSettings: savePopupSettings,
       syncToolbarBadge: syncToolbarBadge,
       validateReminderOverrideLimit: validateReminderOverrideLimit,
+      handleDesktopNotificationsToggleChange: handleDesktopNotificationsToggleChange,
+      handleSendTestAlertClick: handleSendTestAlertClick,
+      updateDesktopAlertsControlsState: updateDesktopAlertsControlsState,
+      updateDigestCadenceButtons: updateDigestCadenceButtons,
       handleRefreshCalendars: handleRefreshCalendars,
       renderCalendarsList: renderCalendarsList,
       formatSyncSummaryText: formatSyncSummaryText,

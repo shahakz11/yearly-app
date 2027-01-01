@@ -197,6 +197,148 @@
             <div id="reminderLimitWarning" class="reminder-limit-warning hidden" role="alert"></div>
           </div>
 
+          <!-- Desktop Alerts & Digest Section -->
+          <div id="desktopAlertsSection" class="desktop-alerts-section">
+            <span class="desktop-alerts-section-label">Desktop Alerts &amp; Digest</span>
+
+            <div class="desktop-alerts-toggle-block">
+              <div class="settings-toggle-row desktop-alerts-flat-row">
+                <div class="settings-toggle-text">
+                  <label for="desktopNotificationsToggle" class="settings-toggle-label">Desktop Alerts</label>
+                  <span class="settings-toggle-hint">Native Chrome alerts for due &amp; snoozed celebrations</span>
+                </div>
+                <span class="toggle-switch">
+                  <input type="checkbox" id="desktopNotificationsToggle" />
+                  <span class="toggle-slider"></span>
+                </span>
+              </div>
+
+              <div id="desktopNotificationsNotice" class="desktop-alerts-notice hidden" role="alert" aria-live="polite"></div>
+
+              <div class="desktop-alerts-test-row">
+                <button type="button" id="sendTestAlertBtn" class="btn-test-alert" disabled>Send test alert</button>
+                <span id="testAlertFeedback" class="test-alert-feedback hidden" role="status" aria-live="polite">Test alert sent!</span>
+              </div>
+            </div>
+
+            <div id="desktopAlertsSubControls" class="desktop-alerts-sub-controls">
+              <div class="desktop-digest-row">
+                <div class="reminder-field-group">
+                  <span class="reminder-field-label">Digest Schedule</span>
+                  <div id="digestCadenceGroup" class="reminder-channel-group" role="radiogroup" aria-label="Digest Schedule">
+                    <button type="button" id="digestOffBtn" class="reminder-channel-btn active" data-cadence="off" role="radio" aria-checked="true" tabindex="0">Off</button>
+                    <button type="button" id="digestDailyBtn" class="reminder-channel-btn" data-cadence="daily" role="radio" aria-checked="false" tabindex="-1">Daily</button>
+                    <button type="button" id="digestWeeklyBtn" class="reminder-channel-btn" data-cadence="weekly" role="radio" aria-checked="false" tabindex="-1">Weekly</button>
+                  </div>
+                </div>
+
+                <div class="reminder-field-group">
+                  <label for="digestHourSelect" class="reminder-field-label">Delivery Time</label>
+                  <select id="digestHourSelect" class="reminder-time-select" aria-label="Delivery Time">
+                    <option value="0">12:00 AM</option>
+                    <option value="1">1:00 AM</option>
+                    <option value="2">2:00 AM</option>
+                    <option value="3">3:00 AM</option>
+                    <option value="4">4:00 AM</option>
+                    <option value="5">5:00 AM</option>
+                    <option value="6">6:00 AM</option>
+                    <option value="7">7:00 AM</option>
+                    <option value="8">8:00 AM</option>
+                    <option value="9" selected>9:00 AM</option>
+                    <option value="10">10:00 AM</option>
+                    <option value="11">11:00 AM</option>
+                    <option value="12">12:00 PM</option>
+                    <option value="13">1:00 PM</option>
+                    <option value="14">2:00 PM</option>
+                    <option value="15">3:00 PM</option>
+                    <option value="16">4:00 PM</option>
+                    <option value="17">5:00 PM</option>
+                    <option value="18">6:00 PM</option>
+                    <option value="19">7:00 PM</option>
+                    <option value="20">8:00 PM</option>
+                    <option value="21">9:00 PM</option>
+                    <option value="22">10:00 PM</option>
+                    <option value="23">11:00 PM</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="desktop-quiet-hours-block">
+                <div class="settings-toggle-row desktop-alerts-flat-row">
+                  <label for="quietHoursToggle" class="settings-toggle-label">Quiet Hours</label>
+                  <span class="toggle-switch">
+                    <input type="checkbox" id="quietHoursToggle" />
+                    <span class="toggle-slider"></span>
+                  </span>
+                </div>
+
+                <div id="quietHoursPickers" class="desktop-quiet-hours-grid">
+                  <div class="reminder-field-group">
+                    <label for="quietHoursStartSelect" class="desktop-quiet-hours-label">From</label>
+                    <select id="quietHoursStartSelect" class="reminder-time-select" aria-label="Quiet Hours Start">
+                      <option value="0">12:00 AM</option>
+                      <option value="1">1:00 AM</option>
+                      <option value="2">2:00 AM</option>
+                      <option value="3">3:00 AM</option>
+                      <option value="4">4:00 AM</option>
+                      <option value="5">5:00 AM</option>
+                      <option value="6">6:00 AM</option>
+                      <option value="7">7:00 AM</option>
+                      <option value="8">8:00 AM</option>
+                      <option value="9">9:00 AM</option>
+                      <option value="10">10:00 AM</option>
+                      <option value="11">11:00 AM</option>
+                      <option value="12">12:00 PM</option>
+                      <option value="13">1:00 PM</option>
+                      <option value="14">2:00 PM</option>
+                      <option value="15">3:00 PM</option>
+                      <option value="16">4:00 PM</option>
+                      <option value="17">5:00 PM</option>
+                      <option value="18">6:00 PM</option>
+                      <option value="19">7:00 PM</option>
+                      <option value="20">8:00 PM</option>
+                      <option value="21">9:00 PM</option>
+                      <option value="22" selected>10:00 PM</option>
+                      <option value="23">11:00 PM</option>
+                    </select>
+                  </div>
+
+                  <div class="reminder-field-group">
+                    <label for="quietHoursEndSelect" class="desktop-quiet-hours-label">To</label>
+                    <select id="quietHoursEndSelect" class="reminder-time-select" aria-label="Quiet Hours End">
+                      <option value="0">12:00 AM</option>
+                      <option value="1">1:00 AM</option>
+                      <option value="2">2:00 AM</option>
+                      <option value="3">3:00 AM</option>
+                      <option value="4">4:00 AM</option>
+                      <option value="5">5:00 AM</option>
+                      <option value="6">6:00 AM</option>
+                      <option value="7">7:00 AM</option>
+                      <option value="8" selected>8:00 AM</option>
+                      <option value="9">9:00 AM</option>
+                      <option value="10">10:00 AM</option>
+                      <option value="11">11:00 AM</option>
+                      <option value="12">12:00 PM</option>
+                      <option value="13">1:00 PM</option>
+                      <option value="14">2:00 PM</option>
+                      <option value="15">3:00 PM</option>
+                      <option value="16">4:00 PM</option>
+                      <option value="17">5:00 PM</option>
+                      <option value="18">6:00 PM</option>
+                      <option value="19">7:00 PM</option>
+                      <option value="20">8:00 PM</option>
+                      <option value="21">9:00 PM</option>
+                      <option value="22">10:00 PM</option>
+                      <option value="23">11:00 PM</option>
+                    </select>
+                  </div>
+                </div>
+
+                <p id="quietHoursHint" class="desktop-alerts-hint">Alerts during quiet hours wait until 8:00 AM</p>
+              </div>
+            </div>
+          </div>
+
           <!-- Show Toolbar Badge Toggle Row -->
           <div class="settings-toggle-row">
             <div class="settings-toggle-text">

@@ -47,12 +47,18 @@ describe('Manifest V3 Compliance (extension/manifest.json)', () => {
     expect(messages.extDescription.message.toLowerCase()).not.toContain('dual-surface');
   });
 
-  it('requests minimal permissions ("storage", "identity", "alarms") without "tabs"', () => {
+  it('requests minimal permissions ("storage", "identity", "alarms") without "tabs" or required "notifications"', () => {
     expect(Array.isArray(manifest.permissions)).toBe(true);
     expect(manifest.permissions).toContain('storage');
     expect(manifest.permissions).toContain('identity');
     expect(manifest.permissions).toContain('alarms');
     expect(manifest.permissions).not.toContain('tabs');
+    expect(manifest.permissions).not.toContain('notifications');
+  });
+
+  it('declares "notifications" under optional_permissions for seamless extension upgrades', () => {
+    expect(Array.isArray(manifest.optional_permissions)).toBe(true);
+    expect(manifest.optional_permissions).toContain('notifications');
   });
 
   it('declares OAuth2 configuration with client_id and calendar scope', () => {

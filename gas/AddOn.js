@@ -5119,13 +5119,40 @@ function onCalendarHomepage(_e, renderOptions) {
     var fallbackCard = CardService.newCardBuilder().setHeader(
       buildCardHeader('Yearly 🌸', 'Calendar Assistant')
     );
-    var fallbackSec = CardService.newCardSection().setHeader('Calendar Assistant Status');
+    var fallbackSec = CardService.newCardSection().setHeader('Calendar Assistant Unavailable');
     fallbackSec.addWidget(
       CardService.newDecoratedText()
-        .setText('Yearly is ready!')
-        .setBottomLabel('Select any event in Google Calendar to view gift recommendations.')
+        .setText(escapeCardHtml(formatAddonErrorMessage(err)))
+        .setBottomLabel('Your calendar events are safe. Retry reloads your upcoming celebrations.')
         .setWrapText(true)
     );
+    var retryBtn = CardService.newTextButton()
+      .setText('Retry')
+      .setOnClickAction(CardService.newAction().setFunctionName('onBackToHome'));
+    if (
+      typeof retryBtn.setTextButtonStyle === 'function' &&
+      CardService.TextButtonStyle &&
+      CardService.TextButtonStyle.FILLED
+    ) {
+      retryBtn.setTextButtonStyle(CardService.TextButtonStyle.FILLED);
+    }
+    var supportLink = CardService.newOpenLink().setUrl(YEARLY_SUPPORT_URL);
+    if (
+      typeof supportLink.setOpenAs === 'function' &&
+      CardService.OpenAs &&
+      CardService.OpenAs.FULL_SIZE
+    ) {
+      supportLink.setOpenAs(CardService.OpenAs.FULL_SIZE);
+    }
+    var supportBtn = CardService.newTextButton().setText('Support & FAQ').setOpenLink(supportLink);
+    if (
+      typeof supportBtn.setTextButtonStyle === 'function' &&
+      CardService.TextButtonStyle &&
+      CardService.TextButtonStyle.OUTLINED
+    ) {
+      supportBtn.setTextButtonStyle(CardService.TextButtonStyle.OUTLINED);
+    }
+    fallbackSec.addWidget(CardService.newButtonSet().addButton(retryBtn).addButton(supportBtn));
     fallbackCard.addSection(fallbackSec);
     return fallbackCard.build();
   }
@@ -8730,7 +8757,7 @@ function buildCelebrationCard(
           floralNotice: 'Hand-delivered across the US & Canada • Starting at $79.95',
         };
 
-  var deliveryPolicy =
+  var baseDeliveryPolicy =
     core && typeof core.evaluateDeliveryPolicy === 'function'
       ? core.evaluateDeliveryPolicy({
           eventDate: eventStartDate,
@@ -8742,20 +8769,55 @@ function buildCelebrationCard(
           isNorthAmerica: surfaceInfo.isNorthAmerica,
           scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
           eventDate: '',
+          holidayName: null,
+          isBlockedDate: false,
+          suggestedDeliveryDate: '',
+          alternativeDates: [],
           cutoffStatus: 'unknown',
           cutoffNotice:
             'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+          minutesUntilCutoff: null,
+          cutoffCountdownLabel: '',
           isPastCutoff: false,
           recommendDigitalGiftCard: !surfaceInfo.isNorthAmerica,
           digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
         };
+  var requestedDeliveryDate =
+    greetingOptions &&
+    typeof greetingOptions.deliveryDate === 'string' &&
+    greetingOptions.deliveryDate.trim()
+      ? core && typeof core.formatDeliveryDateIso === 'function'
+        ? core.formatDeliveryDateIso(greetingOptions.deliveryDate)
+        : greetingOptions.deliveryDate.trim()
+      : '';
+  var selectedDeliveryDate = requestedDeliveryDate
+    ? requestedDeliveryDate
+    : baseDeliveryPolicy &&
+        baseDeliveryPolicy.isBlockedDate &&
+        baseDeliveryPolicy.suggestedDeliveryDate
+      ? baseDeliveryPolicy.suggestedDeliveryDate
+      : baseDeliveryPolicy && baseDeliveryPolicy.eventDate
+        ? baseDeliveryPolicy.eventDate
+        : '';
+  var deliveryPolicy =
+    selectedDeliveryDate &&
+    selectedDeliveryDate !== (baseDeliveryPolicy && baseDeliveryPolicy.eventDate) &&
+    core &&
+    typeof core.evaluateDeliveryPolicy === 'function'
+      ? core.evaluateDeliveryPolicy({
+          eventDate: selectedDeliveryDate,
+          region: resolvedRegion,
+          locale: userLocale,
+          now: localNow,
+        })
+      : baseDeliveryPolicy;
   var shouldPrioritizeDigital = Boolean(
     isGlobalManualMode ||
     (surfaceInfo && surfaceInfo.prioritizeDigitalGiftCards) ||
-    (deliveryPolicy && deliveryPolicy.recommendDigitalGiftCard)
+    (deliveryPolicy && deliveryPolicy.recommendDigitalGiftCard) ||
+    (baseDeliveryPolicy && baseDeliveryPolicy.recommendDigitalGiftCard && !requestedDeliveryDate)
   );
-  var deliveryDateForUrls =
-    deliveryPolicy && deliveryPolicy.eventDate ? deliveryPolicy.eventDate : undefined;
+  var deliveryDateForUrls = selectedDeliveryDate || undefined;
 
   // Fetch unified catalog (flowers + budget-friendly gift cards) filtered by budget tier & floral facets
   var savedProfileForCatalog = getGasRecipientProfile(recipientName, userProps);
@@ -8828,6 +8890,7 @@ function buildCelebrationCard(
           surface: 'gas_addon',
           affiliateId: affiliateId,
           deliveryDate: deliveryDateForUrls,
+          now: localNow,
           deliveryZip: validDeliveryZip,
           floralCategory: activeFloralPrefs.floralCategory,
           colors: activeFloralPrefs.colors,
@@ -8848,6 +8911,7 @@ function buildCelebrationCard(
               surface: 'gas_addon',
               affiliateId: affiliateId,
               deliveryDate: deliveryDateForUrls,
+              now: localNow,
               deliveryZip: validDeliveryZip,
               flowerLimit: 3,
             })
@@ -9608,6 +9672,7 @@ function buildCelebrationCard(
     userLocale: String(userLocale || ''),
     currentTone: String(selectedTone),
     relationship: String(selectedRelationship),
+    deliveryDate: String(deliveryDateForUrls || ''),
     deliveryZip: String(activeDeliveryZip || ''),
     floralCategory: String(activeFloralPrefs.floralCategory || ''),
     floralColors: activeFloralPrefs.colors.join(','),
@@ -9689,15 +9754,25 @@ function buildCelebrationCard(
       floristWidgetCount += 1;
     };
 
+    var bannerDeliveryPolicy =
+      baseDeliveryPolicy &&
+      baseDeliveryPolicy.isBlockedDate &&
+      deliveryPolicy &&
+      !deliveryPolicy.isBlockedDate
+        ? baseDeliveryPolicy
+        : deliveryPolicy;
     var policyTopLabel = !surfaceInfo.isNorthAmerica
       ? '⚠️ US & Canada Delivery Only'
-      : deliveryPolicy.recommendDigitalGiftCard
-        ? deliveryPolicy.cutoffStatus === 'sunday_closed'
+      : bannerDeliveryPolicy.holidayName
+        ? '⚠️ Holiday Closure (' + bannerDeliveryPolicy.holidayName + ')'
+        : bannerDeliveryPolicy.cutoffStatus === 'sunday_closed' ||
+            bannerDeliveryPolicy.cutoffStatus === 'scheduled_sunday'
           ? '⚠️ Sunday Florist Delivery Closed'
-          : deliveryPolicy.cutoffStatus === 'past'
+          : bannerDeliveryPolicy.cutoffStatus === 'past'
             ? '⚠️ Event Date Passed'
-            : '⚠️ Same-Day Cutoff Passed'
-        : '🇺🇸🇨🇦 US & Canada Delivery Policy';
+            : bannerDeliveryPolicy.recommendDigitalGiftCard
+              ? '⚠️ Same-Day Cutoff Passed'
+              : '🇺🇸🇨🇦 US & Canada Delivery Policy';
 
     if (!budgetDropdownAdded && budgetFilterTargetSection === 'florist') {
       var floristBudgetWidget = buildBudgetFilterDropdownWidget();
@@ -9707,15 +9782,86 @@ function buildCelebrationCard(
       }
     }
 
+    var policyBottomText = bannerDeliveryPolicy.cutoffNotice || deliveryPolicy.cutoffNotice;
+    if (deliveryPolicy.cutoffCountdownLabel) {
+      policyBottomText = policyBottomText + ' • ' + deliveryPolicy.cutoffCountdownLabel;
+    }
+
     addFloristWidget(
       CardService.newDecoratedText()
         .setTopLabel(policyTopLabel)
         .setText('<b>' + deliveryPolicy.scopeAndFeeNotice + '</b>')
-        .setBottomLabel(deliveryPolicy.cutoffNotice)
+        .setBottomLabel(policyBottomText)
         .setWrapText(true)
     );
 
-    if (deliveryPolicy.recommendDigitalGiftCard && deliveryPolicy.digitalFallbackCta) {
+    if (surfaceInfo.isNorthAmerica && typeof CardService.newDatePicker === 'function') {
+      var gasDatePicker = CardService.newDatePicker()
+        .setFieldName('deliveryDate')
+        .setTitle('Delivery Date');
+      if (selectedDeliveryDate && typeof gasDatePicker.setValueInMsSinceEpoch === 'function') {
+        var isoParts = String(selectedDeliveryDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (isoParts) {
+          gasDatePicker.setValueInMsSinceEpoch(
+            Date.UTC(
+              parseInt(isoParts[1], 10),
+              parseInt(isoParts[2], 10) - 1,
+              parseInt(isoParts[3], 10)
+            )
+          );
+        }
+      }
+      if (typeof gasDatePicker.setOnChangeAction === 'function') {
+        gasDatePicker.setOnChangeAction(
+          CardService.newAction()
+            .setFunctionName('onSelectDeliveryDate')
+            .setParameters(filterActionParams)
+        );
+      }
+      addFloristWidget(gasDatePicker);
+    }
+
+    var gasShiftAlternatives =
+      deliveryPolicy &&
+      Array.isArray(deliveryPolicy.alternativeDates) &&
+      deliveryPolicy.alternativeDates.length > 0
+        ? deliveryPolicy.alternativeDates
+        : baseDeliveryPolicy &&
+            Array.isArray(baseDeliveryPolicy.alternativeDates) &&
+            baseDeliveryPolicy.alternativeDates.length > 0
+          ? baseDeliveryPolicy.alternativeDates
+          : [];
+    if (surfaceInfo.isNorthAmerica && gasShiftAlternatives.length > 0) {
+      var shiftBtnSet = CardService.newButtonSet();
+      gasShiftAlternatives.slice(0, 2).forEach(function (alt) {
+        if (!alt || !alt.date) return;
+        var shiftParams = {};
+        var fpKeys = Object.keys(filterActionParams);
+        for (var k = 0; k < fpKeys.length; k++) {
+          shiftParams[fpKeys[k]] = filterActionParams[fpKeys[k]];
+        }
+        shiftParams.deliveryDate = alt.date;
+        var isAltSelected = selectedDeliveryDate === alt.date;
+        var shiftLabel =
+          (isAltSelected ? '✓ ' : '') +
+          (alt.kind === 'next_available'
+            ? 'Next available (' + (alt.label || alt.date) + ')'
+            : alt.label || alt.shortLabel || alt.date);
+        shiftBtnSet.addButton(
+          CardService.newTextButton()
+            .setText(shiftLabel)
+            .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
+            .setOnClickAction(
+              CardService.newAction()
+                .setFunctionName('onShiftDeliveryDate')
+                .setParameters(shiftParams)
+            )
+        );
+      });
+      addFloristWidget(shiftBtnSet);
+    }
+
+    if (bannerDeliveryPolicy.recommendDigitalGiftCard && bannerDeliveryPolicy.digitalFallbackCta) {
       var policyFallbackUrl = '';
       if (digitalPartners.length > 0 && core && typeof core.buildPartnerUrl === 'function') {
         policyFallbackUrl = core.buildPartnerUrl(digitalPartners[0].id, {
@@ -9732,7 +9878,7 @@ function buildCelebrationCard(
         addFloristWidget(
           CardService.newButtonSet().addButton(
             CardService.newTextButton()
-              .setText(deliveryPolicy.digitalFallbackCta)
+              .setText(bannerDeliveryPolicy.digitalFallbackCta)
               .setTextButtonStyle(CardService.TextButtonStyle.OUTLINED)
               .setOpenLink(
                 CardService.newOpenLink()
@@ -9840,6 +9986,8 @@ function buildCelebrationCard(
               occasion: occasionCategory,
               slot: slot,
               deliveryDate: deliveryDateForUrls,
+              now: localNow,
+              region: resolvedRegion,
               deliveryZip: validDeliveryZip,
             })
           : core.buildGiftUrl(
@@ -9849,7 +9997,9 @@ function buildCelebrationCard(
               undefined,
               affiliateId,
               undefined,
-              deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
+              deliveryDateForUrls
+                ? { deliveryDate: deliveryDateForUrls, now: localNow, region: resolvedRegion }
+                : undefined
             );
       var bouquetName = item && typeof item.name === 'string' ? item.name.trim() : '';
       var orderButtonLabel = bouquetName
@@ -14715,6 +14865,9 @@ function buildUpdatedGreetingResponse(
       variantIndex: safeVariantIndex,
       includeGiftLink: includeGiftLink,
     };
+    if (params.deliveryDate !== undefined && String(params.deliveryDate).trim()) {
+      greetingOptsPayload.deliveryDate = String(params.deliveryDate).trim();
+    }
     if (params.deliveryZip !== undefined) {
       greetingOptsPayload.deliveryZip = params.deliveryZip;
     }
@@ -16060,6 +16213,7 @@ function buildGiftTrackerEditCard(entry, navState) {
               .setParameters({
                 query: String(state.query || ''),
                 statusFilter: String(state.statusFilter || 'all'),
+                replaceCard: 'true',
               })
           )
       )
@@ -16071,14 +16225,21 @@ function buildGiftTrackerEditCard(entry, navState) {
 
 function onOpenGiftTracker(e) {
   var params = (e && e.parameters) || {};
+  var replaceCard = String(params.replaceCard) === 'true';
   var trackerCard = buildGiftTrackerCard({
     query: params.query || '',
     statusFilter: params.statusFilter || 'all',
   });
   var nav = CardService.newNavigation();
-  if (typeof nav.pushCard === 'function') {
+  if (replaceCard) {
+    if (typeof nav.updateCard === 'function') {
+      nav.updateCard(trackerCard);
+    } else if (typeof nav.pushCard === 'function') {
+      nav.pushCard(trackerCard);
+    }
+  } else if (typeof nav.pushCard === 'function') {
     nav.pushCard(trackerCard);
-  } else {
+  } else if (typeof nav.updateCard === 'function') {
     nav.updateCard(trackerCard);
   }
   return CardService.newActionResponseBuilder().setNavigation(nav).build();
@@ -16265,6 +16426,7 @@ function buildCelebrationFilterBaseParams(params, overrides) {
     isMilestone: safeParams.isMilestone || 'false',
     userLocale: safeParams.userLocale || '',
     includeGiftLink: safeParams.includeGiftLink !== 'false' ? 'true' : 'false',
+    deliveryDate: safeParams.deliveryDate || '',
   };
   if (overrides) {
     var keys = Object.keys(overrides);
@@ -16273,6 +16435,104 @@ function buildCelebrationFilterBaseParams(params, overrides) {
     }
   }
   return nextParams;
+}
+
+/**
+ * Extracts a YYYY-MM-DD delivery date string from a CardService DatePicker event payload.
+ * Supports Google Workspace Add-on `commonEventObject.formInputs[field].dateInput.msSinceEpoch`,
+ * legacy `formInputs[field].msSinceEpoch`, and plain ISO string values.
+ */
+function extractCardDatePickerIso(e, fieldName, fallbackIso) {
+  var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
+  function msToIso(ms) {
+    var num = Number(ms);
+    if (!isFinite(num)) return '';
+    var d = new Date(num);
+    if (isNaN(d.getTime())) return '';
+    var y = d.getUTCFullYear();
+    var m = d.getUTCMonth() + 1;
+    var day = d.getUTCDate();
+    return y + '-' + (m < 10 ? '0' + m : String(m)) + '-' + (day < 10 ? '0' + day : String(day));
+  }
+
+  var commonField =
+    e && e.commonEventObject && e.commonEventObject.formInputs
+      ? e.commonEventObject.formInputs[fieldName]
+      : null;
+  if (commonField && commonField.dateInput && commonField.dateInput.msSinceEpoch !== undefined) {
+    var fromCommon = msToIso(commonField.dateInput.msSinceEpoch);
+    if (fromCommon) return fromCommon;
+  }
+
+  var formField = e && e.formInputs ? e.formInputs[fieldName] : null;
+  if (formField && typeof formField === 'object' && !Array.isArray(formField)) {
+    if (formField.msSinceEpoch !== undefined) {
+      var fromObj = msToIso(formField.msSinceEpoch);
+      if (fromObj) return fromObj;
+    }
+    if (formField.dateInput && formField.dateInput.msSinceEpoch !== undefined) {
+      var fromNested = msToIso(formField.dateInput.msSinceEpoch);
+      if (fromNested) return fromNested;
+    }
+  }
+
+  var rawStr = extractCardFormStringInput(e, fieldName) || fallbackIso || '';
+  if (rawStr && core && typeof core.formatDeliveryDateIso === 'function') {
+    return core.formatDeliveryDateIso(rawStr);
+  }
+  return String(rawStr || '').trim();
+}
+
+/**
+ * CardService action callback when the user picks a delivery date in the florist DatePicker.
+ */
+function onSelectDeliveryDate(e) {
+  var params = (e && e.parameters) || {};
+  var selectedDate = extractCardDatePickerIso(e, 'deliveryDate', params.deliveryDate || '');
+  var nextParams = buildCelebrationFilterBaseParams(params, {
+    budgetFilter: params.budgetFilter || 'all',
+    deliveryDate: selectedDate,
+    deliveryZip: params.deliveryZip !== undefined ? params.deliveryZip : undefined,
+    floralCategory: params.floralCategory !== undefined ? params.floralCategory : undefined,
+    floralColors: params.floralColors !== undefined ? params.floralColors : undefined,
+    floralStemTypes: params.floralStemTypes !== undefined ? params.floralStemTypes : undefined,
+    vaseIncluded: params.vaseIncluded !== undefined ? params.vaseIncluded : undefined,
+    petSafe: params.petSafe !== undefined ? params.petSafe : undefined,
+  });
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    selectedDate ? 'Delivery date updated to ' + selectedDate : 'Updated delivery date'
+  );
+}
+
+/**
+ * CardService action callback when the user clicks a quick-shift delivery date button.
+ */
+function onShiftDeliveryDate(e) {
+  var params = (e && e.parameters) || {};
+  var shiftedDate = String(params.deliveryDate || '').trim();
+  var nextParams = buildCelebrationFilterBaseParams(params, {
+    budgetFilter: params.budgetFilter || 'all',
+    deliveryDate: shiftedDate,
+    deliveryZip: params.deliveryZip !== undefined ? params.deliveryZip : undefined,
+    floralCategory: params.floralCategory !== undefined ? params.floralCategory : undefined,
+    floralColors: params.floralColors !== undefined ? params.floralColors : undefined,
+    floralStemTypes: params.floralStemTypes !== undefined ? params.floralStemTypes : undefined,
+    vaseIncluded: params.vaseIncluded !== undefined ? params.vaseIncluded : undefined,
+    petSafe: params.petSafe !== undefined ? params.petSafe : undefined,
+  });
+
+  return buildUpdatedGreetingResponse(
+    nextParams,
+    params.currentTone || 'warm',
+    params.relationship || 'friend',
+    undefined,
+    shiftedDate ? 'Delivery shifted to ' + shiftedDate : 'Shifted delivery date'
+  );
 }
 
 /**
@@ -17133,12 +17393,14 @@ function buildSyncResultsCard(syncState, filterState, options) {
       .trim() || 'all';
   var pageOffset = parseInt(String(fState.pageOffset || '0'), 10);
   if (isNaN(pageOffset) || pageOffset < 0) pageOffset = 0;
+  var isPagination = Boolean(fState.isPagination);
 
   var windowDays = syncState.windowDays || 365;
   var autoEnrichEnabled = Boolean(syncState.autoEnrichEnabled);
   var pendingCount = syncState.pendingCount || 0;
   var newlyEnrichedCount = syncState.newlyEnrichedCount || 0;
   var alreadyActiveCount = syncState.alreadyActiveCount || 0;
+  var totalActiveCount = alreadyActiveCount + newlyEnrichedCount;
   var readOnlyCount = syncState.readOnlyCount || 0;
   var failedCount = syncState.failedCount || 0;
   var scannedCount = syncState.scannedCount || 0;
@@ -17169,7 +17431,9 @@ function buildSyncResultsCard(syncState, filterState, options) {
         'Already enriched: ' + alreadyActiveCount,
         'Read-only scan (0 edits)',
       ]
-    : ['Newly enriched: ' + newlyEnrichedCount, 'Already active: ' + alreadyActiveCount];
+    : isPagination
+      ? ['Active: ' + totalActiveCount, 'Found: ' + allItems.length]
+      : ['Newly enriched: ' + newlyEnrichedCount, 'Already active: ' + alreadyActiveCount];
   if (pendingCount > 0) {
     summaryParts.push('Pending: ' + pendingCount);
   }
@@ -17186,7 +17450,9 @@ function buildSyncResultsCard(syncState, filterState, options) {
       .setText(
         !autoEnrichEnabled
           ? '<b>' + allItems.length + ' Celebrations Found (Read-Only)</b>'
-          : '<b>' + newlyEnrichedCount + ' Celebrations Enriched</b>'
+          : isPagination
+            ? '<b>' + totalActiveCount + ' Active Celebrations</b>'
+            : '<b>' + newlyEnrichedCount + ' Celebrations Enriched</b>'
       )
       .setBottomLabel(
         summaryParts.join(' • ') +
@@ -17615,13 +17881,16 @@ function onSyncAllCelebrations(e) {
       .build();
   }
 
-  var paramsEarly = (e && e.parameters) || {};
+  var paramsEarly =
+    (e && ((e.commonEventObject && e.commonEventObject.parameters) || e.parameters)) || {};
   if (String(paramsEarly.isPagination) === 'true') {
     var cachedForPage = readSyncResultsCache();
     var reqWindowDays = parseSyncWindowDays(e);
+    var currentAutoEnrich = getAutoEnrichOnSyncEnabled();
     if (
       cachedForPage &&
-      (!cachedForPage.windowDays || cachedForPage.windowDays === reqWindowDays)
+      (!cachedForPage.windowDays || cachedForPage.windowDays === reqWindowDays) &&
+      Boolean(cachedForPage.autoEnrichEnabled) === Boolean(currentAutoEnrich)
     ) {
       var cachedPageOffset = parseInt(String(paramsEarly.pageOffset || '0'), 10);
       if (isNaN(cachedPageOffset) || cachedPageOffset < 0) cachedPageOffset = 0;
@@ -17632,6 +17901,7 @@ function onSyncAllCelebrations(e) {
           statusFilter: String(paramsEarly.syncStatusFilter || 'all'),
           occasionFilter: String(paramsEarly.syncOccasionFilter || 'all'),
           pageOffset: cachedPageOffset,
+          isPagination: true,
         },
         { core: core }
       );
@@ -18073,6 +18343,7 @@ function onSyncAllCelebrations(e) {
         statusFilter: String(params.syncStatusFilter || 'all'),
         occasionFilter: String(params.syncOccasionFilter || 'all'),
         pageOffset: pageOffset,
+        isPagination: isPagination,
       },
       { core: core, userProps: syncUserProps }
     );
@@ -18091,8 +18362,8 @@ function onSyncAllCelebrations(e) {
     }
     return actionRespBuilder.build();
   } catch (err) {
+    logAddOnError('AddOn:onSyncAllCelebrations', (err && err.message) || String(err), {}, err);
     if (isAuthorizationError(err)) {
-      logAddOnError('AddOn:onSyncAllCelebrations', (err && err.message) || String(err), {}, err);
       var reauthCard = handleAuthorizationError('Sync Celebrations');
       var authNav = CardService.newNavigation();
       if (typeof authNav.updateCard === 'function') {
@@ -18100,7 +18371,13 @@ function onSyncAllCelebrations(e) {
       }
       return CardService.newActionResponseBuilder().setNavigation(authNav).build();
     }
-    throw err;
+    return CardService.newActionResponseBuilder()
+      .setNotification(
+        CardService.newNotification().setText(
+          'Could not sync celebrations: ' + formatAddonErrorMessage(err)
+        )
+      )
+      .build();
   } finally {
     releaseUserLock(lock);
   }
@@ -18909,6 +19186,8 @@ if (typeof module !== 'undefined' && module.exports) {
     isEventMarkedGiftSent: isEventMarkedGiftSent,
     getEventGiftSentRecord: getEventGiftSentRecord,
     onSelectBudgetFilter: onSelectBudgetFilter,
+    onSelectDeliveryDate: onSelectDeliveryDate,
+    onShiftDeliveryDate: onShiftDeliveryDate,
     onApplyFloralFilters: onApplyFloralFilters,
     onClearFloralFilters: onClearFloralFilters,
     onShareGreetingWhatsApp: onShareGreetingWhatsApp,

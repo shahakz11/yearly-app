@@ -185,6 +185,14 @@ var GIFT_HISTORY_KEY = 'autogifter_gift_history';
 var IGNORED_EVENTS_KEY = 'autogifter_ignored_events';
 var SNOOZED_EVENTS_KEY = 'autogifter_snoozed_events';
 var SNOOZE_ALARM_PREFIX = 'yearly_snooze_wake_';
+var DIGEST_ALARM_NAME = 'yearly_celebration_digest';
+var QUIET_HOURS_WAKE_ALARM_NAME = 'yearly_quiet_hours_wake';
+var NOTIFICATION_DEDUP_KEY = 'yearly_sent_notifications';
+var DEFERRED_ALERTS_KEY = 'yearly_deferred_desktop_alerts';
+var NOTIFICATION_META_KEY = 'yearly_active_notification_meta';
+var NOTIFICATION_ID_PREFIX = 'yearly_alert_';
+var NOTIFICATION_DEDUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+var MAX_NOTIFICATION_META_ENTRIES = 50;
 var OVERDUE_LOOKBACK_DAYS = 7;
 var SETTINGS_KEY = 'autogifter_settings';
 var SYNC_COOLDOWN_MS = 15 * 60 * 1000;
@@ -420,38 +428,599 @@ async function recalculateToolbarBadge(storageOverride) {
   });
 }
 
-async function handleSnoozeWakeAlarm(alarmName, storageOverride) {
-  var storage = resolveBackgroundStorage(storageOverride);
+function resolveNowMs(nowMs) {
+  return typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : Date.now();
+}
+
+function getLocalDateKey(nowMs) {
+  var d = new Date(resolveNowMs(nowMs));
+  var m = d.getMonth() + 1;
+  var day = d.getDate();
+  return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
+}
+
+function normalizeHourValue(value, fallbackHour) {
+  var num = Number(value);
+  if (value !== null && value !== undefined && value !== '' && isFinite(num)) {
+    var rounded = Math.round(num);
+    if (rounded >= 0 && rounded <= 23) return rounded;
+  }
+  return fallbackHour;
+}
+
+function isWithinQuietHours(settings, nowDate) {
+  if (!settings || settings.quietHoursEnabled !== true) return false;
+  var ref = nowDate instanceof Date ? nowDate : new Date();
+  var start = normalizeHourValue(settings.quietHoursStart, 22);
+  var end = normalizeHourValue(settings.quietHoursEnd, 8);
+  if (start === end) return false;
+  var hour = ref.getHours();
+  return start > end ? hour >= start || hour < end : hour >= start && hour < end;
+}
+
+function computeQuietHoursEndTimestamp(settings, nowDate) {
+  var ref = nowDate instanceof Date ? nowDate : new Date();
+  var end = normalizeHourValue(settings && settings.quietHoursEnd, 8);
+  var candidate = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), end, 0, 0, 0);
+  if (candidate.getTime() <= ref.getTime()) {
+    candidate.setDate(candidate.getDate() + 1);
+  }
+  return candidate.getTime();
+}
+
+function computeNextDigestTimestamp(cadence, digestHour, nowDate) {
+  if (cadence !== 'daily' && cadence !== 'weekly') return null;
+  var ref = nowDate instanceof Date ? nowDate : new Date();
+  var hour = normalizeHourValue(digestHour, 9);
+  var candidate = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), hour, 0, 0, 0);
+  if (cadence === 'daily') {
+    if (candidate.getTime() <= ref.getTime()) {
+      candidate.setDate(candidate.getDate() + 1);
+    }
+    return candidate.getTime();
+  }
+  var daysUntilMonday = (1 - candidate.getDay() + 7) % 7;
+  candidate.setDate(candidate.getDate() + daysUntilMonday);
+  if (candidate.getTime() <= ref.getTime()) {
+    candidate.setDate(candidate.getDate() + 7);
+  }
+  return candidate.getTime();
+}
+
+function hasNotificationsPermission() {
+  if (typeof chrome !== 'undefined' && chrome.permissions && chrome.permissions.contains) {
+    return new Promise(function (resolve) {
+      chrome.permissions.contains({ permissions: ['notifications'] }, function (granted) {
+        resolve(Boolean(!(chrome.runtime && chrome.runtime.lastError) && granted));
+      });
+    });
+  }
+  return Promise.resolve(
+    Boolean(typeof chrome !== 'undefined' && chrome.notifications && chrome.notifications.create)
+  );
+}
+
+function readLocalStorageValue(key, fallbackVal) {
   var chromeStorage = getChromeStorage();
-  if (storage && typeof storage.clearExpiredSnoozes === 'function') {
-    try {
-      await storage.clearExpiredSnoozes(Date.now(), alarmName);
-    } catch (_) {}
-  } else if (
-    chromeStorage &&
-    chromeStorage.isAvailable('local', 'get') &&
-    chromeStorage.isAvailable('local', 'set')
+  if (!chromeStorage || !chromeStorage.isAvailable('local', 'get')) {
+    return Promise.resolve(fallbackVal);
+  }
+  return chromeStorage.get('local', [key]).then(function (getRes) {
+    return getRes.ok && getRes.data && getRes.data[key] !== undefined
+      ? getRes.data[key]
+      : fallbackVal;
+  });
+}
+
+function writeLocalStorageValue(key, value) {
+  var chromeStorage = getChromeStorage();
+  if (!chromeStorage || !chromeStorage.isAvailable('local', 'set')) {
+    return Promise.resolve(false);
+  }
+  var payload = {};
+  payload[key] = value;
+  return chromeStorage.set('local', payload).then(function (setRes) {
+    return Boolean(setRes && setRes.ok);
+  });
+}
+
+async function hasNotificationBeenSent(dedupKey, nowMs) {
+  if (!dedupKey) return false;
+  var ts = resolveNowMs(nowMs);
+  var map = await readLocalStorageValue(NOTIFICATION_DEDUP_KEY, {});
+  var sentAt = map && map[dedupKey];
+  return typeof sentAt === 'number' && ts - sentAt < NOTIFICATION_DEDUP_TTL_MS;
+}
+
+async function markNotificationSent(dedupKey, nowMs) {
+  if (!dedupKey) return;
+  var ts = resolveNowMs(nowMs);
+  var raw = await readLocalStorageValue(NOTIFICATION_DEDUP_KEY, {});
+  var map = Object.assign({}, raw);
+  Object.keys(map).forEach(function (k) {
+    if (typeof map[k] !== 'number' || ts - map[k] >= NOTIFICATION_DEDUP_TTL_MS) {
+      delete map[k];
+    }
+  });
+  map[dedupKey] = ts;
+  await writeLocalStorageValue(NOTIFICATION_DEDUP_KEY, map);
+}
+
+async function saveNotificationMeta(notificationId, meta) {
+  var raw = await readLocalStorageValue(NOTIFICATION_META_KEY, {});
+  var map = Object.assign({}, raw);
+  map[notificationId] = Object.assign({ createdAt: Date.now() }, meta);
+  var keys = Object.keys(map);
+  if (keys.length > MAX_NOTIFICATION_META_ENTRIES) {
+    keys
+      .sort(function (a, b) {
+        return map[a].createdAt - map[b].createdAt;
+      })
+      .slice(0, keys.length - MAX_NOTIFICATION_META_ENTRIES)
+      .forEach(function (k) {
+        delete map[k];
+      });
+  }
+  await writeLocalStorageValue(NOTIFICATION_META_KEY, map);
+}
+
+async function getNotificationMeta(notificationId) {
+  var raw = await readLocalStorageValue(NOTIFICATION_META_KEY, {});
+  return (raw && raw[notificationId]) || null;
+}
+
+async function removeNotificationMeta(notificationId) {
+  var raw = await readLocalStorageValue(NOTIFICATION_META_KEY, {});
+  if (!raw || !Object.prototype.hasOwnProperty.call(raw, notificationId)) return;
+  var map = Object.assign({}, raw);
+  delete map[notificationId];
+  await writeLocalStorageValue(NOTIFICATION_META_KEY, map);
+}
+
+function getNotificationIconUrl() {
+  return typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL
+    ? chrome.runtime.getURL('icons/icon128.png')
+    : 'icons/icon128.png';
+}
+
+function formatCelebrationTitleSafe(ev) {
+  if (!ev) return 'Upcoming celebration';
+  var title = String(ev.title || ev.rawTitle || '').trim();
+  if (title) return title;
+  var name = String(ev.recipientName || '').trim();
+  var type = String(ev.celebrationType || '').trim();
+  if (name && type) {
+    return name + "'s " + type.charAt(0).toUpperCase() + type.slice(1);
+  }
+  return name || 'Upcoming celebration';
+}
+
+function formatDaysRemainingLabel(daysUntil) {
+  var rounded = Math.round(daysUntil);
+  if (rounded === 0) return 'today';
+  if (rounded === 1) return 'tomorrow';
+  if (rounded > 1) return 'in ' + rounded + ' days';
+  if (rounded === -1) return 'yesterday';
+  return Math.abs(rounded) + ' days ago';
+}
+
+function buildSnoozeWakeNotification(eventItem) {
+  var safeTitle = formatCelebrationTitleSafe(eventItem);
+  var hasDays =
+    eventItem && typeof eventItem.daysUntil === 'number' && isFinite(eventItem.daysUntil);
+  var message = hasDays
+    ? 'Coming up ' +
+      formatDaysRemainingLabel(eventItem.daysUntil) +
+      ' — ready to act on this celebration?'
+    : 'Your snoozed celebration reminder is ready.';
+  return {
+    type: 'basic',
+    iconUrl: getNotificationIconUrl(),
+    title: 'Reminder: ' + safeTitle,
+    message: message,
+    buttons: [{ title: 'Open Yearly' }, { title: 'Snooze 1 day' }],
+    priority: 1,
+  };
+}
+
+function filterUpcomingCelebrationsForDigest(events, options) {
+  var opts = options || {};
+  var nowMs = resolveNowMs(opts.now);
+  var storage = opts.storage || resolveBackgroundStorage();
+  return (Array.isArray(events) ? events : [])
+    .filter(function (e) {
+      return (
+        e &&
+        typeof e.daysUntil === 'number' &&
+        e.daysUntil >= 0 &&
+        e.daysUntil <= 7 &&
+        !isEventSentForBadge(e, opts.giftHistory || [], storage) &&
+        !isEventDismissedForBadge(e, opts.ignoredEvents || [], storage) &&
+        !isEventSnoozedForBadge(e, opts.snoozedEvents || {}, storage, nowMs)
+      );
+    })
+    .sort(function (a, b) {
+      return a.daysUntil - b.daysUntil;
+    });
+}
+
+function buildDigestNotification(upcomingEvents, cadence) {
+  if (!Array.isArray(upcomingEvents) || upcomingEvents.length === 0) {
+    return null;
+  }
+  var count = upcomingEvents.length;
+  var label = cadence === 'weekly' ? 'Weekly Digest' : 'Daily Digest';
+  var title = 'Yearly ' + label + ': ' + count + ' upcoming celebration' + (count === 1 ? '' : 's');
+  var parts = upcomingEvents.slice(0, 3).map(function (ev) {
+    return formatCelebrationTitleSafe(ev) + ' (' + formatDaysRemainingLabel(ev.daysUntil) + ')';
+  });
+  var message = parts.join(', ') + (count > 3 ? ' (+' + (count - 3) + ' more)' : '');
+  return {
+    type: 'basic',
+    iconUrl: getNotificationIconUrl(),
+    title: title,
+    message: message,
+    buttons: [{ title: 'Open Yearly' }],
+    priority: 1,
+  };
+}
+
+function createChromeNotification(notificationId, options) {
+  if (typeof chrome === 'undefined' || !chrome.notifications || !chrome.notifications.create) {
+    return Promise.resolve({ ok: false, error: 'Notifications API unavailable.' });
+  }
+  return new Promise(function (resolve) {
+    chrome.notifications.create(notificationId, options, function (createdId) {
+      if (chrome.runtime && chrome.runtime.lastError) {
+        resolve({ ok: false, error: chrome.runtime.lastError.message });
+        return;
+      }
+      resolve({ ok: true, notificationId: createdId || notificationId });
+    });
+  });
+}
+
+async function queueDeferredAlert(alertPayload, settings, nowMs) {
+  var ts = resolveNowMs(nowMs);
+  var raw = await readLocalStorageValue(DEFERRED_ALERTS_KEY, []);
+  var queue = Array.isArray(raw) ? raw.slice() : [];
+  var exists = queue.some(function (item) {
+    return item && alertPayload.dedupKey && item.dedupKey === alertPayload.dedupKey;
+  });
+  if (!exists) {
+    queue.push(Object.assign({ queuedAt: ts }, alertPayload));
+    await writeLocalStorageValue(DEFERRED_ALERTS_KEY, queue);
+  }
+  var wakeAt = computeQuietHoursEndTimestamp(settings, new Date(ts));
+  if (typeof chrome !== 'undefined' && chrome.alarms && chrome.alarms.create) {
+    chrome.alarms.create(QUIET_HOURS_WAKE_ALARM_NAME, { when: wakeAt });
+  }
+  return { ok: true, deferred: true, wakeAt: wakeAt };
+}
+
+async function dispatchDesktopNotification(alertPayload, options) {
+  var opts = options || {};
+  var nowMs = resolveNowMs(opts.now);
+  var storage = resolveBackgroundStorage(opts.storage);
+  var settings =
+    opts.settings ||
+    (storage && typeof storage.getSettings === 'function' ? await storage.getSettings() : null);
+
+  if (
+    !opts.isTest &&
+    (!settings || settings.remindersMuted === true || settings.desktopNotificationsEnabled !== true)
   ) {
+    return { ok: false, skipped: true, reason: 'desktop_alerts_disabled' };
+  }
+
+  if (!(await hasNotificationsPermission())) {
+    return { ok: false, skipped: true, reason: 'permission_denied' };
+  }
+
+  var dedupKey = alertPayload.dedupKey ? String(alertPayload.dedupKey) : '';
+  if (!opts.isTest && dedupKey && (await hasNotificationBeenSent(dedupKey, nowMs))) {
+    return { ok: true, skipped: true, reason: 'duplicate' };
+  }
+
+  if (!opts.isTest && isWithinQuietHours(settings, new Date(nowMs))) {
+    return queueDeferredAlert(alertPayload, settings, nowMs);
+  }
+
+  var notificationId =
+    alertPayload.notificationId ||
+    NOTIFICATION_ID_PREFIX +
+      alertPayload.type +
+      '_' +
+      nowMs +
+      '_' +
+      Math.random().toString(36).slice(2, 7);
+  var createRes = await createChromeNotification(notificationId, alertPayload.notificationOptions);
+  if (!createRes.ok) return createRes;
+
+  if (alertPayload.meta) {
+    await saveNotificationMeta(createRes.notificationId, alertPayload.meta);
+  }
+  if (!opts.isTest && dedupKey) {
+    await markNotificationSent(dedupKey, nowMs);
+  }
+  return { ok: true, notificationId: createRes.notificationId };
+}
+
+async function flushDeferredAlerts(storageOverride, nowMs) {
+  var ts = resolveNowMs(nowMs);
+  var storage = resolveBackgroundStorage(storageOverride);
+  var settings =
+    storage && typeof storage.getSettings === 'function' ? await storage.getSettings() : null;
+  var queue = await readLocalStorageValue(DEFERRED_ALERTS_KEY, []);
+  if (!Array.isArray(queue) || queue.length === 0) {
+    return { ok: true, flushed: 0 };
+  }
+  if (
+    !settings ||
+    settings.remindersMuted === true ||
+    settings.desktopNotificationsEnabled !== true
+  ) {
+    await writeLocalStorageValue(DEFERRED_ALERTS_KEY, []);
+    return { ok: true, flushed: 0, skipped: true, reason: 'desktop_alerts_disabled' };
+  }
+  if (isWithinQuietHours(settings, new Date(ts))) {
+    var wakeAt = computeQuietHoursEndTimestamp(settings, new Date(ts));
+    if (typeof chrome !== 'undefined' && chrome.alarms && chrome.alarms.create) {
+      chrome.alarms.create(QUIET_HOURS_WAKE_ALARM_NAME, { when: wakeAt });
+    }
+    return { ok: true, flushed: 0, deferred: true, wakeAt: wakeAt };
+  }
+
+  await writeLocalStorageValue(DEFERRED_ALERTS_KEY, []);
+  var flushed = 0;
+  for (var i = 0; i < queue.length; i++) {
+    var res = await dispatchDesktopNotification(queue[i], {
+      storage: storage,
+      settings: settings,
+      now: ts,
+    });
+    if (res.ok && !res.skipped && !res.deferred) {
+      flushed++;
+    }
+  }
+  return { ok: true, flushed: flushed };
+}
+
+async function syncDigestAlarm(storageOverride, settingsOverride, nowMs) {
+  var ts = resolveNowMs(nowMs);
+  var storage = resolveBackgroundStorage(storageOverride);
+  var settings =
+    settingsOverride ||
+    (storage && typeof storage.getSettings === 'function' ? await storage.getSettings() : null);
+
+  var shouldSchedule = Boolean(
+    settings &&
+    settings.remindersMuted !== true &&
+    settings.desktopNotificationsEnabled === true &&
+    (settings.digestCadence === 'daily' || settings.digestCadence === 'weekly')
+  );
+
+  if (!shouldSchedule) {
+    if (typeof chrome !== 'undefined' && chrome.alarms && chrome.alarms.clear) {
+      chrome.alarms.clear(DIGEST_ALARM_NAME);
+    }
+    return { ok: true, scheduled: false };
+  }
+
+  var when = computeNextDigestTimestamp(settings.digestCadence, settings.digestHour, new Date(ts));
+  var periodInMinutes = settings.digestCadence === 'weekly' ? 10080 : 1440;
+  if (typeof chrome !== 'undefined' && chrome.alarms && chrome.alarms.create) {
+    chrome.alarms.create(DIGEST_ALARM_NAME, {
+      when: when,
+      periodInMinutes: periodInMinutes,
+    });
+  }
+  return { ok: true, scheduled: true, when: when, periodInMinutes: periodInMinutes };
+}
+
+async function handleDigestAlarm(storageOverride, nowMs) {
+  var ts = resolveNowMs(nowMs);
+  var storage = resolveBackgroundStorage(storageOverride);
+  var settings =
+    storage && typeof storage.getSettings === 'function' ? await storage.getSettings() : null;
+  if (
+    !settings ||
+    settings.remindersMuted === true ||
+    settings.desktopNotificationsEnabled !== true ||
+    (settings.digestCadence !== 'daily' && settings.digestCadence !== 'weekly')
+  ) {
+    return { ok: false, skipped: true, reason: 'digest_disabled' };
+  }
+
+  var events = await getCachedCelebrationsFromLocal(storage);
+  var giftHistory =
+    storage && typeof storage.getCelebrationHistory === 'function'
+      ? await storage.getCelebrationHistory()
+      : [];
+  var ignoredEvents =
+    storage && typeof storage.getIgnoredEvents === 'function'
+      ? await storage.getIgnoredEvents()
+      : [];
+  var snoozedEvents = await getSnoozedEventsFromLocal(storage);
+
+  var upcoming = filterUpcomingCelebrationsForDigest(events, {
+    giftHistory: giftHistory,
+    ignoredEvents: ignoredEvents,
+    snoozedEvents: snoozedEvents,
+    storage: storage,
+    now: ts,
+  });
+  var notifOptions = buildDigestNotification(upcoming, settings.digestCadence);
+  if (!notifOptions) {
+    return { ok: true, skipped: true, reason: 'no_upcoming_celebrations' };
+  }
+
+  var dedupKey = 'digest::' + settings.digestCadence + '::' + getLocalDateKey(ts);
+  return dispatchDesktopNotification(
+    {
+      type: 'digest',
+      dedupKey: dedupKey,
+      notificationOptions: notifOptions,
+      meta: { type: 'digest', cadence: settings.digestCadence },
+    },
+    { storage: storage, settings: settings, now: ts }
+  );
+}
+
+async function sendTestDesktopNotification(storageOverride) {
+  if (!(await hasNotificationsPermission())) {
+    return { ok: false, error: 'Notifications permission is not granted.' };
+  }
+  return dispatchDesktopNotification(
+    {
+      type: 'test',
+      notificationOptions: {
+        type: 'basic',
+        iconUrl: getNotificationIconUrl(),
+        title: 'Yearly Desktop Alerts Active',
+        message: 'You will receive reminders for due & snoozed celebrations here.',
+        buttons: [{ title: 'Open Yearly' }],
+        priority: 1,
+      },
+      meta: { type: 'test' },
+    },
+    { storage: resolveBackgroundStorage(storageOverride), isTest: true }
+  );
+}
+
+async function openYearlyFromNotification() {
+  if (typeof chrome !== 'undefined' && chrome.action && chrome.action.openPopup) {
     try {
-      var currentMap = await getSnoozedEventsFromLocal(null);
-      var nowMs = Date.now();
-      var keys = Object.keys(currentMap);
-      var changed = false;
-      for (var i = 0; i < keys.length; i++) {
-        var rec = currentMap[keys[i]];
-        if (!rec || rec.wakeAt <= nowMs || (alarmName && rec.alarmName === alarmName)) {
-          delete currentMap[keys[i]];
-          changed = true;
-        }
-      }
-      if (changed) {
-        var payload = {};
-        payload[SNOOZED_EVENTS_KEY] = currentMap;
-        await chromeStorage.set('local', payload);
-      }
+      await Promise.resolve(chrome.action.openPopup());
+      return { ok: true, target: 'popup' };
     } catch (_) {}
   }
+  await openOrFocusGoogleCalendar();
+  return { ok: true, target: 'calendar' };
+}
+
+async function handleNotificationClicked(notificationId) {
+  if (typeof chrome !== 'undefined' && chrome.notifications && chrome.notifications.clear) {
+    chrome.notifications.clear(notificationId);
+  }
+  await removeNotificationMeta(notificationId);
+  return openYearlyFromNotification();
+}
+
+async function handleNotificationButtonClicked(notificationId, buttonIndex, storageOverride) {
+  var meta = await getNotificationMeta(notificationId);
+  if (typeof chrome !== 'undefined' && chrome.notifications && chrome.notifications.clear) {
+    chrome.notifications.clear(notificationId);
+  }
+  await removeNotificationMeta(notificationId);
+
+  if (buttonIndex === 1 && meta && (meta.eventId || meta.eventKey)) {
+    var storage = resolveBackgroundStorage(storageOverride);
+    if (storage && typeof storage.snoozeEvent === 'function') {
+      await storage.snoozeEvent(
+        {
+          id: meta.eventId || meta.eventKey,
+          calendarId: meta.calendarId || '',
+          recipientName: meta.recipientName || '',
+          date: meta.date || '',
+        },
+        'tomorrow'
+      );
+    }
+    await recalculateToolbarBadge(storageOverride);
+    return { ok: true, action: 'snoozed_1_day' };
+  }
+
+  return openYearlyFromNotification();
+}
+
+function findMatchedCelebration(events, recEventId, eventKey) {
+  if (!Array.isArray(events)) return null;
+  for (var i = 0; i < events.length; i++) {
+    var ev = events[i];
+    if (!ev) continue;
+    var evId = String(ev.id || ev.eventId || '').trim();
+    var compositeKey = ev.calendarId && evId ? String(ev.calendarId).trim() + '::' + evId : '';
+    if ((recEventId && evId === recEventId) || (eventKey && compositeKey === eventKey)) {
+      return ev;
+    }
+  }
+  return null;
+}
+
+async function handleSnoozeWakeAlarm(alarmName, storageOverride, nowMs) {
+  var ts = resolveNowMs(nowMs);
+  var storage = resolveBackgroundStorage(storageOverride);
+  var wokenRecords = [];
+
+  if (storage && typeof storage.clearExpiredSnoozes === 'function') {
+    var pruned = await storage.clearExpiredSnoozes(ts, alarmName);
+    if (pruned && Array.isArray(pruned.clearedRecords)) {
+      wokenRecords = pruned.clearedRecords;
+    } else if (pruned && Array.isArray(pruned.clearedKeys)) {
+      wokenRecords = pruned.clearedKeys.map(function (k) {
+        return { eventKey: k, eventId: k };
+      });
+    }
+  }
   await recalculateToolbarBadge(storageOverride);
+
+  if (wokenRecords.length === 0) return;
+
+  var settings =
+    storage && typeof storage.getSettings === 'function' ? await storage.getSettings() : null;
+  if (
+    !settings ||
+    settings.remindersMuted === true ||
+    settings.desktopNotificationsEnabled !== true
+  ) {
+    return;
+  }
+
+  var events = await getCachedCelebrationsFromLocal(storage);
+  var giftHistory =
+    storage && typeof storage.getCelebrationHistory === 'function'
+      ? await storage.getCelebrationHistory()
+      : [];
+  var ignoredEvents =
+    storage && typeof storage.getIgnoredEvents === 'function'
+      ? await storage.getIgnoredEvents()
+      : [];
+
+  var dateKey = getLocalDateKey(ts);
+  for (var j = 0; j < wokenRecords.length; j++) {
+    var recItem = wokenRecords[j];
+    var recEventId = String(recItem.eventId || recItem.eventKey || '').trim();
+    var matchedEvent = findMatchedCelebration(events, recEventId, recItem.eventKey);
+    var targetEvent = matchedEvent || {
+      id: recEventId,
+      recipientName: recItem.recipientName || '',
+      date: recItem.date || '',
+    };
+    if (
+      isEventDismissedForBadge(targetEvent, ignoredEvents, storage) ||
+      isEventSentForBadge(targetEvent, giftHistory, storage)
+    ) {
+      continue;
+    }
+    var dedupKey = 'snooze::' + (recEventId || 'unknown') + '::' + dateKey;
+    await dispatchDesktopNotification(
+      {
+        type: 'snooze_wake',
+        dedupKey: dedupKey,
+        notificationOptions: buildSnoozeWakeNotification(targetEvent),
+        meta: {
+          type: 'snooze_wake',
+          eventId: String(targetEvent.id || recEventId),
+          eventKey: String(recItem.eventKey || recEventId),
+          calendarId: String(targetEvent.calendarId || ''),
+          recipientName: String(targetEvent.recipientName || ''),
+          date: String(targetEvent.date || ''),
+        },
+      },
+      { storage: storage, settings: settings, now: ts }
+    );
+  }
 }
 
 function isAuthError(errMsg) {
@@ -948,8 +1517,10 @@ function performBackgroundSync(options) {
                   return [];
                 })
               : [];
+          var cachedSnoozedEvents = await getSnoozedEventsFromLocal(storage);
           updateToolbarBadge(cachedEvents, cachedSettings, {
             giftHistory: cachedHistory,
+            snoozedEvents: cachedSnoozedEvents,
             storage: storage,
           });
           return {
@@ -1063,8 +1634,10 @@ function performBackgroundSync(options) {
                 return [];
               })
             : [];
+        var freshSnoozedEvents = await getSnoozedEventsFromLocal(storage);
         updateToolbarBadge(events, savedSettings, {
           giftHistory: freshHistory,
+          snoozedEvents: freshSnoozedEvents,
           storage: storage,
         });
 
@@ -1226,6 +1799,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           performBackgroundSync();
         }
       });
+      syncDigestAlarm();
     });
   }
 
@@ -1269,6 +1843,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           }
         });
       }
+      syncDigestAlarm();
       recoverStaleSyncStateOnStartup().then(function () {
         shouldRunSilentBackgroundSync().then(function (canSync) {
           if (canSync) {
@@ -1296,10 +1871,27 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
             performBackgroundSync();
           }
         });
+      } else if (alarm && alarm.name === DIGEST_ALARM_NAME) {
+        handleDigestAlarm();
+      } else if (alarm && alarm.name === QUIET_HOURS_WAKE_ALARM_NAME) {
+        flushDeferredAlerts();
       } else if (alarm && alarm.name && alarm.name.indexOf(SNOOZE_ALARM_PREFIX) === 0) {
         handleSnoozeWakeAlarm(alarm.name);
       }
     });
+  }
+
+  if (chrome.notifications) {
+    if (chrome.notifications.onClicked && chrome.notifications.onClicked.addListener) {
+      chrome.notifications.onClicked.addListener(function (notificationId) {
+        handleNotificationClicked(notificationId);
+      });
+    }
+    if (chrome.notifications.onButtonClicked && chrome.notifications.onButtonClicked.addListener) {
+      chrome.notifications.onButtonClicked.addListener(function (notificationId, buttonIndex) {
+        handleNotificationButtonClicked(notificationId, buttonIndex);
+      });
+    }
   }
 
   if (
@@ -1318,6 +1910,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           changes[SETTINGS_KEY])
       ) {
         recalculateToolbarBadge();
+      }
+      if (
+        changes &&
+        (changes[SETTINGS_KEY] ||
+          changes.desktopNotificationsEnabled ||
+          changes.digestCadence ||
+          changes.digestHour ||
+          changes.remindersMuted)
+      ) {
+        syncDigestAlarm();
       }
     });
   }
@@ -1378,6 +1980,30 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
           }
         })();
         return true; // Keep message channel open for async response
+      }
+
+      if (action === 'SEND_TEST_DESKTOP_ALERT') {
+        sendTestDesktopNotification().then(
+          function (res) {
+            sendResponse(res);
+          },
+          function (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        );
+        return true;
+      }
+
+      if (action === 'SYNC_DIGEST_ALARM') {
+        syncDigestAlarm(null, message.settings || null).then(
+          function (res) {
+            sendResponse(res);
+          },
+          function (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        );
+        return true;
       }
 
       if (action === 'open_calendar') {
@@ -1500,9 +2126,29 @@ if (typeof module !== 'undefined' && module.exports) {
     updateToolbarBadge: updateToolbarBadge,
     recalculateToolbarBadge: recalculateToolbarBadge,
     handleSnoozeWakeAlarm: handleSnoozeWakeAlarm,
+    isWithinQuietHours: isWithinQuietHours,
+    computeQuietHoursEndTimestamp: computeQuietHoursEndTimestamp,
+    computeNextDigestTimestamp: computeNextDigestTimestamp,
+    syncDigestAlarm: syncDigestAlarm,
+    handleDigestAlarm: handleDigestAlarm,
+    flushDeferredAlerts: flushDeferredAlerts,
+    sendTestDesktopNotification: sendTestDesktopNotification,
+    handleNotificationClicked: handleNotificationClicked,
+    handleNotificationButtonClicked: handleNotificationButtonClicked,
+    buildSnoozeWakeNotification: buildSnoozeWakeNotification,
+    buildDigestNotification: buildDigestNotification,
+    filterUpcomingCelebrationsForDigest: filterUpcomingCelebrationsForDigest,
+    dispatchDesktopNotification: dispatchDesktopNotification,
+    hasNotificationBeenSent: hasNotificationBeenSent,
+    markNotificationSent: markNotificationSent,
     appendTelemetryLogs: appendTelemetryLogs,
     clearTelemetryLogs: clearTelemetryLogs,
     ALARM_NAME: ALARM_NAME,
+    DIGEST_ALARM_NAME: DIGEST_ALARM_NAME,
+    QUIET_HOURS_WAKE_ALARM_NAME: QUIET_HOURS_WAKE_ALARM_NAME,
+    NOTIFICATION_DEDUP_KEY: NOTIFICATION_DEDUP_KEY,
+    DEFERRED_ALERTS_KEY: DEFERRED_ALERTS_KEY,
+    NOTIFICATION_META_KEY: NOTIFICATION_META_KEY,
     SNOOZE_ALARM_PREFIX: SNOOZE_ALARM_PREFIX,
     SNOOZED_EVENTS_KEY: SNOOZED_EVENTS_KEY,
     SYNC_LOCK_KEY: SYNC_LOCK_KEY,
