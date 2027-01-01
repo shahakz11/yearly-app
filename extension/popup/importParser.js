@@ -1,5 +1,5 @@
 /**
- * Client-side CSV and ICS celebration import parser for the Yearly Chrome Extension popup.
+ * Client-side CSV, ICS, and vCard celebration import parser for the Yearly Chrome Extension popup.
  * Runs strictly in the browser — never sends user files or PII to any external server.
  */
 (function (root, factory) {
@@ -107,6 +107,15 @@
           month: parseInt(compactMatch[2], 10),
           day: parseInt(compactMatch[3], 10),
           year: parseInt(compactMatch[1], 10),
+        };
+      }
+
+      // RFC 6350 / ISO 8601 yearless --MMDD or --MM-DD (vCard 4.0 and Google Contacts CSV)
+      var yearlessMatch = raw.match(/^--(\d{2})-?(\d{2})(?:T|$)/);
+      if (yearlessMatch) {
+        return {
+          month: parseInt(yearlessMatch[1], 10),
+          day: parseInt(yearlessMatch[2], 10),
         };
       }
 
@@ -323,14 +332,19 @@
     function detectCsvColumnMap(firstRow) {
       var map = {
         name: -1,
+        firstName: -1,
+        middleName: -1,
+        lastName: -1,
         occasion: -1,
         date: -1,
         month: -1,
         day: -1,
         year: -1,
         repeat: -1,
+        events: [],
       };
       var matchedHeaderCount = 0;
+      var eventMap = {};
 
       for (var i = 0; i < firstRow.length; i++) {
         var h = String(firstRow[i] || '')
@@ -338,7 +352,21 @@
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, ' ')
           .trim();
-        if (
+        var eventMatch = h.match(/^event\s+(\d+)\s+(value|label|type)$/);
+        if (eventMatch) {
+          var evNum = eventMatch[1];
+          var evPart = eventMatch[2];
+          if (!eventMap[evNum]) {
+            eventMap[evNum] = { num: parseInt(evNum, 10), label: -1, value: -1 };
+          }
+          if (evPart === 'value' && eventMap[evNum].value === -1) {
+            eventMap[evNum].value = i;
+            matchedHeaderCount += 1;
+          } else if ((evPart === 'label' || evPart === 'type') && eventMap[evNum].label === -1) {
+            eventMap[evNum].label = i;
+            matchedHeaderCount += 1;
+          }
+        } else if (
           map.name === -1 &&
           (h === 'name' ||
             h === 'recipient' ||
@@ -349,6 +377,15 @@
             h === 'summary')
         ) {
           map.name = i;
+          matchedHeaderCount += 1;
+        } else if (map.firstName === -1 && (h === 'first name' || h === 'given name')) {
+          map.firstName = i;
+          matchedHeaderCount += 1;
+        } else if (map.middleName === -1 && (h === 'middle name' || h === 'additional name')) {
+          map.middleName = i;
+          matchedHeaderCount += 1;
+        } else if (map.lastName === -1 && (h === 'last name' || h === 'family name')) {
+          map.lastName = i;
           matchedHeaderCount += 1;
         } else if (
           map.occasion === -1 &&
@@ -396,8 +433,21 @@
         }
       }
 
+      var evKeys = Object.keys(eventMap);
+      for (var ek = 0; ek < evKeys.length; ek++) {
+        var entry = eventMap[evKeys[ek]];
+        if (entry.value >= 0) {
+          map.events.push(entry);
+        }
+      }
+      map.events.sort(function (a, b) {
+        return a.num - b.num;
+      });
+
       return {
-        hasHeader: matchedHeaderCount >= 2 || (matchedHeaderCount === 1 && firstRow.length <= 2),
+        hasHeader:
+          matchedHeaderCount >= 2 ||
+          (matchedHeaderCount === 1 && (firstRow.length <= 2 || firstRow.length >= 5)),
         map: map,
       };
     }
@@ -422,6 +472,10 @@
       var validCount = 0;
       var duplicateCount = 0;
       var invalidCount = 0;
+      var skippedNoDateCount =
+        typeof opts.skippedNoDateCount === 'number' && opts.skippedNoDateCount > 0
+          ? opts.skippedNoDateCount
+          : 0;
 
       for (var i = 0; i < rawRows.length; i++) {
         var item = rawRows[i];
@@ -503,6 +557,7 @@
         validCount: validCount,
         duplicateCount: duplicateCount,
         invalidCount: invalidCount,
+        skippedNoDateCount: skippedNoDateCount,
       };
     }
 
@@ -524,8 +579,11 @@
       var detected = detectCsvColumnMap(matrix[0]);
       var startIdx = detected.hasHeader ? 1 : 0;
       var map = detected.map;
+      var hasSplitNameCols = map.firstName >= 0 || map.middleName >= 0 || map.lastName >= 0;
 
       var rawRows = [];
+      var skippedNoDateCount = 0;
+
       for (var r = startIdx; r < matrix.length; r++) {
         var cells = matrix[r];
         var name = '';
@@ -537,29 +595,111 @@
         var repeatYearly = true;
 
         if (detected.hasHeader) {
-          name = map.name >= 0 ? cells[map.name] || '' : cells[0] || '';
+          var splitParts = [];
+          if (map.firstName >= 0 && String(cells[map.firstName] || '').trim()) {
+            splitParts.push(String(cells[map.firstName]).trim());
+          }
+          if (map.middleName >= 0 && String(cells[map.middleName] || '').trim()) {
+            splitParts.push(String(cells[map.middleName]).trim());
+          }
+          if (map.lastName >= 0 && String(cells[map.lastName] || '').trim()) {
+            splitParts.push(String(cells[map.lastName]).trim());
+          }
+          var combinedSplitName = splitParts.join(' ');
+          if (map.name >= 0 && String(cells[map.name] || '').trim()) {
+            name = cells[map.name];
+          } else if (combinedSplitName) {
+            name = combinedSplitName;
+          } else if (map.name === -1 && !hasSplitNameCols) {
+            name = cells[0] || '';
+          }
+
           occasion = map.occasion >= 0 ? cells[map.occasion] || '' : '';
           repeatYearly = map.repeat >= 0 ? parseBooleanFlag(cells[map.repeat], true) : true;
           if (map.year >= 0 && String(cells[map.year] || '').trim() !== '') {
             year = cells[map.year];
           }
+
+          var hasPrimaryDate = false;
           if (map.month >= 0 && map.day >= 0) {
             var mVal = cells[map.month] || '';
             var dVal = cells[map.day] || '';
             rawDate = (mVal + ' ' + dVal).trim();
-            month = parseMonthToken(mVal);
-            day = /^\d{1,2}$/.test(String(dVal).trim()) ? parseInt(dVal, 10) : NaN;
+            if (rawDate) {
+              hasPrimaryDate = true;
+              month = parseMonthToken(mVal);
+              day = /^\d{1,2}$/.test(String(dVal).trim()) ? parseInt(dVal, 10) : NaN;
+            }
           } else if (map.date >= 0) {
-            rawDate = cells[map.date] || '';
-            var parsedD = parseFlexibleDate(rawDate);
-            if (parsedD) {
-              month = parsedD.month;
-              day = parsedD.day;
-              if (year === null && parsedD.year !== undefined) {
-                year = parsedD.year;
+            rawDate = String(cells[map.date] || '').trim();
+            if (rawDate) {
+              hasPrimaryDate = true;
+              var parsedD = parseFlexibleDate(rawDate);
+              if (parsedD) {
+                month = parsedD.month;
+                day = parsedD.day;
+                if (year === null && parsedD.year !== undefined) {
+                  year = parsedD.year;
+                }
               }
             }
           }
+
+          var contactEvents = [];
+          if (Array.isArray(map.events) && map.events.length > 0) {
+            for (var evi = 0; evi < map.events.length; evi++) {
+              var evCol = map.events[evi];
+              var evRawDate = String(cells[evCol.value] || '').trim();
+              if (!evRawDate) continue;
+              var evLabel = evCol.label >= 0 ? String(cells[evCol.label] || '').trim() : '';
+              var parsedEv = parseFlexibleDate(evRawDate);
+              contactEvents.push({
+                occasion: evLabel || 'other',
+                rawDate: evRawDate,
+                month: parsedEv ? parsedEv.month : null,
+                day: parsedEv ? parsedEv.day : null,
+                year: parsedEv && parsedEv.year !== undefined ? parsedEv.year : null,
+              });
+            }
+          }
+
+          var cleanedHeaderName = cleanRecipientFromSummary(name) || String(name || '').trim();
+
+          if (!hasPrimaryDate && contactEvents.length === 0) {
+            if (cleanedHeaderName) {
+              skippedNoDateCount += 1;
+            }
+            continue;
+          }
+
+          if (hasPrimaryDate) {
+            rawRows.push({
+              rowNumber: r + 1,
+              recipientName: cleanedHeaderName,
+              rawSummary: name,
+              occasion: occasion,
+              month: month,
+              day: day,
+              year: year,
+              rawDate: rawDate,
+              repeatYearly: repeatYearly,
+            });
+          }
+
+          for (var ce = 0; ce < contactEvents.length; ce++) {
+            rawRows.push({
+              rowNumber: r + 1,
+              recipientName: cleanedHeaderName,
+              rawSummary: name,
+              occasion: contactEvents[ce].occasion,
+              month: contactEvents[ce].month,
+              day: contactEvents[ce].day,
+              year: contactEvents[ce].year,
+              rawDate: contactEvents[ce].rawDate,
+              repeatYearly: repeatYearly,
+            });
+          }
+          continue;
         } else {
           // Headerless fallback:
           // 2 cols: Name, Date
@@ -613,7 +753,10 @@
         });
       }
 
-      return finalizeParsedRows(rawRows, existingCelebrations, 'csv', options);
+      var finalOpts = Object.assign({}, options && typeof options === 'object' ? options : {}, {
+        skippedNoDateCount: skippedNoDateCount,
+      });
+      return finalizeParsedRows(rawRows, existingCelebrations, 'csv', finalOpts);
     }
 
     /**
@@ -696,14 +839,159 @@
       return finalizeParsedRows(rawRows, existingCelebrations, 'ics', options);
     }
 
+    function unescapeVcardText(value) {
+      return String(value || '')
+        .replace(/\\n/gi, ' ')
+        .replace(/\\,/g, ',')
+        .replace(/\\;/g, ';')
+        .replace(/\\\\/g, '\\')
+        .trim();
+    }
+
+    function parseVcardStructuredName(nValue) {
+      var raw = String(nValue || '');
+      // Split on unescaped semicolons: Family;Given;Additional;Prefix;Suffix
+      var parts = [];
+      var current = '';
+      for (var i = 0; i < raw.length; i++) {
+        if (raw[i] === '\\' && i + 1 < raw.length) {
+          current += raw[i] + raw[i + 1];
+          i += 1;
+        } else if (raw[i] === ';') {
+          parts.push(unescapeVcardText(current));
+          current = '';
+        } else {
+          current += raw[i];
+        }
+      }
+      parts.push(unescapeVcardText(current));
+
+      var family = parts[0] || '';
+      var given = parts[1] || '';
+      var additional = parts[2] || '';
+      var ordered = [];
+      if (given) ordered.push(given);
+      if (additional) ordered.push(additional);
+      if (family) ordered.push(family);
+      return ordered.join(' ').trim();
+    }
+
+    function parseVcardDateValue(propVal, paramsStr) {
+      var parsed = parseFlexibleDate(propVal);
+      if (!parsed) return null;
+      var omitMatch = String(paramsStr || '').match(/X-APPLE-OMIT-YEAR=(\d{4})/i);
+      if (omitMatch && parsed.year === parseInt(omitMatch[1], 10)) {
+        delete parsed.year;
+      }
+      return parsed;
+    }
+
     /**
-     * Auto-detects CSV or ICS format from file name or content and parses celebrations.
+     * Parses a vCard 3.0 / 4.0 (.vcf) file into validated celebration rows with duplicate detection.
+     */
+    function parseVcardCelebrations(vcardText, existingCelebrations, options) {
+      // Unfold RFC 6350 folded lines
+      var unfolded = String(vcardText || '')
+        .replace(/^\uFEFF/, '')
+        .replace(/\r\n[ \t]/g, '')
+        .replace(/\n[ \t]/g, '');
+      var lines = unfolded.split(/\r?\n/);
+
+      var rawRows = [];
+      var skippedNoDateCount = 0;
+      var inCard = false;
+      var current = null;
+      var cardIndex = 0;
+
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim();
+        if (!line) continue;
+
+        var upper = line.toUpperCase();
+        if (upper === 'BEGIN:VCARD') {
+          inCard = true;
+          cardIndex += 1;
+          current = {
+            rowNumber: cardIndex,
+            fn: '',
+            n: '',
+            dates: [],
+          };
+          continue;
+        }
+
+        if (upper === 'END:VCARD') {
+          if (inCard && current) {
+            var contactName = current.fn || current.n || '';
+            if (current.dates.length === 0) {
+              if (contactName) {
+                skippedNoDateCount += 1;
+              }
+            } else {
+              for (var di = 0; di < current.dates.length; di++) {
+                var dateEntry = current.dates[di];
+                var parsedDate = parseVcardDateValue(dateEntry.rawDate, dateEntry.params);
+                rawRows.push({
+                  rowNumber: current.rowNumber,
+                  recipientName: contactName,
+                  rawSummary: contactName,
+                  occasion: dateEntry.occasion,
+                  month: parsedDate ? parsedDate.month : null,
+                  day: parsedDate ? parsedDate.day : null,
+                  year: parsedDate && parsedDate.year !== undefined ? parsedDate.year : null,
+                  rawDate: dateEntry.rawDate,
+                  repeatYearly: true,
+                });
+              }
+            }
+          }
+          inCard = false;
+          current = null;
+          continue;
+        }
+
+        if (!inCard || !current) continue;
+
+        var colonIdx = line.indexOf(':');
+        if (colonIdx === -1) continue;
+        var keyAndParams = line.slice(0, colonIdx);
+        var semiIdx = keyAndParams.indexOf(';');
+        var rawPropKey = (semiIdx !== -1 ? keyAndParams.slice(0, semiIdx) : keyAndParams)
+          .trim()
+          .toUpperCase();
+        var paramsStr = semiIdx !== -1 ? keyAndParams.slice(semiIdx + 1) : '';
+        var dotIdx = rawPropKey.lastIndexOf('.');
+        var propKey = dotIdx !== -1 ? rawPropKey.slice(dotIdx + 1) : rawPropKey;
+        var propVal = line.slice(colonIdx + 1).trim();
+
+        if (propKey === 'FN' && propVal) {
+          current.fn = unescapeVcardText(propVal);
+        } else if (propKey === 'N' && propVal) {
+          current.n = parseVcardStructuredName(propVal);
+        } else if (propKey === 'BDAY' && propVal) {
+          current.dates.push({ occasion: 'birthday', rawDate: propVal, params: paramsStr });
+        } else if ((propKey === 'ANNIVERSARY' || propKey === 'X-ANNIVERSARY') && propVal) {
+          current.dates.push({ occasion: 'anniversary', rawDate: propVal, params: paramsStr });
+        }
+      }
+
+      var finalOpts = Object.assign({}, options && typeof options === 'object' ? options : {}, {
+        skippedNoDateCount: skippedNoDateCount,
+      });
+      return finalizeParsedRows(rawRows, existingCelebrations, 'vcard', finalOpts);
+    }
+
+    /**
+     * Auto-detects vCard, ICS, or CSV format from file name or content and parses celebrations.
      */
     function parseImportFileContent(fileName, content, existingCelebrations, options) {
       var nameLower = String(fileName || '')
         .trim()
         .toLowerCase();
       var text = String(content || '');
+      if (nameLower.endsWith('.vcf') || nameLower.endsWith('.vcard') || /BEGIN:VCARD/i.test(text)) {
+        return parseVcardCelebrations(text, existingCelebrations, options);
+      }
       if (
         nameLower.endsWith('.ics') ||
         /BEGIN:VCALENDAR/i.test(text) ||
@@ -723,6 +1011,7 @@
       parseCsvRows: parseCsvRows,
       parseCsvCelebrations: parseCsvCelebrations,
       parseIcsCelebrations: parseIcsCelebrations,
+      parseVcardCelebrations: parseVcardCelebrations,
       parseImportFileContent: parseImportFileContent,
     };
   }

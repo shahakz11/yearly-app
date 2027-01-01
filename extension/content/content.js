@@ -4200,8 +4200,14 @@
       // UNIFIED GIFT CATALOG (CATEGORY TABS, BUDGET CHIPS & SORT)
       // =========================================================================
       var giftColumn = document.createElement('section');
-      giftColumn.id = 'autogifter-panel-all';
       giftColumn.className = 'autogifter-gift-column';
+
+      var allGiftsPanel = document.createElement('div');
+      allGiftsPanel.id = 'autogifter-panel-all';
+      allGiftsPanel.className = 'autogifter-all-panel';
+      allGiftsPanel.dataset.panel = 'all';
+      allGiftsPanel.setAttribute('role', 'tabpanel');
+      allGiftsPanel.setAttribute('aria-labelledby', 'autogifter-tab-all');
 
       // Pinned Category Tabs (above .autogifter-modal-body)
       var tabsRow = document.createElement('div');
@@ -4853,6 +4859,7 @@
       bouquetSection.appendChild(zipStrip);
       bouquetSection.appendChild(modalFacetsWrap);
       bouquetSection.appendChild(bouquetsContainer);
+      giftColumn.appendChild(allGiftsPanel);
       giftColumn.appendChild(bouquetSection);
       giftColumn.appendChild(giftCardsSection);
       if (addresslessSection) {
@@ -5365,7 +5372,10 @@
       }
 
       var tabButtons = [allTabBtn, giftCardsTabBtn, flowersTabBtn];
-      var tabPanels = [giftColumn, giftCardsSection, bouquetSection];
+      // All gift tabpanels (#autogifter-panel-all, #autogifter-panel-giftcards,
+      // #autogifter-panel-flowers, and optional #autogifter-panel-addressless) are flat
+      // siblings inside giftColumn so no role="tabpanel" nests inside another role="tabpanel".
+      var tabPanels = [allGiftsPanel, giftCardsSection, bouquetSection];
       if (addresslessTabBtn) {
         tabButtons.push(addresslessTabBtn);
         tabPanels.push(addresslessSection);
@@ -5577,12 +5587,19 @@
           { val: 'other', label: 'Other' },
         ];
         var occBtns = [];
+        var occController = null;
         function syncModalOcc() {
+          var matchedBtn = null;
           occBtns.forEach(function (b) {
             var active = b.dataset.occasion === selectedOcc;
+            if (active) matchedBtn = b;
             b.classList.toggle('active', active);
             b.setAttribute('aria-checked', active ? 'true' : 'false');
+            b.setAttribute('tabindex', active ? '0' : '-1');
           });
+          if (occController) {
+            occController.sync(matchedBtn || occBtns[0]);
+          }
         }
         occDefs.forEach(function (def) {
           var b = document.createElement('button');
@@ -5591,15 +5608,31 @@
           b.dataset.occasion = def.val;
           b.setAttribute('role', 'radio');
           b.textContent = def.label;
-          b.addEventListener('click', function (ev) {
-            ev.stopPropagation();
-            selectedOcc = def.val;
-            syncModalOcc();
-          });
           occBtns.push(b);
           occPills.appendChild(b);
         });
         syncModalOcc();
+        var occCompositeApi = getAriaCompositeController();
+        if (occCompositeApi && typeof occCompositeApi.createCompositeController === 'function') {
+          occController = occCompositeApi.createCompositeController({
+            container: occPills,
+            mode: 'radiogroup',
+            items: occBtns,
+            stopPropagation: true,
+            onSelect: function (selectedBtn) {
+              if (!selectedBtn || !selectedBtn.dataset) return;
+              selectedOcc = selectedBtn.dataset.occasion || 'other';
+            },
+          });
+        } else {
+          occBtns.forEach(function (b) {
+            b.addEventListener('click', function (ev) {
+              ev.stopPropagation();
+              selectedOcc = b.dataset.occasion || 'other';
+              syncModalOcc();
+            });
+          });
+        }
         occWrap.appendChild(occLbl);
         occWrap.appendChild(occPills);
         form.appendChild(occWrap);
