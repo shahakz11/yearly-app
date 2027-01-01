@@ -100,6 +100,7 @@ export default [
         AutoGifterA11yHelpers: 'readonly',
         AutoGifterAriaCompositeController: 'readonly',
         AutoGifterGreetingShareProfileUI: 'readonly',
+        AutoGifterFloralControlsUI: 'readonly',
         AutoGifterCalendarDomAdapter: 'readonly',
         AutoGifterPiiRedactor: 'readonly',
         PiiRedactor: 'readonly',

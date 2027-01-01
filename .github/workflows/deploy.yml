@@ -420,6 +420,34 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
+  submit-sitemap:
+    name: Submit Sitemap to Google Search Console
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - deploy-pages
+    if: github.event_name != 'pull_request' && needs.deploy-pages.result == 'success'
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Submit sitemap to Google Search Console (optional)
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GSC_SERVICE_ACCOUNT_JSON: ${{ secrets.GSC_SERVICE_ACCOUNT_JSON }}
+          GSC_CLIENT_ID: ${{ secrets.GSC_CLIENT_ID }}
+          GSC_CLIENT_SECRET: ${{ secrets.GSC_CLIENT_SECRET }}
+          GSC_REFRESH_TOKEN: ${{ secrets.GSC_REFRESH_TOKEN }}
+          GSC_SITE_URL: ${{ vars.GSC_SITE_URL || secrets.GSC_SITE_URL }}
+        run: node scripts/gsc-sitemap-monitor.mjs submit
+
   deploy-extension:
     name: Package & Publish Chrome Extension
     runs-on: ubuntu-latest
