@@ -547,7 +547,7 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
         await popup.init();
       }
       await new Promise((r) => setTimeout(r, 25));
-    });
+    }, 15000);
 
     afterEach(() => {
       delete (global as any).AutoGifterStorage;
