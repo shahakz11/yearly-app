@@ -1616,6 +1616,29 @@ function isCalendarReadOnly(calEntry, calendarId) {
 }
 
 /**
+ * Detects whether an exception thrown by Google Calendar Advanced Service
+ * indicates a routine 404 / not-found event probe miss.
+ *
+ * @param {*} err
+ * @return {boolean}
+ */
+function isCalendarNotFoundError(err) {
+  if (!err) return false;
+  if (typeof err === 'object') {
+    if (err.code === 404 || String(err.code) === '404') {
+      return true;
+    }
+    if (err.details && (err.details.code === 404 || String(err.details.code) === '404')) {
+      return true;
+    }
+  }
+  var message = err && err.message ? String(err.message) : '';
+  var combined = (message + ' ' + String(err)).trim();
+  if (!combined) return false;
+  return /(not\s+found|no\s+such\s+event|deleted|does\s+not\s+exist|\b404\b)/i.test(combined);
+}
+
+/**
  * Helper to reliably resolve a Calendar API v3 Event across ID formats and calendars.
  *
  * @param {string|Object} calendarIdOrEntry
@@ -1674,12 +1697,18 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
         if (isAuthorizationError(err)) {
           throw err;
         }
-        logAddOnWarn(
-          'AddOn:findCalendarEvent',
-          '[Auto-Gifter] Calendar.Events.get note (' + calId + '/' + candidateId + '): ' + err,
-          {},
-          err
-        );
+        if (isCalendarNotFoundError(err)) {
+          logAddOnInfo(
+            '[Auto-Gifter] Calendar.Events.get miss (' + calId + '/' + candidateId + '): ' + err
+          );
+        } else {
+          logAddOnWarn(
+            'AddOn:findCalendarEvent',
+            '[Auto-Gifter] Calendar.Events.get note (' + calId + '/' + candidateId + '): ' + err,
+            {},
+            err
+          );
+        }
       }
     }
     return null;
@@ -1711,7 +1740,19 @@ function findCalendarEvent(calendarIdOrEntry, eventId) {
     if (fallbackMatch) return fallbackMatch;
   }
 
-  logAddOnInfo('[Auto-Gifter] Warning: Could not resolve event with ID: ' + eventId);
+  var probedCalendarCount = Object.keys(triedCalIds).length;
+  logAddOnWarn(
+    'AddOn:findCalendarEvent',
+    '[Auto-Gifter] Could not resolve event with ID: ' +
+      eventId +
+      ' after probing ' +
+      probedCalendarCount +
+      ' calendar(s)',
+    {
+      eventId: eventId,
+      probedCalendarCount: probedCalendarCount,
+    }
+  );
   return null;
 }
 
@@ -19949,6 +19990,7 @@ if (typeof module !== 'undefined' && module.exports) {
     OPEN_LINK_URL_PREFIXES: OPEN_LINK_URL_PREFIXES,
     isAllowlistedOpenLinkUrl: isAllowlistedOpenLinkUrl,
     isAlreadyEnriched: isAlreadyEnriched,
+    isCalendarNotFoundError: isCalendarNotFoundError,
     findCalendarEvent: findCalendarEvent,
     enrichCalendarEvent: enrichCalendarEvent,
     getReminderMinutesFor11Am: getReminderMinutesFor11Am,
