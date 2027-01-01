@@ -5325,13 +5325,19 @@
                 fetchErr && fetchErr.message
                   ? fetchErr.message
                   : String(fetchErr || 'Network error');
-              if (isPrimaryCalendar(targetCalId) || calendarIds.length === 1) {
+              var targetIsPrimary = isPrimaryCalendar(targetCalId);
+              if (targetIsPrimary || calendarIds.length === 1) {
                 slot.primaryFailed = true;
               }
-              console.warn('[Yearly] Fetch events error for cal ' + targetCalId + ':', fetchErr);
+              console.warn(
+                '[Yearly] Fetch events error for ' +
+                  (targetIsPrimary ? 'primary' : 'secondary') +
+                  ' calendar:',
+                fetchErr
+              );
               reportStorageError('CalendarSync', fetchErr, {
                 phase: 'fetchEvents',
-                isPrimary: isPrimaryCalendar(targetCalId),
+                isPrimary: targetIsPrimary,
               });
             }
           }
