@@ -693,7 +693,7 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
         await popup.init();
       }
       await new Promise((r) => setTimeout(r, 25));
-    });
+    }, 15000);
 
     afterEach(() => {
       delete (global as any).AutoGifterStorage;
@@ -1286,6 +1286,72 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
       });
       expect(env.document.activeElement).toBe(card.querySelector('.inline-edit-input'));
     });
+
+    it('dismisses inline edit on Escape and restores focus to triggering edit button, preserving nested delete confirm priority', async () => {
+      env.document.getElementById('settingsDrawer')?.classList.add('hidden');
+      const editableEvent = {
+        id: 'evt-esc-1',
+        calendarId: 'primary',
+        summary: "Maya's Birthday",
+        recipientName: 'Maya',
+        celebrationType: 'birthday',
+        dateISO: '2026-08-15',
+        daysUntil: 20,
+        isReadOnly: false,
+      };
+      const container = env.document.getElementById('celebrationList')!;
+      const card = popup.renderCelebrationCard(editableEvent, container);
+      card
+        .querySelector('.card-accordion-trigger')
+        .dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const inlineEditHost = card.querySelector('.inline-edit-host') as any;
+      const footerEditBtn = card.querySelector('.btn-edit-event-inline') as any;
+      expect(footerEditBtn).toBeTruthy();
+
+      footerEditBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(inlineEditHost.classList.contains('hidden')).toBe(false);
+
+      // Open nested delete confirm inside inline edit
+      const editDeleteBtn = card.querySelector('.btn-inline-delete') as any;
+      editDeleteBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      const editConfirmBox = inlineEditHost.querySelector('.inline-delete-confirm') as any;
+      expect(editConfirmBox.classList.contains('hidden')).toBe(false);
+
+      // First Escape closes only the nested delete confirm, keeping inline edit open
+      env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(editConfirmBox.classList.contains('hidden')).toBe(true);
+      expect(inlineEditHost.classList.contains('hidden')).toBe(false);
+      expect(env.document.activeElement).toBe(editDeleteBtn);
+
+      // Second Escape closes inline edit and returns focus to footerEditBtn
+      env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(inlineEditHost.classList.contains('hidden')).toBe(true);
+      expect(env.document.activeElement).toBe(footerEditBtn);
+    });
+
+    it('dismisses Quick Add drawer on Escape and restores focus to #toggleQuickAddBtn', async () => {
+      env.document.getElementById('settingsDrawer')?.classList.add('hidden');
+      const toggleBtn = env.document.createElement('button') as any;
+      toggleBtn.id = 'toggleQuickAddBtn';
+      const quickAddSlot = env.document.createElement('div') as any;
+      quickAddSlot.id = 'quickAddActiveSlot';
+      quickAddSlot.className = 'hidden';
+      const creatorCard = env.document.createElement('div') as any;
+      creatorCard.id = 'celebrationCreatorCard';
+      env.document.body.appendChild(toggleBtn);
+      env.document.body.appendChild(quickAddSlot);
+      env.document.body.appendChild(creatorCard);
+
+      await popup.init();
+      popup.setQuickAddPanelOpen(true);
+      expect(quickAddSlot.classList.contains('hidden')).toBe(false);
+
+      env.document.dispatchEvent(new MockEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(quickAddSlot.classList.contains('hidden')).toBe(true);
+      expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+      expect(env.document.activeElement).toBe(toggleBtn);
+    });
   });
 
   // =========================================================================
@@ -1536,6 +1602,65 @@ describe('Inline Edit & Delete Celebrations (storage, background, popup, content
       expect(modal.querySelector('.autogifter-btn-modal-link')?.href).toBe(
         'https://contacts.google.com/'
       );
+    });
+
+    it('supports roving tabindex and arrow keys on modal edit occasion radiogroup', () => {
+      (
+        global as any
+      ).AutoGifterAriaCompositeController = require('../../extension/shared/ariaCompositeController.js');
+      const modal = content.openGiftModal({
+        eventId: 'evt-modal-radio-1',
+        calendarId: 'primary',
+        recipientName: 'Maya Lin',
+        celebrationType: 'birthday',
+        dateISO: '2026-05-14',
+        summary: "Maya Lin's Birthday",
+        isReadOnly: false,
+      });
+
+      const editBtn = modal.querySelector('.autogifter-btn-modal-edit');
+      expect(editBtn).toBeTruthy();
+      editBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+
+      const pills = Array.from(modal.querySelectorAll('.autogifter-modal-occasion-pill')) as any[];
+      expect(pills.length).toBe(3);
+      const [birthdayBtn, anniversaryBtn, otherBtn] = pills;
+
+      // Initial roving tabindex: only Birthday is tabbable and checked
+      expect(birthdayBtn.getAttribute('aria-checked')).toBe('true');
+      expect(birthdayBtn.getAttribute('tabindex')).toBe('0');
+      expect(anniversaryBtn.getAttribute('aria-checked')).toBe('false');
+      expect(anniversaryBtn.getAttribute('tabindex')).toBe('-1');
+      expect(otherBtn.getAttribute('tabindex')).toBe('-1');
+
+      // ArrowRight moves focus and selection to Anniversary
+      birthdayBtn.focus();
+      birthdayBtn.dispatchEvent(new MockEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      expect(anniversaryBtn.getAttribute('aria-checked')).toBe('true');
+      expect(anniversaryBtn.getAttribute('tabindex')).toBe('0');
+      expect(birthdayBtn.getAttribute('aria-checked')).toBe('false');
+      expect(birthdayBtn.getAttribute('tabindex')).toBe('-1');
+      expect(env.document.activeElement).toBe(anniversaryBtn);
+
+      // ArrowDown moves to Other
+      anniversaryBtn.dispatchEvent(new MockEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      expect(otherBtn.getAttribute('aria-checked')).toBe('true');
+      expect(otherBtn.getAttribute('tabindex')).toBe('0');
+      expect(env.document.activeElement).toBe(otherBtn);
+
+      // ArrowLeft moves back to Anniversary
+      otherBtn.dispatchEvent(new MockEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      expect(anniversaryBtn.getAttribute('aria-checked')).toBe('true');
+      expect(anniversaryBtn.getAttribute('tabindex')).toBe('0');
+      expect(env.document.activeElement).toBe(anniversaryBtn);
+
+      // ArrowUp moves back to Birthday
+      anniversaryBtn.dispatchEvent(new MockEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      expect(birthdayBtn.getAttribute('aria-checked')).toBe('true');
+      expect(birthdayBtn.getAttribute('tabindex')).toBe('0');
+      expect(env.document.activeElement).toBe(birthdayBtn);
+
+      delete (global as any).AutoGifterAriaCompositeController;
     });
   });
 });

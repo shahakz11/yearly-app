@@ -258,6 +258,7 @@
     var expandedCelebrationId = null;
     var expandedCardSubTab = 'greeting';
     var isFilterDrawerOpen = false;
+    var activeInlineEditController = null;
     var selectedSyncWindowDays = 365;
     var selectedCalendarIdSet = null;
     var loadedGiftHistory = [];
@@ -3326,7 +3327,7 @@
             toggleAccordion();
           }
           if (typeof openInlineEditFromHeader === 'function') {
-            openInlineEditFromHeader();
+            openInlineEditFromHeader(headerEditBtn);
           }
         });
         headerActions.appendChild(headerEditBtn);
@@ -5021,6 +5022,7 @@
 
         var inlineEditHost = document.createElement('div');
         inlineEditHost.className = 'inline-edit-host hidden';
+        var activeInlineEditTrigger = null;
 
         var footerDeleteConfirmHost = document.createElement('div');
         footerDeleteConfirmHost.className = 'footer-delete-confirm-host hidden';
@@ -5032,9 +5034,18 @@
           }
         }
 
-        function closeInlineEditHost() {
+        function closeInlineEditHost(options) {
+          var opts = options || {};
+          var trigger = activeInlineEditTrigger;
           inlineEditHost.classList.add('hidden');
           inlineEditHost.innerHTML = '';
+          activeInlineEditTrigger = null;
+          if (activeInlineEditController && activeInlineEditController.host === inlineEditHost) {
+            activeInlineEditController = null;
+          }
+          if (opts.restoreFocus && trigger && typeof trigger.focus === 'function') {
+            trigger.focus();
+          }
         }
 
         function closeFooterDeleteConfirm(options) {
@@ -5267,8 +5278,13 @@
           var isCompanionEdit = Boolean(editOpts.isCompanionCopy);
           var startInDeleteConfirm = Boolean(editOpts.openDeleteConfirm);
           closeFooterDeleteConfirm();
+          activeInlineEditTrigger = editOpts.triggerBtn || null;
           inlineEditHost.innerHTML = '';
           inlineEditHost.classList.remove('hidden');
+          activeInlineEditController = {
+            host: inlineEditHost,
+            close: closeInlineEditHost,
+          };
 
           var form = document.createElement('form');
           form.className = 'inline-edit-form';
@@ -5471,8 +5487,7 @@
           cancelBtn.textContent = 'Cancel';
           cancelBtn.addEventListener('click', function (e) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            inlineEditHost.classList.add('hidden');
-            inlineEditHost.innerHTML = '';
+            closeInlineEditHost({ restoreFocus: true });
           });
 
           leftActions.appendChild(saveBtn);
@@ -5571,8 +5586,7 @@
 
               if (updateRes && updateRes.ok) {
                 if (isCompanionEdit) {
-                  inlineEditHost.classList.add('hidden');
-                  inlineEditHost.innerHTML = '';
+                  closeInlineEditHost();
                   showCardFeedback('✓ Yearly reminder copy updated.', false);
                   return;
                 }
@@ -5589,8 +5603,7 @@
                     return (a.daysUntil || 0) - (b.daysUntil || 0);
                   });
                 }
-                inlineEditHost.classList.add('hidden');
-                inlineEditHost.innerHTML = '';
+                closeInlineEditHost();
                 syncToolbarBadge(currentSettings);
                 renderCelebrationsPage();
 
@@ -5665,10 +5678,14 @@
           return item;
         }
 
-        openInlineEditFromHeader = function () {
+        openInlineEditFromHeader = function (triggerBtn) {
           var liveItem = resolveLiveCelebrationItem();
           if (!liveItem || liveItem.isReadOnly) return;
-          renderInlineEditPanel(liveItem, { isCompanionCopy: false, openDeleteConfirm: false });
+          renderInlineEditPanel(liveItem, {
+            isCompanionCopy: false,
+            openDeleteConfirm: false,
+            triggerBtn: triggerBtn || null,
+          });
         };
 
         function renderCardCalendarActions() {
@@ -5753,7 +5770,7 @@
                       isReadOnly: false,
                       recurringEventId: null,
                     }),
-                    { isCompanionCopy: true, openDeleteConfirm: false }
+                    { isCompanionCopy: true, openDeleteConfirm: false, triggerBtn: editCopyBtn }
                   );
                 });
                 roCopyActions.appendChild(editCopyBtn);
@@ -5968,7 +5985,11 @@
           footerEditBtn.setAttribute('aria-label', 'Edit ' + dismissTitle);
           footerEditBtn.addEventListener('click', function (e) {
             e.stopPropagation();
-            renderInlineEditPanel(item, { isCompanionCopy: false, openDeleteConfirm: false });
+            renderInlineEditPanel(item, {
+              isCompanionCopy: false,
+              openDeleteConfirm: false,
+              triggerBtn: footerEditBtn,
+            });
           });
 
           var footerDeleteBtn = document.createElement('button');
@@ -7862,6 +7883,9 @@
         boundKeydownDocument = document;
         document.addEventListener('keydown', function (e) {
           if (e && e.key === 'Escape') {
+            if (e.defaultPrevented) {
+              return;
+            }
             var activeDrawer = document.getElementById('settingsDrawer');
             if (activeDrawer && !activeDrawer.classList.contains('hidden')) {
               if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -7874,6 +7898,43 @@
               var filterBtn = document.getElementById('filterDrawerToggleBtn');
               if (filterBtn && typeof filterBtn.focus === 'function') {
                 filterBtn.focus();
+              }
+              return;
+            }
+            if (
+              activeInlineEditController &&
+              activeInlineEditController.host &&
+              !activeInlineEditController.host.classList.contains('hidden') &&
+              activeInlineEditController.host.isConnected !== false
+            ) {
+              var openDeleteConfirm =
+                typeof activeInlineEditController.host.querySelector === 'function'
+                  ? activeInlineEditController.host.querySelector('.inline-delete-confirm')
+                  : null;
+              if (openDeleteConfirm && !openDeleteConfirm.classList.contains('hidden')) {
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+                openDeleteConfirm.classList.add('hidden');
+                var inlineDeleteBtn =
+                  activeInlineEditController.host.querySelector('.btn-inline-delete');
+                if (inlineDeleteBtn && typeof inlineDeleteBtn.focus === 'function') {
+                  inlineDeleteBtn.focus();
+                }
+                return;
+              }
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              activeInlineEditController.close({ restoreFocus: true });
+              return;
+            }
+            var quickAddSlot = document.getElementById('quickAddActiveSlot');
+            if (
+              isQuickAddPanelOpen ||
+              (quickAddSlot && !quickAddSlot.classList.contains('hidden'))
+            ) {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              setQuickAddPanelOpen(false);
+              var quickAddToggleBtn = document.getElementById('toggleQuickAddBtn');
+              if (quickAddToggleBtn && typeof quickAddToggleBtn.focus === 'function') {
+                quickAddToggleBtn.focus();
               }
             }
           }
@@ -9587,9 +9648,19 @@
         previewPanel.classList.add('hidden');
         listEl.innerHTML = '';
         if (clearBtn) clearBtn.textContent = 'Clear';
+        var skippedOnlyCount =
+          parsed && typeof parsed.skippedNoDateCount === 'number' && parsed.skippedNoDateCount > 0
+            ? parsed.skippedNoDateCount
+            : 0;
         setCreatorFeedback(
           'importFeedback',
-          'No celebration rows found in that file. Try a CSV with Name and Date columns or an .ics calendar export.',
+          skippedOnlyCount > 0
+            ? 'Found ' +
+                skippedOnlyCount +
+                ' contact' +
+                (skippedOnlyCount === 1 ? '' : 's') +
+                ', but none had a birthday or anniversary date.'
+            : 'No celebration rows found in that file. Try a Google Contacts CSV, vCard (.vcf), or .ics calendar export.',
           'error'
         );
         return;
@@ -9620,15 +9691,31 @@
           suffixSpan.textContent = ' — review and retry';
           summaryEl.appendChild(suffixSpan);
         } else {
-          summaryEl.textContent =
-            parsed.validCount +
-            ' ready · ' +
-            parsed.duplicateCount +
-            ' duplicate' +
-            (parsed.duplicateCount === 1 ? '' : 's') +
-            ' · ' +
-            parsed.invalidCount +
-            ' invalid';
+          var skippedNoDateCount =
+            typeof parsed.skippedNoDateCount === 'number' && parsed.skippedNoDateCount > 0
+              ? parsed.skippedNoDateCount
+              : 0;
+          if (skippedNoDateCount > 0) {
+            var summaryParts = [
+              parsed.validCount + ' ready',
+              parsed.duplicateCount + ' duplicate' + (parsed.duplicateCount === 1 ? '' : 's'),
+            ];
+            if (parsed.invalidCount > 0) {
+              summaryParts.push(parsed.invalidCount + ' invalid');
+            }
+            summaryParts.push(skippedNoDateCount + ' skipped (no birthday)');
+            summaryEl.textContent = summaryParts.join(' · ');
+          } else {
+            summaryEl.textContent =
+              parsed.validCount +
+              ' ready · ' +
+              parsed.duplicateCount +
+              ' duplicate' +
+              (parsed.duplicateCount === 1 ? '' : 's') +
+              ' · ' +
+              parsed.invalidCount +
+              ' invalid';
+          }
         }
       }
 
@@ -10168,6 +10255,20 @@
             return;
           }
           if (typeof fileInput.click === 'function') fileInput.click();
+        });
+      }
+
+      var emptyImportContactsBtn = document.getElementById('emptyImportContactsBtn');
+      if (emptyImportContactsBtn && !emptyImportContactsBtn.dataset.importSwitchBound) {
+        emptyImportContactsBtn.dataset.importSwitchBound = 'true';
+        emptyImportContactsBtn.addEventListener('click', function () {
+          setActiveCreatorTab('import');
+          var targetFocus =
+            document.getElementById('importDropZone') ||
+            document.getElementById('importSelectFileBtn');
+          if (targetFocus && typeof targetFocus.focus === 'function') {
+            targetFocus.focus();
+          }
         });
       }
 
