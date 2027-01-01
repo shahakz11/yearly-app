@@ -1329,11 +1329,90 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       dateSource: 'dom_unknown',
     });
 
-    // Valid dated OAuth cache in chrome.storage.local must remain untouched
+    // Valid dated OAuth entry must be preserved intact while newly discovered DOM chip is merged alongside it
     const stored: any = await new Promise((resolve) =>
       env.chrome.storage.local.get(['autogifter_cached_celebrations'], resolve)
     );
-    expect(stored.autogifter_cached_celebrations).toEqual(existingOAuthEvents);
+    expect(stored.autogifter_cached_celebrations).toHaveLength(2);
+    expect(stored.autogifter_cached_celebrations[0]).toEqual(existingOAuthEvents[0]);
+    expect(stored.autogifter_cached_celebrations[1]).toMatchObject({
+      id: 'evt-noah-undated',
+      recipientName: 'Noah',
+      date: null,
+      daysUntil: null,
+      dateSource: 'dom_unknown',
+    });
+  });
+
+  it('preserves valid OAuth date metadata when a matching DOM chip is undated (dom_unknown) while appending new chips', async () => {
+    const existingOAuthEvents = [
+      {
+        id: 'evt-sarah-oauth',
+        recipientName: 'Sarah',
+        celebrationType: 'birthday',
+        date: '2026-12-30',
+        daysUntil: 1,
+        source: 'oauth',
+        calendarId: 'primary',
+      },
+    ];
+    await new Promise<void>((resolve) =>
+      env.chrome.storage.local.set({ autogifter_cached_celebrations: existingOAuthEvents }, () =>
+        resolve()
+      )
+    );
+    content.resetOAuthCacheStateForTest('unknown');
+    content.loadCachedCelebrationsCacheForTest();
+
+    const grid = env.document.createElement('div');
+    grid.setAttribute('role', 'main');
+
+    const matchingUndatedChip = env.document.createElement('div');
+    matchingUndatedChip.setAttribute('data-eventchip', 'true');
+    matchingUndatedChip.setAttribute('data-eventid', 'evt-sarah-oauth');
+    matchingUndatedChip.setAttribute('role', 'button');
+    const sarahSpan = env.document.createElement('span');
+    sarahSpan.textContent = "Sarah's Birthday 🎂";
+    matchingUndatedChip.appendChild(sarahSpan);
+    grid.appendChild(matchingUndatedChip);
+
+    const newChip = env.document.createElement('div');
+    newChip.setAttribute('data-eventchip', 'true');
+    newChip.setAttribute('data-eventid', 'evt-maya-new');
+    newChip.setAttribute('role', 'button');
+    newChip.setAttribute('aria-label', "Maya's Birthday 🎂, All day, December 20, 2026");
+    const mayaSpan = env.document.createElement('span');
+    mayaSpan.textContent = "Maya's Birthday 🎂";
+    newChip.appendChild(mayaSpan);
+    grid.appendChild(newChip);
+
+    env.document.body.appendChild(grid);
+
+    const sendResponse = jest.fn();
+    content.handleRuntimeMessage({ action: 'scan_calendar' }, {}, sendResponse);
+    expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: true, count: 2 }));
+
+    const stored: any = await new Promise((resolve) =>
+      env.chrome.storage.local.get(['autogifter_cached_celebrations'], resolve)
+    );
+    expect(stored.autogifter_cached_celebrations).toHaveLength(2);
+    const sarah = stored.autogifter_cached_celebrations.find(
+      (e: any) => e.id === 'evt-sarah-oauth'
+    );
+    const maya = stored.autogifter_cached_celebrations.find((e: any) => e.id === 'evt-maya-new');
+    expect(sarah).toMatchObject({
+      id: 'evt-sarah-oauth',
+      date: '2026-12-30',
+      daysUntil: 1,
+      source: 'oauth',
+    });
+    expect(sarah.dateSource).not.toBe('dom_unknown');
+    expect(maya).toMatchObject({
+      id: 'evt-maya-new',
+      recipientName: 'Maya',
+      date: '2026-12-20',
+      source: 'dom',
+    });
   });
 
   describe('Delivery Policy Banner & Event Date Extraction', () => {
@@ -3845,7 +3924,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       }
     });
 
-    it('preserves explicit scanCelebrationEvents and handleRuntimeMessage scan_calendar results without overwriting dated OAuth cache', () => {
+    it('merges explicit scanCelebrationEvents and handleRuntimeMessage scan_calendar results into dated OAuth cache without overwriting OAuth dates', () => {
       createCalendarGrid();
       const main = env.document.querySelector('[role="main"]')!;
       env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuthEvents;
@@ -3867,10 +3946,11 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
             count: 2,
           })
         );
-        expect(setSpy).not.toHaveBeenCalled();
-        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toEqual(
-          datedOAuthEvents
-        );
+        expect(setSpy).toHaveBeenCalledTimes(1);
+        const merged = env.chrome.storage._localMap.autogifter_cached_celebrations;
+        expect(merged).toHaveLength(3);
+        expect(merged[0]).toEqual(datedOAuthEvents[0]);
+        expect(merged.map((c: any) => c.recipientName)).toContain('Sarah');
       } finally {
         setSpy.mockRestore();
       }
@@ -4006,7 +4086,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         }).toMatchObject({
           baselineFullGridFindCalls: SWAP_COUNT + MUTATION_COUNT,
           postFixFullGridFindCalls: SWAP_COUNT,
-          baselineStorageGetCalls: SWAP_COUNT,
+          baselineStorageGetCalls: SWAP_COUNT + MUTATION_COUNT,
           postFixStorageGetCalls: 0,
         });
 

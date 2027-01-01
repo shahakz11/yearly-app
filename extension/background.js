@@ -2214,8 +2214,23 @@ async function getBulkImportStatus() {
   };
 }
 
+function pickPreferredCalendarTab(tabs) {
+  if (!Array.isArray(tabs) || tabs.length === 0) return null;
+  for (var i = 0; i < tabs.length; i++) {
+    if (tabs[i] && tabs[i].active === true && tabs[i].id != null) {
+      return tabs[i];
+    }
+  }
+  for (var j = 0; j < tabs.length; j++) {
+    if (tabs[j] && tabs[j].id != null) {
+      return tabs[j];
+    }
+  }
+  return null;
+}
+
 /**
- * Focuses an existing Google Calendar tab or opens a new tab.
+ * Focuses an existing Google Calendar tab (prioritizing the active tab in the current window) or opens a new tab.
  */
 async function openOrFocusGoogleCalendar() {
   if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.query) {
@@ -2242,45 +2257,81 @@ async function openOrFocusGoogleCalendar() {
       }
     }
 
-    try {
-      chrome.tabs.query({ url: '*://calendar.google.com/*' }, function (tabs) {
-        if (chrome.runtime && chrome.runtime.lastError) {
-          openNewTab(chrome.runtime.lastError);
-          return;
-        }
-
-        if (Array.isArray(tabs) && tabs.length > 0) {
-          var existingTab = tabs[0];
-          try {
-            chrome.tabs.update(existingTab.id, { active: true }, function (updatedTab) {
-              if (chrome.runtime && chrome.runtime.lastError) {
-                resolve(null);
-                return;
-              }
-              if (
-                typeof chrome.windows !== 'undefined' &&
-                chrome.windows.update &&
-                existingTab.windowId
-              ) {
-                try {
-                  chrome.windows.update(existingTab.windowId, { focused: true }, function () {
-                    if (chrome.runtime && chrome.runtime.lastError) {
-                      return;
-                    }
-                  });
-                } catch (_) {
-                  // Ignore window focus errors after tab activation succeeds
-                }
-              }
-              resolve(updatedTab || existingTab);
-            });
-          } catch (_) {
+    function focusTab(existingTab) {
+      try {
+        chrome.tabs.update(existingTab.id, { active: true }, function (updatedTab) {
+          if (chrome.runtime && chrome.runtime.lastError) {
             resolve(null);
+            return;
           }
-        } else {
-          openNewTab(null);
+          if (
+            typeof chrome.windows !== 'undefined' &&
+            chrome.windows.update &&
+            existingTab.windowId
+          ) {
+            try {
+              chrome.windows.update(existingTab.windowId, { focused: true }, function () {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  return;
+                }
+              });
+            } catch (_) {
+              // Ignore window focus errors after tab activation succeeds
+            }
+          }
+          resolve(updatedTab || existingTab);
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    }
+
+    function queryFallbackCalendarTabs() {
+      try {
+        chrome.tabs.query({ url: '*://calendar.google.com/*' }, function (tabs) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            openNewTab(chrome.runtime.lastError);
+            return;
+          }
+
+          var fallbackTab = pickPreferredCalendarTab(tabs);
+          if (fallbackTab) {
+            focusTab(fallbackTab);
+          } else {
+            openNewTab(null);
+          }
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    }
+
+    try {
+      chrome.tabs.query(
+        { url: '*://calendar.google.com/*', active: true, currentWindow: true },
+        function (activeTabs) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            openNewTab(chrome.runtime.lastError);
+            return;
+          }
+
+          var hasExplicitlyInactiveOnly =
+            Array.isArray(activeTabs) &&
+            activeTabs.length > 0 &&
+            activeTabs.every(function (t) {
+              return t && t.active === false;
+            });
+          var activeTab =
+            Array.isArray(activeTabs) && activeTabs.length > 0 && !hasExplicitlyInactiveOnly
+              ? pickPreferredCalendarTab(activeTabs)
+              : null;
+          if (activeTab) {
+            focusTab(activeTab);
+          } else {
+            queryFallbackCalendarTabs();
+          }
         }
-      });
+      );
     } catch (_) {
       resolve(null);
     }

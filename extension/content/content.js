@@ -2759,7 +2759,137 @@
       }
     }
 
-    function persistCelebrationsCache(celebrations) {
+    function isDatedOAuthCelebration(item) {
+      return Boolean(
+        item &&
+        item.date &&
+        item.source !== 'dom' &&
+        item.dateSource !== 'dom_unknown' &&
+        item.dateSource !== 'dom_parsed'
+      );
+    }
+
+    function normalizeMergeRecipient(name) {
+      return String(name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+    }
+
+    function findMatchingCacheIndex(list, candidate) {
+      if (!Array.isArray(list) || list.length === 0 || !candidate) return -1;
+      var candId = String(candidate.id || '').trim();
+      var candRecurring = String(candidate.recurringEventId || '').trim();
+      var candIsSynthetic = candId.indexOf('dom_') === 0;
+
+      if (candId && !candIsSynthetic) {
+        for (var i = 0; i < list.length; i++) {
+          var existing = list[i];
+          if (!existing) continue;
+          var exId = String(existing.id || '').trim();
+          var exRecurring = String(existing.recurringEventId || '').trim();
+          if (
+            (exId &&
+              (exId === candId ||
+                candId.indexOf(exId + '_') === 0 ||
+                exId.indexOf(candId + '_') === 0)) ||
+            (exRecurring && exRecurring === candId) ||
+            (candRecurring && exId && candRecurring === exId)
+          ) {
+            return i;
+          }
+        }
+      } else if (candId) {
+        for (var j = 0; j < list.length; j++) {
+          if (list[j] && String(list[j].id || '').trim() === candId) {
+            return j;
+          }
+        }
+      }
+
+      var candName = normalizeMergeRecipient(candidate.recipientName);
+      var candType = String(candidate.celebrationType || '')
+        .trim()
+        .toLowerCase();
+      var candDate = String(candidate.date || '').trim();
+      if (candName && candDate) {
+        for (var k = 0; k < list.length; k++) {
+          var item = list[k];
+          if (!item) continue;
+          if (
+            normalizeMergeRecipient(item.recipientName) === candName &&
+            String(item.celebrationType || '')
+              .trim()
+              .toLowerCase() === candType &&
+            String(item.date || '').trim() === candDate
+          ) {
+            return k;
+          }
+        }
+      }
+
+      return -1;
+    }
+
+    function mergeDomCelebrationsWithCache(existingList, domList) {
+      var merged = Array.isArray(existingList)
+        ? existingList.filter(Boolean).map(function (item) {
+            return Object.assign({}, item);
+          })
+        : [];
+      var incoming = Array.isArray(domList) ? domList.filter(Boolean) : [];
+
+      for (var i = 0; i < incoming.length; i++) {
+        var domEv = incoming[i];
+        var matchIdx = findMatchingCacheIndex(merged, domEv);
+        if (matchIdx === -1) {
+          merged.push(Object.assign({}, domEv));
+          continue;
+        }
+        var existing = merged[matchIdx];
+        if (isDatedOAuthCelebration(existing)) {
+          var mergedOAuth = Object.assign({}, existing);
+          if (domEv.rawTitle && String(domEv.rawTitle).trim()) {
+            mergedOAuth.rawTitle = domEv.rawTitle;
+          }
+          if (domEv.recipientName && String(domEv.recipientName).trim()) {
+            mergedOAuth.recipientName = domEv.recipientName;
+          }
+          if (domEv.celebrationType && String(domEv.celebrationType).trim()) {
+            mergedOAuth.celebrationType = domEv.celebrationType;
+          }
+          if (domEv.occasionCategory && String(domEv.occasionCategory).trim()) {
+            mergedOAuth.occasionCategory = domEv.occasionCategory;
+          }
+          mergedOAuth.date = existing.date;
+          mergedOAuth.daysUntil = existing.daysUntil;
+          if (existing.dateSource !== undefined) {
+            mergedOAuth.dateSource = existing.dateSource;
+          } else {
+            delete mergedOAuth.dateSource;
+          }
+          if (existing.source !== undefined) {
+            mergedOAuth.source = existing.source;
+          }
+          merged[matchIdx] = mergedOAuth;
+        } else {
+          var mergedDom = Object.assign({}, existing, domEv);
+          var incomingUndated = !domEv.date || domEv.dateSource === 'dom_unknown';
+          if (incomingUndated && existing.date && existing.dateSource !== 'dom_unknown') {
+            mergedDom.date = existing.date;
+            mergedDom.daysUntil = existing.daysUntil;
+            mergedDom.dateSource = existing.dateSource;
+          }
+          merged[matchIdx] = mergedDom;
+        }
+      }
+
+      return merged;
+    }
+
+    function persistCelebrationsCache(celebrations, options) {
+      var opts = options || {};
+      var allowMergeWithOAuth = opts.mergeWithOAuthCache !== false;
       var chromeStorage = getChromeStorage();
       if (
         !Array.isArray(celebrations) ||
@@ -2770,40 +2900,65 @@
         return false;
       }
 
-      if (hasKnownDatedOAuthCache || oauthCacheStatus === OAUTH_CACHE_STATUS_DATED) {
+      if (
+        !allowMergeWithOAuth &&
+        (hasKnownDatedOAuthCache || oauthCacheStatus === OAUTH_CACHE_STATUS_DATED)
+      ) {
         return false;
       }
 
-      var signature = serializeCelebrationsSignature(celebrations);
-      if (signature && signature === lastCachedCelebrationsSignature) {
+      var rawSignature = serializeCelebrationsSignature(celebrations);
+      if (
+        !hasKnownDatedOAuthCache &&
+        oauthCacheStatus !== OAUTH_CACHE_STATUS_DATED &&
+        rawSignature &&
+        rawSignature === lastCachedCelebrationsSignature
+      ) {
         return false;
       }
 
       if (chromeStorage.isAvailable('local', 'get')) {
         return chromeStorage.get('local', ['autogifter_cached_celebrations'], function (res) {
           if (!res.ok) return;
-          var existing = res.data && res.data.autogifter_cached_celebrations;
-          if (hasDatedOAuthCache(existing)) {
+          var existing =
+            res.data && Array.isArray(res.data.autogifter_cached_celebrations)
+              ? res.data.autogifter_cached_celebrations
+              : [];
+          var existingHasDatedOAuth = hasDatedOAuthCache(existing);
+          if (existingHasDatedOAuth && !allowMergeWithOAuth) {
             setOAuthCacheStatus(OAUTH_CACHE_STATUS_DATED);
-            lastCachedCelebrationsSignature = signature;
+            lastCachedCelebrationsSignature = rawSignature;
             return;
           }
-          setOAuthCacheStatus(OAUTH_CACHE_STATUS_DOM_FALLBACK);
-          if (signature && serializeCelebrationsSignature(existing) === signature) {
-            lastCachedCelebrationsSignature = signature;
+          var nextList = existingHasDatedOAuth
+            ? mergeDomCelebrationsWithCache(existing, celebrations)
+            : celebrations;
+          var nextStatus = hasDatedOAuthCache(nextList)
+            ? OAUTH_CACHE_STATUS_DATED
+            : OAUTH_CACHE_STATUS_DOM_FALLBACK;
+          setOAuthCacheStatus(nextStatus);
+
+          var nextSignature = serializeCelebrationsSignature(nextList);
+          var existingSignature = serializeCelebrationsSignature(existing);
+          if (nextSignature && nextSignature === existingSignature) {
+            cachedCelebrationsList = existing;
+            lastCachedCelebrationsSignature = nextSignature;
             return;
           }
-          lastCachedCelebrationsSignature = signature;
-          chromeStorage.set(
-            'local',
-            { autogifter_cached_celebrations: celebrations },
-            function () {}
-          );
+          cachedCelebrationsList = nextList;
+          lastCachedCelebrationsSignature = nextSignature;
+          chromeStorage.set('local', { autogifter_cached_celebrations: nextList }, function () {});
         });
       }
 
-      lastCachedCelebrationsSignature = signature;
-      chromeStorage.set('local', { autogifter_cached_celebrations: celebrations }, function () {});
+      var fallbackList =
+        allowMergeWithOAuth && hasDatedOAuthCache(cachedCelebrationsList)
+          ? mergeDomCelebrationsWithCache(cachedCelebrationsList, celebrations)
+          : celebrations;
+      var fallbackSignature = serializeCelebrationsSignature(fallbackList);
+      cachedCelebrationsList = fallbackList;
+      lastCachedCelebrationsSignature = fallbackSignature;
+      chromeStorage.set('local', { autogifter_cached_celebrations: fallbackList }, function () {});
       return true;
     }
 
@@ -3029,7 +3184,9 @@
       }
 
       if (shouldCollect) {
-        persistCelebrationsCache(celebrations);
+        persistCelebrationsCache(celebrations, {
+          mergeWithOAuthCache: opts.mergeWithOAuthCache !== false,
+        });
       }
 
       return {
@@ -7081,13 +7238,21 @@
             }
             refreshRoot = latestMain || target;
           }
-          scanCelebrationEvents(refreshRoot);
+          scanCalendarChips(refreshRoot, {
+            injectBadges: false,
+            collectCelebrations: true,
+            mergeWithOAuthCache: false,
+          });
         }, delay);
       };
       activeObserverScheduleRefresh = scheduleCelebrationCacheRefresh;
 
       var shouldCollectInitial = oauthCacheStatus === OAUTH_CACHE_STATUS_DOM_FALLBACK;
-      scanCalendarChips(target, { injectBadges: true, collectCelebrations: shouldCollectInitial });
+      scanCalendarChips(target, {
+        injectBadges: true,
+        collectCelebrations: shouldCollectInitial,
+        mergeWithOAuthCache: false,
+      });
 
       if (typeof MutationObserver !== 'undefined') {
         var pendingRoots = typeof Set !== 'undefined' ? new Set() : null;

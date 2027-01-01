@@ -237,7 +237,156 @@ describe('Extension Storage & OAuth Calendar Integration (extension/storage.js)'
 
       const res = await storage.syncAllCelebrations(30);
       expect(res.ok).toBe(false);
+      expect(res.noCalendarTabOpen).toBe(true);
       expect(res.error).toBeTruthy();
+    });
+
+    it('prioritizes the active Google Calendar tab in currentWindow before falling back to tabs[0]', async () => {
+      env.chrome.identity._mockToken = null;
+      const queryCalls: any[] = [];
+      const scannedTabIds: number[] = [];
+
+      env.chrome.tabs.query = jest.fn((queryInfo: any, cb: (tabs: any[]) => void) => {
+        queryCalls.push(queryInfo);
+        if (queryInfo && queryInfo.active === true && queryInfo.currentWindow === true) {
+          cb([
+            {
+              id: 22,
+              windowId: 10,
+              active: true,
+              url: 'https://calendar.google.com/calendar/u/1/r',
+            },
+          ]);
+          return;
+        }
+        cb([
+          {
+            id: 11,
+            windowId: 10,
+            active: false,
+            url: 'https://calendar.google.com/calendar/u/0/r',
+          },
+          {
+            id: 22,
+            windowId: 10,
+            active: true,
+            url: 'https://calendar.google.com/calendar/u/1/r',
+          },
+        ]);
+      });
+
+      env.chrome.tabs._messageHandler = (tabId: number) => {
+        scannedTabIds.push(tabId);
+        return {
+          ok: true,
+          celebrations: [
+            {
+              id: 'evt-active-tab-1',
+              recipientName: 'ActiveTabPerson',
+              celebrationType: 'birthday',
+              date: '2027-03-10',
+              daysUntil: 68,
+              dateSource: 'dom_parsed',
+              source: 'dom',
+            },
+          ],
+        };
+      };
+
+      const res = await storage.syncAllCelebrations(30, { interactive: false });
+      expect(res.ok).toBe(true);
+      expect(res.source).toBe('dom_tab');
+      expect(res.usedActiveTab).toBe(true);
+      expect(queryCalls[0]).toEqual({
+        url: '*://calendar.google.com/*',
+        active: true,
+        currentWindow: true,
+      });
+      expect(scannedTabIds).toEqual([22]);
+      expect(res.data.sync.events.map((e: any) => e.recipientName)).toContain('ActiveTabPerson');
+    });
+
+    it('merges DOM-scanned celebrations with dated OAuth cache without overwriting valid OAuth dates with dom_unknown', async () => {
+      env.chrome.identity._mockToken = null;
+      await storage.saveCachedCelebrations([
+        {
+          id: 'evt-alice-oauth',
+          recipientName: 'Alice',
+          celebrationType: 'birthday',
+          date: '2027-02-14',
+          daysUntil: 44,
+          source: 'oauth',
+          calendarId: 'primary',
+          hasYearlyLinks: true,
+        },
+        {
+          id: 'evt-sarah-oauth',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: '2027-01-15',
+          daysUntil: 14,
+          source: 'oauth',
+          calendarId: 'primary',
+          hasYearlyLinks: true,
+        },
+      ]);
+
+      env.chrome.tabs._mockTabs = [
+        { id: 5, windowId: 10, active: true, url: 'https://calendar.google.com/calendar/u/0/r' },
+      ];
+      env.chrome.tabs._messageHandler = () => ({
+        ok: true,
+        celebrations: [
+          {
+            id: 'evt-sarah-oauth',
+            recipientName: 'Sarah',
+            celebrationType: 'birthday',
+            rawTitle: "Sarah's Birthday 🎂",
+            date: null,
+            daysUntil: null,
+            dateSource: 'dom_unknown',
+            source: 'dom',
+          },
+          {
+            id: 'evt-maya-dom',
+            recipientName: 'Maya',
+            celebrationType: 'birthday',
+            rawTitle: "Maya's Birthday 🎂",
+            date: null,
+            daysUntil: null,
+            dateSource: 'dom_unknown',
+            source: 'dom',
+          },
+        ],
+      });
+
+      const res = await storage.syncAllCelebrations(30, { interactive: false });
+      expect(res.ok).toBe(true);
+      expect(res.source).toBe('dom_tab');
+      expect(res.data.sync.addedCount).toBe(1);
+      expect(res.data.sync.mergedWithCache).toBe(true);
+
+      const events = res.data.sync.events;
+      expect(events).toHaveLength(3);
+      const alice = events.find((e: any) => e.id === 'evt-alice-oauth');
+      const sarah = events.find((e: any) => e.id === 'evt-sarah-oauth');
+      const maya = events.find((e: any) => e.id === 'evt-maya-dom');
+
+      expect(alice).toMatchObject({ date: '2027-02-14', source: 'oauth' });
+      expect(sarah).toMatchObject({ date: '2027-01-15', daysUntil: 14, source: 'oauth' });
+      expect(sarah.dateSource).not.toBe('dom_unknown');
+      expect(maya).toMatchObject({
+        recipientName: 'Maya',
+        date: null,
+        dateSource: 'dom_unknown',
+        source: 'dom',
+      });
+
+      const persisted = await storage.getCachedCelebrationsAsync();
+      expect(persisted).toHaveLength(3);
+      expect(persisted.map((e: any) => e.id)).toEqual(
+        expect.arrayContaining(['evt-alice-oauth', 'evt-sarah-oauth', 'evt-maya-dom'])
+      );
     });
   });
 });

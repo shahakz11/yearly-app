@@ -1361,11 +1361,87 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
 
     try {
       await popup.handleSyncAllEvents(false, false);
-      expect(celebrationsList.children.length).toBe(1);
+      // DOM tab sync merges newly scanned events with existing dated cached celebrations
+      expect(celebrationsList.children.length).toBe(8);
       expect(celebrationsList.children[0]).not.toBe(afterFallbackCard0);
-      expect(celebrationsList.children[0].textContent).toContain('Synced Person');
+      const persisted = await storage.getCachedCelebrationsAsync();
+      expect(persisted.some((ev: any) => ev.recipientName === 'Synced Person')).toBe(true);
     } finally {
       setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('surfaces clear status feedback when DOM tab sync succeeds or when no Google Calendar tab is open', async () => {
+    let syncFeedback = env.document.getElementById('syncFeedback');
+    if (!syncFeedback) {
+      syncFeedback = env.document.createElement('div');
+      syncFeedback.id = 'syncFeedback';
+      env.document.body.appendChild(syncFeedback);
+    }
+    const syncSpy = jest.spyOn(storage, 'syncAllCelebrations').mockResolvedValueOnce({
+      ok: true,
+      source: 'dom_tab',
+      usedActiveTab: true,
+      fromCache: false,
+      stale: false,
+      lastSyncedAt: Date.now(),
+      data: {
+        status: 'ok',
+        sync: {
+          source: 'dom_tab',
+          usedActiveTab: true,
+          addedCount: 2,
+          mergedWithCache: true,
+          events: [
+            { id: 'e1', recipientName: 'Alice', celebrationType: 'birthday', date: '2027-02-14' },
+            { id: 'e2', recipientName: 'Maya', celebrationType: 'birthday', date: null },
+            { id: 'e3', recipientName: 'Noah', celebrationType: 'anniversary', date: '2027-03-01' },
+          ],
+        },
+      },
+    });
+
+    try {
+      await popup.handleSyncAllEvents(false, false);
+      expect(syncFeedback.textContent).toContain('Synced from active Google Calendar tab');
+      expect(syncFeedback.textContent).toContain('3 celebrations');
+      expect(syncFeedback.textContent).toContain('2 new');
+
+      syncSpy.mockResolvedValueOnce({
+        ok: true,
+        source: 'cache',
+        fromCache: true,
+        stale: true,
+        noCalendarTabOpen: true,
+        error: 'OAuth unavailable',
+        data: {
+          status: 'ok',
+          sync: {
+            source: 'cache',
+            fromCache: true,
+            stale: true,
+            noCalendarTabOpen: true,
+            events: [
+              { id: 'e1', recipientName: 'Alice', celebrationType: 'birthday', date: '2027-02-14' },
+            ],
+          },
+        },
+      });
+      await popup.handleSyncAllEvents(false, false);
+      expect(syncFeedback.textContent).toContain('Showing cached celebrations');
+      expect(syncFeedback.textContent).toContain('No Google Calendar tab is open');
+
+      syncSpy.mockResolvedValueOnce({
+        ok: false,
+        source: 'none',
+        noCalendarTabOpen: true,
+        error: 'OAuth unavailable',
+      });
+      await popup.handleSyncAllEvents(false, false);
+      expect(syncFeedback.textContent).toContain('Live sync failed');
+      expect(syncFeedback.textContent).toContain('No Google Calendar tab is open');
+    } finally {
+      syncSpy.mockRestore();
     }
   });
 
