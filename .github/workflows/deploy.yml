@@ -86,37 +86,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          ZERO_SHA="0000000000000000000000000000000000000000"
-          if [[ "${EVENT_NAME:-}" == "push" ]]; then
-            if RESOLVED_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
-              | jq -r --arg run_id "${CURRENT_RUN_ID:-}" '[(.workflow_runs // [])[] | select((.id | tostring) != $run_id and (.event == "push" or .event == "workflow_dispatch"))] | .[0].head_sha // empty')"; then
-              BEFORE_SHA="${RESOLVED_SHA}"
-            else
-              echo "Failed to query GitHub Actions API for previous successful Pages deploy run; defaulting to deploy Pages."
-              BEFORE_SHA=""
-            fi
-          fi
-
-          echo "Resolved base SHA for Pages (${EVENT_NAME:-manual}): ${BEFORE_SHA:-<none>}"
-          if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" == "${ZERO_SHA}" ]] \
-            || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null \
-            || ! git merge-base --is-ancestor "${BEFORE_SHA}" "${AFTER_SHA}" 2>/dev/null; then
-            echo "Base commit '${BEFORE_SHA:-<none>}' unavailable or not an ancestor of '${AFTER_SHA}'; defaulting to deploy Pages."
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          echo "Comparing Pages changes across range: ${BEFORE_SHA}..${AFTER_SHA}"
-          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- docs/ styles/ shared/tokens/contrast-tokens.css scripts/build-docs-css.mjs tailwind.config.js .github/workflows/deploy.yml)"
-          if [[ -n "${CHANGED_FILES}" ]]; then
-            echo "Pages-relevant files changed (${BEFORE_SHA}..${AFTER_SHA}):"
-            printf '%s\n' "${CHANGED_FILES}"
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "No changes under docs/, styles/, shared/tokens/contrast-tokens.css, scripts/build-docs-css.mjs, tailwind.config.js, or .github/workflows/deploy.yml across ${BEFORE_SHA}..${AFTER_SHA}; skipping GitHub Pages deployment."
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-          fi
+          bash scripts/detect-deploy-changes.sh \
+            --target "Pages" \
+            --mode "push" \
+            --skip-description "docs/, styles/, shared/tokens/contrast-tokens.css, scripts/build-docs-css.mjs, tailwind.config.js, or .github/workflows/deploy.yml" \
+            --skip-target "GitHub Pages" \
+            -- \
+            docs/ styles/ shared/tokens/contrast-tokens.css scripts/build-docs-css.mjs tailwind.config.js .github/workflows/deploy.yml
 
   verify-extension-package:
     name: Verify Chrome Extension Package
@@ -167,37 +143,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          ZERO_SHA="0000000000000000000000000000000000000000"
-          if [[ "${EVENT_NAME:-}" == "push" ]]; then
-            if RESOLVED_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=20" \
-              | jq -r --arg run_id "${CURRENT_RUN_ID:-}" '[(.workflow_runs // [])[] | select((.id | tostring) != $run_id and (.event == "push" or .event == "workflow_dispatch"))] | .[0].head_sha // empty')"; then
-              BEFORE_SHA="${RESOLVED_SHA}"
-            else
-              echo "Failed to query GitHub Actions API for previous successful Chrome extension deploy run; defaulting to deploy Chrome extension."
-              BEFORE_SHA=""
-            fi
-          fi
-
-          echo "Resolved base SHA for Chrome extension (${EVENT_NAME:-manual}): ${BEFORE_SHA:-<none>}"
-          if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" == "${ZERO_SHA}" ]] \
-            || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null \
-            || ! git merge-base --is-ancestor "${BEFORE_SHA}" "${AFTER_SHA}" 2>/dev/null; then
-            echo "Base commit '${BEFORE_SHA:-<none>}' unavailable or not an ancestor of '${AFTER_SHA}'; defaulting to deploy Chrome extension."
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          echo "Comparing Chrome extension changes across range: ${BEFORE_SHA}..${AFTER_SHA}"
-          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- extension/ shared/CoreEngine.js shared/piiRedactor.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml)"
-          if [[ -n "${CHANGED_FILES}" ]]; then
-            echo "Chrome extension-relevant files changed (${BEFORE_SHA}..${AFTER_SHA}):"
-            printf '%s\n' "${CHANGED_FILES}"
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "No changes under extension/, shared/CoreEngine.js, shared/piiRedactor.js, shared/tokens.css, shared/tokens.json, extension build scripts, or .github/workflows/deploy.yml across ${BEFORE_SHA}..${AFTER_SHA}; skipping Chrome extension deployment."
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-          fi
+          bash scripts/detect-deploy-changes.sh \
+            --target "Chrome extension" \
+            --mode "push" \
+            --skip-description "extension/, shared/CoreEngine.js, shared/piiRedactor.js, shared/tokens.css, shared/tokens.json, extension build scripts, or .github/workflows/deploy.yml" \
+            -- \
+            extension/ shared/CoreEngine.js shared/piiRedactor.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml
 
   verify-gas-bundle:
     name: Verify Google Apps Script Bundle (gas/)
@@ -239,42 +190,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          ZERO_SHA="0000000000000000000000000000000000000000"
-          if [[ "${EVENT_NAME:-}" == "schedule" ]]; then
-            if SCHEDULE_RUNS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=schedule&per_page=5")" \
-              && DISPATCH_RUNS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&event=workflow_dispatch&per_page=5")" \
-              && RESOLVED_SHA="$(jq -n -r \
-                --arg run_id "${CURRENT_RUN_ID:-}" \
-                --argjson sched "${SCHEDULE_RUNS}" \
-                --argjson disp "${DISPATCH_RUNS}" \
-                '[((($sched.workflow_runs // []) + ($disp.workflow_runs // []))[]) | select((.id | tostring) != $run_id)] | sort_by([.created_at // "", .id // 0]) | last | .head_sha // empty')"; then
-              BEFORE_SHA="${RESOLVED_SHA}"
-            else
-              echo "Failed to query GitHub Actions API for previous successful scheduled/dispatched GAS deploy run; defaulting to deploy GAS."
-              BEFORE_SHA=""
-            fi
-          fi
-
-          echo "Resolved base SHA for GAS (${EVENT_NAME:-manual}): ${BEFORE_SHA:-<none>}"
-          if [[ -z "${BEFORE_SHA}" || "${BEFORE_SHA}" == "${ZERO_SHA}" ]] \
-            || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null \
-            || ! git merge-base --is-ancestor "${BEFORE_SHA}" "${AFTER_SHA}" 2>/dev/null; then
-            echo "Base commit '${BEFORE_SHA:-<none>}' unavailable or not an ancestor of '${AFTER_SHA}'; defaulting to deploy GAS."
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          echo "Comparing GAS changes across range: ${BEFORE_SHA}..${AFTER_SHA}"
-          CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- gas/ shared/CoreEngine.js shared/piiRedactor.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js)"
-          if [[ -n "${CHANGED_FILES}" ]]; then
-            echo "GAS-relevant files changed (${BEFORE_SHA}..${AFTER_SHA}):"
-            printf '%s\n' "${CHANGED_FILES}"
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "No changes under gas/, shared/CoreEngine.js, shared/piiRedactor.js, .clasp.json, scripts/sync-core-engine.js, or GAS deploy scripts across ${BEFORE_SHA}..${AFTER_SHA}; skipping Google Apps Script deployment."
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-          fi
+          bash scripts/detect-deploy-changes.sh \
+            --target "GAS" \
+            --mode "schedule" \
+            --skip-description "gas/, shared/CoreEngine.js, shared/piiRedactor.js, .clasp.json, scripts/sync-core-engine.js, or GAS deploy scripts" \
+            --skip-target "Google Apps Script" \
+            -- \
+            gas/ shared/CoreEngine.js shared/piiRedactor.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js
 
   deploy-pr-verification-gate:
     name: Deploy PR Verification Gate
