@@ -2084,7 +2084,7 @@ body {
 .popup-target-budget-label {
   font-size: 10.5px;
   font-weight: 600;
-  color: #475569;
+  color: var(--popup-text-muted);
 }
 
 .popup-target-budget-row {
@@ -2101,9 +2101,9 @@ body {
   min-height: var(--yearly-target-min, 24px);
   padding: 2px 9px;
   border-radius: 9999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-muted);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 500;
@@ -2112,14 +2112,15 @@ body {
 }
 
 .popup-target-budget-chip:hover {
-  background: #f8fafc;
-  border-color: var(--yearly-rose-border);
+  background: var(--popup-surface-subtle);
+  border-color: var(--popup-chip-active-border);
+  color: var(--popup-text-primary);
 }
 
 .popup-target-budget-chip.active {
-  background: var(--yearly-rose-subtle);
-  border-color: var(--yearly-rose-border);
-  color: var(--yearly-rose-hover);
+  background: var(--popup-chip-active-bg);
+  border-color: var(--popup-chip-active-border);
+  color: var(--popup-chip-active-text);
   font-weight: 600;
 }
 
@@ -2128,9 +2129,9 @@ body {
   min-height: var(--yearly-target-min, 24px);
   padding: 2px 7px;
   border-radius: 9999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-primary);
   font-family: inherit;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
@@ -2161,8 +2162,8 @@ body {
   gap: 6px;
   padding: 7px 8px;
   border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #ffffff;
+  border: 1px solid var(--popup-border);
+  background: var(--popup-surface);
   min-width: 0;
   box-sizing: border-box;
 }
@@ -2185,7 +2186,7 @@ body {
 .popup-wishlist-name {
   font-size: 11.5px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--popup-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2194,7 +2195,7 @@ body {
 .popup-wishlist-price {
   font-size: 11px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--popup-text-primary);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -2209,7 +2210,7 @@ body {
 
 .popup-wishlist-link {
   font-size: 10.5px;
-  color: #475569;
+  color: var(--popup-text-muted);
   text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2219,7 +2220,7 @@ body {
 
 .popup-wishlist-link:hover {
   text-decoration: underline;
-  color: var(--yearly-rose-hover);
+  color: var(--popup-chip-active-text);
 }
 
 .popup-wishlist-status-pill {
@@ -2237,13 +2238,13 @@ body {
 }
 
 .popup-wishlist-status-pill.is-planned {
-  background: var(--yearly-rose-subtle);
-  color: var(--yearly-rose-hover);
+  background: var(--popup-chip-active-bg);
+  color: var(--popup-chip-active-text);
 }
 
 .popup-wishlist-status-pill.is-idea {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--popup-surface-muted);
+  color: var(--popup-text-secondary);
 }
 
 .popup-wishlist-status-pill.is-ordered {
@@ -2254,7 +2255,7 @@ body {
 
 .popup-wishlist-note {
   font-size: 10px;
-  color: #64748b;
+  color: var(--popup-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2274,9 +2275,9 @@ body {
   min-height: var(--yearly-target-min, 24px);
   padding: 2px 7px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-primary);
   font-family: inherit;
   font-size: 10px;
   font-weight: 600;
@@ -2286,8 +2287,8 @@ body {
 }
 
 .popup-wishlist-order-btn:hover:not(:disabled) {
-  background: #f8fafc;
-  border-color: var(--yearly-rose-border);
+  background: var(--popup-surface-subtle);
+  border-color: var(--popup-chip-active-border);
 }
 
 .popup-wishlist-order-btn.is-ordered {
@@ -2309,15 +2310,15 @@ body {
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #64748b;
+  color: var(--popup-text-muted);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
 }
 
 .popup-wishlist-icon-btn:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--popup-surface-muted);
+  color: var(--popup-text-primary);
 }
 
 .popup-wishlist-icon-btn.is-danger:hover {
@@ -2331,8 +2332,8 @@ body {
   gap: 6px;
   padding: 8px;
   border-radius: 8px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border: 1px solid var(--popup-border);
+  background: var(--popup-surface-subtle);
   box-sizing: border-box;
 }
 
@@ -2350,13 +2351,13 @@ body {
 .popup-wishlist-form-title {
   font-size: 11px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--popup-text-primary);
 }
 
 .popup-wishlist-cancel-btn {
   border: none;
   background: transparent;
-  color: #64748b;
+  color: var(--popup-text-muted);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 500;
@@ -2373,9 +2374,9 @@ body {
   box-sizing: border-box;
   padding: 5px 8px;
   border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
+  color: var(--popup-text-primary);
   font-family: inherit;
   font-size: 11px;
   min-width: 0;
@@ -2419,8 +2420,8 @@ body {
   align-items: center;
   padding: 2px;
   border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
+  border: 1px solid var(--popup-border-strong);
+  background: var(--popup-surface);
   gap: 2px;
 }
 
@@ -2429,7 +2430,7 @@ body {
   border-radius: 5px;
   border: none;
   background: transparent;
-  color: #475569;
+  color: var(--popup-text-muted);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 500;
@@ -2437,8 +2438,8 @@ body {
 }
 
 .popup-wishlist-status-btn.active {
-  background: var(--yearly-rose-subtle);
-  color: var(--yearly-rose-hover);
+  background: var(--popup-chip-active-bg);
+  color: var(--popup-chip-active-text);
   font-weight: 600;
 }
 
@@ -7005,6 +7006,22 @@ body.full-tab-mode .import-dropzone {
     background: var(--yearly-rose-primary);
     border-color: var(--yearly-rose-primary);
     color: #ffffff;
+  }
+
+  .popup-wishlist-status-pill.is-ordered,
+  .popup-wishlist-order-btn.is-ordered {
+    background: rgba(6, 78, 59, 0.65);
+    border-color: rgba(16, 185, 129, 0.45);
+    color: #6ee7b7;
+  }
+
+  .popup-wishlist-error {
+    color: #fca5a5;
+  }
+
+  .popup-wishlist-icon-btn.is-danger:hover {
+    background: rgba(127, 29, 29, 0.5);
+    color: #fecaca;
   }
 
   .popup-gift-empty-state {

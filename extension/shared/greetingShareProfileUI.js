@@ -1349,18 +1349,18 @@
 
       // --- TARGET BUDGET CONTROLS ---
       var budgetSection = document.createElement('div');
-      budgetSection.className = classes.budgetSection || 'autogifter-budget-section';
+      budgetSection.className = classes.budgetSection || 'autogifter-target-budget-section';
 
       var budgetLabel = document.createElement('label');
-      budgetLabel.className = classes.budgetLabel || 'autogifter-budget-label';
+      budgetLabel.className = classes.budgetLabel || 'autogifter-target-budget-label';
       budgetLabel.textContent = 'Target Budget';
 
       var budgetChipsRow = document.createElement('div');
-      budgetChipsRow.className = classes.budgetChipsRow || 'autogifter-budget-chips-row';
+      budgetChipsRow.className = classes.budgetChipsRow || 'autogifter-target-budget-row';
       budgetChipsRow.setAttribute('role', 'group');
       budgetChipsRow.setAttribute('aria-label', 'Target budget for ' + recipientName);
 
-      var budgetChipClass = classes.budgetChip || 'autogifter-budget-chip';
+      var budgetChipClass = classes.budgetChip || 'autogifter-target-budget-chip';
       var budgetPresetButtons = [];
 
       var customBudgetInput = document.createElement('input');
