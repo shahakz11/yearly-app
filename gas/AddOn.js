@@ -4258,10 +4258,10 @@ function extractGasEventDateIso(eventObj) {
   return m ? m[1] : undefined;
 }
 
-function resolveGasRecipientDeliveryZip(recipientName, preloadedUserProps, profilesMap) {
+function resolveGasRecipientDeliveryZip(recipientName, preloadedUserProps, preloadedProfilesMap) {
   if (!recipientName) return undefined;
   try {
-    var profile = getGasRecipientProfile(recipientName, preloadedUserProps, profilesMap);
+    var profile = getGasRecipientProfile(recipientName, preloadedUserProps, preloadedProfilesMap);
     if (profile && typeof profile.deliveryZip === 'string' && profile.deliveryZip.trim()) {
       return profile.deliveryZip.trim();
     }
@@ -6492,7 +6492,8 @@ function buildQuickAddEventResource(
         (typeof data.deliveryZip === 'string' && data.deliveryZip.trim()) ||
         resolveGasRecipientDeliveryZip(
           name,
-          reminderPrefs && reminderPrefs.userPropsMap ? reminderPrefs.userPropsMap : undefined
+          reminderPrefs && reminderPrefs.userPropsMap ? reminderPrefs.userPropsMap : undefined,
+          reminderPrefs && reminderPrefs.profilesMap ? reminderPrefs.profilesMap : undefined
         ),
     };
     if (milestoneMeta && milestoneMeta.milestoneNumber) {
@@ -6701,6 +6702,9 @@ function onQuickAddCelebration(e) {
     var reminderPrefs = userProps
       ? parseUserReminderPreferencesFromMap(userProps)
       : getUserReminderPreferences();
+    if (userProps && reminderPrefs && typeof reminderPrefs === 'object') {
+      reminderPrefs.userPropsMap = userProps;
+    }
     var reminderDays =
       reminderPrefs && Array.isArray(reminderPrefs.reminders)
         ? reminderPrefs.reminders
@@ -8803,6 +8807,15 @@ function onConfirmBulkImport(e) {
     var reminderPrefs = userProps
       ? parseUserReminderPreferencesFromMap(userProps)
       : getUserReminderPreferences();
+    var profilesMap = userProps ? getGasRecipientProfilesMap(userProps) : null;
+    if (reminderPrefs && typeof reminderPrefs === 'object') {
+      if (userProps) {
+        reminderPrefs.userPropsMap = userProps;
+      }
+      if (profilesMap) {
+        reminderPrefs.profilesMap = profilesMap;
+      }
+    }
     var reminderDays =
       reminderPrefs && Array.isArray(reminderPrefs.reminders)
         ? reminderPrefs.reminders
@@ -13973,18 +13986,21 @@ function saveGasRecipientProfilesMap(profilesMap, preloadedUserProps) {
 
 /**
  * Strictly read-only helper to fetch a saved recipient profile from UserProperties,
- * or from an optional preloaded UserProperties map.
+ * or from an optional preloaded UserProperties map or pre-parsed profiles map.
  *
  * @param {string} recipientName
  * @param {Object<string, string>|null} [preloadedUserProps]
+ * @param {Object|null} [preloadedProfilesMap]
  * @return {Object|null}
  */
-function getGasRecipientProfile(recipientName, preloadedUserProps, profilesMap) {
+function getGasRecipientProfile(recipientName, preloadedUserProps, preloadedProfilesMap) {
   var key = normalizeGasRecipientKey(recipientName);
   if (!key) return null;
   var map =
-    profilesMap && typeof profilesMap === 'object' && !Array.isArray(profilesMap)
-      ? profilesMap
+    preloadedProfilesMap &&
+    typeof preloadedProfilesMap === 'object' &&
+    !Array.isArray(preloadedProfilesMap)
+      ? preloadedProfilesMap
       : getGasRecipientProfilesMap(preloadedUserProps);
   if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
   return sanitizeGasRecipientProfile(map[key]);

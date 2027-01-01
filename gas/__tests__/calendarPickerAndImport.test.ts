@@ -1061,4 +1061,232 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       expect(missingResp.navigation.updateCard.header.subtitle).not.toContain("Alex's Celebration");
     });
   });
+
+  describe('5. Preloaded UserProperties and hoisted profiles map in bulk import and quick add', () => {
+    function seedShardedRecipientProfiles(shardCount: number): string[] {
+      const userProps = (global as any).PropertiesService.getUserProperties();
+      const shardPayloads: string[] = [];
+      if (shardCount <= 0) {
+        return shardPayloads;
+      }
+
+      const shard0: Record<string, any> = {};
+      for (let i = 1; i <= 10; i++) {
+        shard0[`friend ${i}`] = {
+          name: `Friend ${i}`,
+          deliveryZip: String(10000 + i),
+          updatedAt: 1700000000000 + i,
+        };
+      }
+      const raw0 = JSON.stringify(shard0);
+      shardPayloads.push(raw0);
+
+      const propsToWrite: Record<string, string> = {
+        [AddOn.RECIPIENT_PROFILES_PROP_KEY]: raw0,
+        [AddOn.RECIPIENT_PROFILES_SHARD_COUNT_KEY]: String(shardCount),
+      };
+
+      for (let s = 1; s < shardCount; s++) {
+        const shard: Record<string, any> = {};
+        for (let i = 1; i <= 10; i++) {
+          const idx = s * 10 + i;
+          shard[`friend ${idx}`] = {
+            name: `Friend ${idx}`,
+            deliveryZip: String(10000 + idx),
+            updatedAt: 1700000000000 + idx,
+          };
+        }
+        const rawShard = JSON.stringify(shard);
+        shardPayloads.push(rawShard);
+        propsToWrite[AddOn.RECIPIENT_PROFILES_SHARD_PREFIX + s] = rawShard;
+      }
+
+      userProps.setProperties(propsToWrite, false);
+      return shardPayloads;
+    }
+
+    it.each([0, 3, 5])(
+      'onConfirmBulkImport imports 50 rows with %i profile shards using at most 1 getProperties() call, 0 getProperty() calls, and 1 JSON.parse() per shard while preserving deliveryZip',
+      (shardCount) => {
+        seedMixedCalendars();
+        const shardPayloads = seedShardedRecipientProfiles(shardCount);
+        const shardPayloadSet = new Set(shardPayloads);
+
+        const batchRows = [];
+        for (let i = 1; i <= 50; i++) {
+          batchRows.push({
+            recipientName: `Friend ${i}`,
+            occasion: 'birthday',
+            month: ((i - 1) % 12) + 1,
+            day: ((i - 1) % 27) + 1,
+            repeatYearly: true,
+          });
+        }
+
+        const previewToken = `tok_perf_${shardCount}`;
+        MockCacheService.getUserCache().put(
+          'autogifter_bulk_import_preview_' + previewToken,
+          JSON.stringify({
+            targetCalendarId: 'primary',
+            targetCalendarSummary: 'Primary Calendar',
+            format: 'csv',
+            rawText: '',
+            batchRows,
+            duplicateCount: 0,
+            invalidCount: 0,
+          }),
+          21600
+        );
+
+        const userProps = (global as any).PropertiesService.getUserProperties();
+        const getPropertiesSpy = jest.spyOn(userProps, 'getProperties');
+        const getPropertySpy = jest.spyOn(userProps, 'getProperty');
+
+        let shardJsonParseCalls = 0;
+        const originalJsonParse = JSON.parse;
+        jest.spyOn(JSON, 'parse').mockImplementation((text: string, reviver?: any) => {
+          if (shardPayloadSet.has(text)) {
+            shardJsonParseCalls += 1;
+          }
+          return originalJsonParse.call(JSON, text, reviver);
+        });
+
+        const getPropsCountDuringLoop: number[] = [];
+        const originalInsert = MockCalendarAdvancedService.Events.insert.bind(
+          MockCalendarAdvancedService.Events
+        );
+        const insertSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'insert')
+          .mockImplementation((resource: any, calId: string) => {
+            getPropsCountDuringLoop.push(getPropertiesSpy.mock.calls.length);
+            return originalInsert(resource, calId);
+          });
+
+        const confirmResp = AddOn.onConfirmBulkImport({
+          parameters: {
+            previewToken,
+            targetCalendarId: 'primary',
+          },
+        });
+
+        expect(insertSpy).toHaveBeenCalledTimes(50);
+        expect(confirmResp.notification.text).toContain(
+          'Imported 50 celebrations into Primary Calendar'
+        );
+
+        // Zero per-row PropertiesService RPCs: strictly 1 getProperties() across all 50 rows
+        expect(getPropsCountDuringLoop).toHaveLength(50);
+        expect(Math.max(...getPropsCountDuringLoop)).toBe(1);
+        expect(getPropertySpy).toHaveBeenCalledTimes(0);
+        // At most 2 getProperties() calls total (1 for onConfirmBulkImport + 1 for trailing onCalendarHomepage refresh)
+        expect(getPropertiesSpy.mock.calls.length).toBeLessThanOrEqual(2);
+        // Strictly 1 JSON.parse() per profile shard
+        expect(shardJsonParseCalls).toBe(shardCount);
+
+        // Verify deliveryZip values resolved from shard 0 and higher shards are preserved in event descriptions
+        if (shardCount >= 1) {
+          expect(insertSpy.mock.calls[0][0].description).toContain('10001');
+        }
+        if (shardCount >= 3) {
+          expect(insertSpy.mock.calls[24][0].description).toContain('10025');
+        }
+        if (shardCount >= 5) {
+          expect(insertSpy.mock.calls[44][0].description).toContain('10045');
+        }
+      }
+    );
+
+    it('onQuickAddCelebration attaches preloaded userPropsMap with 0 getProperty() calls while preserving resolved deliveryZip', () => {
+      seedMixedCalendars();
+      seedShardedRecipientProfiles(3);
+
+      const userProps = (global as any).PropertiesService.getUserProperties();
+      const getPropertiesSpy = jest.spyOn(userProps, 'getProperties');
+      const getPropertySpy = jest.spyOn(userProps, 'getProperty');
+
+      let getPropsCountAtInsert = 0;
+      const originalInsert = MockCalendarAdvancedService.Events.insert.bind(
+        MockCalendarAdvancedService.Events
+      );
+      const insertSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'insert')
+        .mockImplementation((resource: any, calId: string) => {
+          getPropsCountAtInsert = getPropertiesSpy.mock.calls.length;
+          return originalInsert(resource, calId);
+        });
+
+      const resp = AddOn.onQuickAddCelebration({
+        formInputs: {
+          quickAddName: ['Friend 25'],
+          quickAddOccasion: ['birthday'],
+          quickAddMonth: ['8'],
+          quickAddDay: ['14'],
+          quickAddRepeatYearly: ['true'],
+        },
+      });
+
+      expect(insertSpy).toHaveBeenCalledTimes(1);
+      expect(resp.notification.text).toContain("Friend 25's Birthday");
+      expect(getPropsCountAtInsert).toBe(1);
+      expect(getPropertySpy).toHaveBeenCalledTimes(0);
+      expect(insertSpy.mock.calls[0][0].description).toContain('10025');
+    });
+
+    it('preserves explicit data.deliveryZip precedence, keeps reminder preferences free of userPropsMap, and handles null readUserPropertiesBulk() gracefully', () => {
+      seedMixedCalendars();
+      seedShardedRecipientProfiles(2);
+
+      const userProps = (global as any).PropertiesService.getUserProperties();
+      const propsMap = userProps.getProperties();
+
+      // parseUserReminderPreferencesFromMap (via getUserReminderPreferences(propsMap)) must only return its 4 fields
+      const parsedPrefs = AddOn.getUserReminderPreferences(propsMap);
+      expect(Object.keys(parsedPrefs).sort()).toEqual([
+        'alertHour',
+        'reminderChannel',
+        'reminders',
+        'remindersMuted',
+      ]);
+      expect((parsedPrefs as any).userPropsMap).toBeUndefined();
+      expect((parsedPrefs as any).profilesMap).toBeUndefined();
+
+      // Explicit data.deliveryZip takes precedence over preloaded profilesMap / userPropsMap
+      const profilesMap = AddOn.getGasRecipientProfilesMap(propsMap);
+      const builtWithExplicitZip = AddOn.buildQuickAddEventResource(
+        {
+          recipientName: 'Friend 1',
+          occasion: 'birthday',
+          month: 5,
+          day: 14,
+          deliveryZip: '94107',
+          repeatYearly: true,
+        },
+        AutoGifterCore,
+        [7, 3],
+        Object.assign({}, parsedPrefs, { userPropsMap: propsMap, profilesMap }),
+        '',
+        new Date(2027, 0, 1)
+      );
+      expect(builtWithExplicitZip.ok).toBe(true);
+      expect(builtWithExplicitZip.resource.description).toContain('94107');
+      expect(builtWithExplicitZip.resource.description).not.toContain('10001');
+
+      // When readUserPropertiesBulk() fails and returns null, onQuickAddCelebration still succeeds gracefully
+      jest.spyOn(userProps, 'getProperties').mockImplementation(() => {
+        throw new Error('PropertiesService temporarily unavailable');
+      });
+      const insertSpy = jest.spyOn(MockCalendarAdvancedService.Events, 'insert');
+      const fallbackResp = AddOn.onQuickAddCelebration({
+        formInputs: {
+          quickAddName: ['Friend 1'],
+          quickAddOccasion: ['birthday'],
+          quickAddMonth: ['6'],
+          quickAddDay: ['10'],
+          quickAddRepeatYearly: ['true'],
+        },
+      });
+      expect(insertSpy).toHaveBeenCalledTimes(1);
+      expect(fallbackResp.notification.text).toContain("Friend 1's Birthday");
+    });
+  });
 });
