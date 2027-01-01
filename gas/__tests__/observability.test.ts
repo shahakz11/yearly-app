@@ -1,6 +1,8 @@
 import {
   setupGasGlobals,
   resetGasGlobals,
+  MockCalendarAdvancedService,
+  MockLockService,
   MockPropertiesService,
   MockUrlFetchApp,
 } from './mocks/GasMocks';
@@ -917,6 +919,78 @@ describe('Observability Suite (gas/Observability.js — Cloud Logging Only)', ()
 
       expect(Observability.getGiftHistory(0)).toHaveLength(5);
       expect(Observability.getGiftHistory(-2)).toHaveLength(5);
+    });
+  });
+
+  describe('10. Event Lookup 404 Probe Misses vs Health Log Persistence', () => {
+    it('does not acquire LockService or persist AUTOGIFTER_HEALTH_LOGS during 10-calendar 404 fallback lookup', () => {
+      for (let i = 2; i <= 10; i++) {
+        MockCalendarAdvancedService.addCalendar({
+          id: `obs_cal_${i}`,
+          summary: `Obs Calendar ${i}`,
+          accessRole: 'owner',
+        });
+      }
+      MockCalendarAdvancedService.addEvent('obs_cal_10', {
+        id: 'obsEvt',
+        summary: "Liam's Birthday",
+        start: { date: '2026-11-20' },
+        end: { date: '2026-11-21' },
+      });
+
+      const getUserLockSpy = jest.spyOn(MockLockService, 'getUserLock');
+      try {
+        const result = AddOn.findCalendarEvent('primary', 'obsEvt_20261120@google.com');
+        expect(result).not.toBeNull();
+        expect(result._calendarId).toBe('obs_cal_10');
+        expect(getUserLockSpy).not.toHaveBeenCalled();
+        expect(MockLockService.getUserLock().tryLockCalls).toBe(0);
+        expect(Observability.getHealthLogs()).toHaveLength(0);
+      } finally {
+        getUserLockSpy.mockRestore();
+      }
+    });
+
+    it('persists a single summary WARN entry on 10-calendar total miss and persists WARN on non-404 errors', () => {
+      for (let i = 2; i <= 10; i++) {
+        MockCalendarAdvancedService.addCalendar({
+          id: `obs_miss_cal_${i}`,
+          summary: `Obs Miss Calendar ${i}`,
+          accessRole: 'owner',
+        });
+      }
+
+      const missResult = AddOn.findCalendarEvent('primary', 'obsMiss_20261120@google.com');
+      expect(missResult).toBeNull();
+      expect(MockLockService.getUserLock().tryLockCalls).toBe(1);
+      const missLogs = Observability.getHealthLogs();
+      expect(missLogs).toHaveLength(1);
+      expect(missLogs[0].severity).toBe('WARN');
+      expect(missLogs[0].component).toBe('AddOn:findCalendarEvent');
+      expect(missLogs[0].message).toContain('10 calendar(s)');
+
+      // Reset and verify non-404 error (500 after retry exhaustion) still persists WARN
+      resetGasGlobals();
+      const eventsGetSpy = jest
+        .spyOn(MockCalendarAdvancedService.Events, 'get')
+        .mockImplementation(() => {
+          throw new Error('500 Internal Server Error');
+        });
+      try {
+        const errResult = AddOn.findCalendarEvent('primary', 'obsErr500');
+        expect(errResult).toBeNull();
+        const errLogs = Observability.getHealthLogs();
+        expect(
+          errLogs.some(
+            (entry: any) =>
+              entry.severity === 'WARN' &&
+              entry.component === 'AddOn:findCalendarEvent' &&
+              entry.message.includes('500 Internal Server Error')
+          )
+        ).toBe(true);
+      } finally {
+        eventsGetSpy.mockRestore();
+      }
     });
   });
 });
