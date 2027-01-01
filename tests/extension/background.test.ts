@@ -3064,4 +3064,353 @@ describe('Startup/alarm sync gating and stale sync state recovery (extension/bac
       }
     });
   });
+
+  describe('Single-flight coalesced badge scheduler with area filtering', () => {
+    function installStorageOnChangedCapture(chromeMock: any) {
+      const listeners: Array<(changes: Record<string, any>, areaName?: string) => void> = [];
+      chromeMock.storage.onChanged = {
+        addListener: jest.fn((fn: (changes: Record<string, any>, areaName?: string) => void) => {
+          listeners.push(fn);
+        }),
+      };
+      return {
+        listeners,
+        emit(changes: Record<string, any>, areaName?: string) {
+          for (const fn of listeners) {
+            if (arguments.length >= 2) {
+              fn(changes, areaName);
+            } else {
+              fn(changes);
+            }
+          }
+        },
+      };
+    }
+
+    it('benchmarks 5-event restoreBackupData storage burst: collapses 30-35 baseline IPC calls into 6-7 calls across 1 coalesced run', async () => {
+      const localStore: Record<string, any> = {
+        autogifter_cached_celebrations: [
+          { id: 'ev-1', recipientName: 'Sarah', daysUntil: 2, date: '2026-12-31' },
+          { id: 'ev-2', recipientName: 'Alex', daysUntil: 4, date: '2026-12-31' },
+          { id: 'ev-3', recipientName: 'Maya', daysUntil: 5, date: '2026-12-31' },
+        ],
+        autogifter_settings: { showBadge: true, remindersMuted: false },
+        autogifter_gift_history: [{ eventId: 'ev-2', year: 2026, status: 'sent' }],
+        autogifter_ignored_events: [{ id: 'ev-3', title: "Maya's Birthday" }],
+        autogifter_snoozed_events: {},
+      };
+      const syncStore: Record<string, any> = {
+        autogifter_settings: { showBadge: true, remindersMuted: false },
+      };
+
+      const ipcCounts = {
+        localGet: 0,
+        syncGet: 0,
+        localSet: 0,
+        setBadgeText: 0,
+      };
+
+      const readKeys = (store: Record<string, any>, keys: any) => {
+        if (!keys) return { ...store };
+        const keyList = Array.isArray(keys)
+          ? keys
+          : typeof keys === 'string'
+            ? [keys]
+            : Object.keys(keys);
+        const out: Record<string, any> = {};
+        for (const k of keyList) {
+          if (Object.prototype.hasOwnProperty.call(store, k)) {
+            out[k] = store[k];
+          }
+        }
+        return out;
+      };
+
+      env.chrome.storage.local.get = jest.fn((keys: any, cb?: (res: any) => void) => {
+        ipcCounts.localGet += 1;
+        const result = readKeys(localStore, keys);
+        if (typeof cb === 'function') {
+          cb(result);
+          return undefined;
+        }
+        return Promise.resolve(result);
+      }) as any;
+
+      env.chrome.storage.local.set = jest.fn((items: Record<string, any>, cb?: () => void) => {
+        ipcCounts.localSet += 1;
+        Object.assign(localStore, items);
+        if (typeof cb === 'function') {
+          cb();
+          return undefined;
+        }
+        return Promise.resolve();
+      }) as any;
+
+      env.chrome.storage.sync.get = jest.fn((keys: any, cb?: (res: any) => void) => {
+        ipcCounts.syncGet += 1;
+        const result = readKeys(syncStore, keys);
+        if (typeof cb === 'function') {
+          cb(result);
+          return undefined;
+        }
+        return Promise.resolve(result);
+      }) as any;
+
+      const setBadgeText = jest.fn((details: any) => {
+        ipcCounts.setBadgeText += 1;
+        return details;
+      });
+      env.chrome.action = {
+        setBadgeText,
+        setBadgeBackgroundColor: jest.fn(),
+      };
+
+      const onChanged = installStorageOnChangedCapture(env.chrome);
+
+      // Load real chromeStorage + storage modules so recalculateToolbarBadge executes real storage IPC paths
+      jest.resetModules();
+      const chromeStorage = require('../../extension/shared/chromeStorage.js');
+      (global as any).AutoGifterChromeStorage = chromeStorage;
+      const realStorage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = realStorage;
+      require('../../extension/background.js');
+
+      // Allow startup recovery reads to finish before measuring the restoreBackupData burst
+      await new Promise((r) => setTimeout(r, 5));
+      ipcCounts.localGet = 0;
+      ipcCounts.syncGet = 0;
+      ipcCounts.localSet = 0;
+      ipcCounts.setBadgeText = 0;
+      setBadgeText.mockClear();
+
+      expect(onChanged.listeners.length).toBeGreaterThan(0);
+
+      // Simulate the 5-event restoreBackupData burst:
+      // 1-2: saveGiftHistoryList (local + sync)
+      // 3-4: persistIgnoredEvents (local + sync)
+      // 5:   saveCachedCelebrations (local)
+      onChanged.emit(
+        { autogifter_gift_history: { newValue: localStore.autogifter_gift_history } },
+        'local'
+      );
+      onChanged.emit(
+        { autogifter_gift_history: { newValue: localStore.autogifter_gift_history } },
+        'sync'
+      );
+      onChanged.emit(
+        { autogifter_ignored_events: { newValue: localStore.autogifter_ignored_events } },
+        'local'
+      );
+      onChanged.emit(
+        { autogifter_ignored_events: { newValue: localStore.autogifter_ignored_events } },
+        'sync'
+      );
+      onChanged.emit(
+        { autogifter_cached_celebrations: { newValue: localStore.autogifter_cached_celebrations } },
+        'local'
+      );
+
+      await new Promise((r) => setTimeout(r, 35));
+
+      const totalStorageIpcCalls = ipcCounts.localGet + ipcCounts.syncGet + ipcCounts.localSet;
+      // Baseline (5 overlapping runs without coalescing/area filtering): 30-35 storage IPC calls & 5 badge writes
+      // Post-fix (1 coalesced run): 6-7 storage IPC calls & 1 badge write
+      expect(ipcCounts.setBadgeText).toBe(1);
+      expect(totalStorageIpcCalls).toBeGreaterThanOrEqual(6);
+      expect(totalStorageIpcCalls).toBeLessThanOrEqual(7);
+      expect(setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+      delete (global as any).AutoGifterChromeStorage;
+    });
+
+    it('filters non-local chrome.storage.onChanged events while preserving compatibility when areaName is omitted', async () => {
+      const setBadgeText = jest.fn();
+      env.chrome.action = {
+        setBadgeText,
+        setBadgeBackgroundColor: jest.fn(),
+      };
+      const onChanged = installStorageOnChangedCapture(env.chrome);
+      const storageSpy = {
+        getCachedCelebrationsAsync: jest
+          .fn()
+          .mockResolvedValue([{ id: 'ev-1', recipientName: 'Sam', daysUntil: 1 }]),
+        getSettings: jest.fn().mockResolvedValue({ showBadge: true, remindersMuted: false }),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({ remaining: {} }),
+      };
+
+      loadBackground(storageSpy);
+
+      // 1. Dual-area write (local + sync) on gift history triggers only 1 recalculation
+      onChanged.emit({ autogifter_gift_history: { newValue: [] } }, 'local');
+      onChanged.emit({ autogifter_gift_history: { newValue: [] } }, 'sync');
+      await new Promise((r) => setTimeout(r, 30));
+      expect(storageSpy.getSettings).toHaveBeenCalledTimes(1);
+      expect(setBadgeText).toHaveBeenCalledTimes(1);
+
+      // 2. Sync-only and session-only events are ignored completely
+      storageSpy.getSettings.mockClear();
+      setBadgeText.mockClear();
+      onChanged.emit({ autogifter_ignored_events: { newValue: [] } }, 'sync');
+      onChanged.emit({ autogifter_gift_history: { newValue: [] } }, 'session');
+      await new Promise((r) => setTimeout(r, 30));
+      expect(storageSpy.getSettings).not.toHaveBeenCalled();
+      expect(setBadgeText).not.toHaveBeenCalled();
+
+      // 3. Dual-area write on ignored events triggers only 1 recalculation
+      onChanged.emit({ autogifter_ignored_events: { newValue: [] } }, 'local');
+      onChanged.emit({ autogifter_ignored_events: { newValue: [] } }, 'sync');
+      await new Promise((r) => setTimeout(r, 30));
+      expect(storageSpy.getSettings).toHaveBeenCalledTimes(1);
+
+      // 4. Omitting areaName (legacy unit test mocks) still triggers recalculation
+      storageSpy.getSettings.mockClear();
+      onChanged.emit({ autogifter_gift_history: { newValue: [] } });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(storageSpy.getSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it('coalesces concurrent recalculations into at most 1 active run plus 1 trailing pass and merges explicit calls with pending onChanged timers', async () => {
+      const setBadgeText = jest.fn();
+      env.chrome.action = {
+        setBadgeText,
+        setBadgeBackgroundColor: jest.fn(),
+      };
+      const onChanged = installStorageOnChangedCapture(env.chrome);
+
+      let resolveFirstRun!: (val: any) => void;
+      let blockFirstRun = true;
+      let runCount = 0;
+      const storageSpy = {
+        getCachedCelebrationsAsync: jest.fn(() => {
+          if (runCount === 1 && blockFirstRun) {
+            return Promise.resolve([
+              { id: 'ev-old-1', recipientName: 'A', daysUntil: 1 },
+              { id: 'ev-old-2', recipientName: 'B', daysUntil: 2 },
+            ]);
+          }
+          return Promise.resolve([{ id: 'ev-latest', recipientName: 'Taylor', daysUntil: 1 }]);
+        }),
+        getSettings: jest.fn(() => {
+          runCount += 1;
+          if (runCount === 1 && blockFirstRun) {
+            return new Promise((resolve) => {
+              resolveFirstRun = resolve;
+            });
+          }
+          return Promise.resolve({ showBadge: true, remindersMuted: false });
+        }),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({ remaining: {} }),
+      };
+
+      const worker = loadBackground(storageSpy);
+
+      // Start first run explicitly
+      const firstPromise = worker.recalculateToolbarBadge(storageSpy);
+      expect(runCount).toBe(1);
+
+      // While first run is in flight, fire multiple onChanged events and explicit calls
+      onChanged.emit({ autogifter_gift_history: { newValue: [] } }, 'local');
+      onChanged.emit({ autogifter_ignored_events: { newValue: [] } }, 'local');
+      const secondPromise = worker.recalculateToolbarBadge(storageSpy);
+      const thirdPromise = worker.recalculateToolbarBadge(storageSpy);
+
+      // Still only 1 active run while first is blocked
+      expect(runCount).toBe(1);
+
+      // Release first run -> should run exactly 1 trailing pass
+      resolveFirstRun({ showBadge: true, remindersMuted: false });
+      await Promise.all([firstPromise, secondPromise, thirdPromise]);
+
+      expect(runCount).toBe(2);
+      expect(setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+      // Now test explicit call cancelling/merging a pending onChanged coalescing timer
+      blockFirstRun = false;
+      runCount = 0;
+      setBadgeText.mockClear();
+      onChanged.emit({ autogifter_snoozed_events: { newValue: {} } }, 'local');
+      await worker.recalculateToolbarBadge(storageSpy);
+      await new Promise((r) => setTimeout(r, 30));
+
+      expect(runCount).toBe(1);
+      expect(setBadgeText).toHaveBeenCalledTimes(1);
+    });
+
+    it('prevents stale recalculation results from overwriting a newer direct updateToolbarBadge call', async () => {
+      const setBadgeText = jest.fn();
+      env.chrome.action = {
+        setBadgeText,
+        setBadgeBackgroundColor: jest.fn(),
+      };
+
+      let resolveSlowSettings!: (val: any) => void;
+      const slowStorage = {
+        getCachedCelebrationsAsync: jest.fn().mockResolvedValue([
+          { id: 'ev-s1', recipientName: 'Stale 1', daysUntil: 1 },
+          { id: 'ev-s2', recipientName: 'Stale 2', daysUntil: 2 },
+          { id: 'ev-s3', recipientName: 'Stale 3', daysUntil: 3 },
+        ]),
+        getSettings: jest.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveSlowSettings = resolve;
+            })
+        ),
+        getCelebrationHistory: jest.fn().mockResolvedValue([]),
+        getIgnoredEvents: jest.fn().mockResolvedValue([]),
+        clearExpiredSnoozes: jest.fn().mockResolvedValue({ remaining: {} }),
+      };
+
+      const worker = loadBackground(slowStorage);
+      setBadgeText.mockClear();
+
+      // 1. Start a slow recalculation (will eventually resolve with 3 events)
+      const slowRecalcPromise = worker.recalculateToolbarBadge(slowStorage);
+
+      // 2. While slow recalc is in flight, a newer direct updateToolbarBadge call (e.g. performBackgroundSync) writes count '1'
+      worker.updateToolbarBadge(
+        [{ id: 'ev-fresh', recipientName: 'Fresh', daysUntil: 1 }],
+        { showBadge: true, remindersMuted: false },
+        { storage: slowStorage }
+      );
+      expect(setBadgeText).toHaveBeenCalledTimes(1);
+      expect(setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+      // 3. Slow recalculation resolves late with stale 3 events -> must be discarded!
+      resolveSlowSettings({ showBadge: true, remindersMuted: false });
+      await slowRecalcPromise;
+
+      expect(setBadgeText).toHaveBeenCalledTimes(1);
+      expect(setBadgeText).toHaveBeenLastCalledWith({ text: '1' });
+
+      // 4. Direct call with showBadge: false also invalidates any older slow recalculation
+      let resolveSlowSettings2!: (val: any) => void;
+      slowStorage.getSettings = jest.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveSlowSettings2 = resolve;
+          })
+      );
+      setBadgeText.mockClear();
+
+      const slowRecalcPromise2 = worker.recalculateToolbarBadge(slowStorage);
+      worker.updateToolbarBadge(
+        [{ id: 'ev-muted', recipientName: 'Muted', daysUntil: 1 }],
+        { showBadge: false, remindersMuted: false },
+        { storage: slowStorage }
+      );
+      expect(setBadgeText).toHaveBeenCalledTimes(1);
+      expect(setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+
+      resolveSlowSettings2({ showBadge: true, remindersMuted: false });
+      await slowRecalcPromise2;
+
+      expect(setBadgeText).toHaveBeenCalledTimes(1);
+      expect(setBadgeText).toHaveBeenLastCalledWith({ text: '' });
+    });
+  });
 });
