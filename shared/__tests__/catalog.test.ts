@@ -329,4 +329,51 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
 
     expect(seen.size).toBeGreaterThanOrEqual(90);
   });
+
+  it('enforces fail-closed pet-safety filtering across all catalog SKUs including balloon bundles and plant assortments', () => {
+    const toxicFloraRe =
+      /\b(lilies|lily|stargazer|asiatic|oriental|tulips?|hydrangeas?|carnations?|dianthus|iris(?:es)?|chrysanthemums?|mums?|poms?|pompons?|poinsettias?|eucalyptus|holly|ivy|schefflera|arboricola|umbrella (?:tree|plant)|crotons?|codiaeum|larkspur|delphinium|baby['\u2019]?s breath|hypericum|gladiolus|freesia|alstroemeria|peruvian lil|daffodil|azalea|peace lily|dieffenbachia|philodendron)\b/i;
+    const unverifiedPlantAssortmentRe =
+      /\b(variety of plants|dish garden|assorted(?:\s+[a-z-]+){0,3}\s+plants?|plants?\s+will\s+vary)\b/i;
+
+    const fullCatalog: Record<
+      string,
+      Array<Record<string, unknown>>
+    > = AutoGifterCore.getFullCatalog();
+    const byId = new Map<string, Record<string, unknown>>();
+
+    for (const items of Object.values(fullCatalog)) {
+      for (const item of items) {
+        const id = String(item.id);
+        if (!byId.has(id)) {
+          byId.set(id, item);
+        }
+      }
+    }
+
+    for (const item of byId.values()) {
+      if (item.petSafe === true) {
+        const text = `${String(item.name || '')} ${String(item.description || '')}`;
+        expect(toxicFloraRe.test(text)).toBe(false);
+        expect(unverifiedPlantAssortmentRe.test(text)).toBe(false);
+        if (item.floralCategory === 'plant') {
+          expect(/\bassorted\b/i.test(text)).toBe(false);
+        }
+      }
+    }
+
+    // Flower-and-balloon bundles and toxic/unverified plants must be petSafe: false
+    for (const unsafeId of ['D7-4903', 'D7-4904', 'F1-229', 'T104-3A', 'T106-2A', 'T100-3A']) {
+      const item = byId.get(unsafeId);
+      expect(item).toBeDefined();
+      expect(item?.petSafe).toBe(false);
+    }
+
+    // Pure balloon bouquets must retain petSafe: true
+    for (const balloonId of REQUIRED_BALLOON_IDS) {
+      const item = byId.get(balloonId);
+      expect(item).toBeDefined();
+      expect(item?.petSafe).toBe(true);
+    }
+  });
 });
