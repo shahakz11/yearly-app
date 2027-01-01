@@ -447,6 +447,10 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
       '--ag-addressless-active-text',
       '--ag-focus-ring',
       '--ag-focus-ring-inner',
+      '--ag-undo-bg',
+      '--ag-undo-border',
+      '--ag-undo-text',
+      '--ag-undo-accent',
     ];
     for (const tokenName of requiredDarkTokens) {
       expect(explicitDarkTokens[tokenName]).toBeDefined();
@@ -486,6 +490,51 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
         explicitDarkTokens['--ag-milestone-bg']
       )
     ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(explicitDarkTokens['--ag-undo-text'], explicitDarkTokens['--ag-undo-bg'])
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(explicitDarkTokens['--ag-undo-accent'], explicitDarkTokens['--ag-undo-bg'])
+    ).toBeGreaterThanOrEqual(4.5);
+
+    // Verify supported ZIP banner and undo banner use semantic Shadow DOM tokens
+    expect(shadowCss).toContain(
+      '.autogifter-zip-status.is-supported { background: var(--ag-notice-bg); border: 1px solid var(--ag-notice-border); color: var(--ag-notice-text); }'
+    );
+    expect(shadowCss).toContain(
+      'background: var(--ag-undo-bg); border: 1px solid var(--ag-undo-border); color: var(--ag-undo-text);'
+    );
+    expect(shadowCss).toContain(
+      '.autogifter-btn-modal-undo { background: transparent; border: none; color: var(--ag-undo-accent);'
+    );
+  });
+
+  it('prevents hardcoded light hex values in popup floral controls and Sent Gifts History status/feedback rules', () => {
+    const popupCss = fs.readFileSync(POPUP_CSS_PATH, 'utf8');
+    const floralStart = popupCss.indexOf(
+      '/* Inline Destination ZIP & Collapsible Floral Facet Filters */'
+    );
+    expect(floralStart).toBeGreaterThan(-1);
+    const floralSection = popupCss.slice(floralStart);
+    const bareHexPropRe = /(?:^|[;\s])(?:color|background|border-color)\s*:\s*#[0-9a-f]{3,6}\b/i;
+    expect(floralSection).not.toMatch(bareHexPropRe);
+
+    const historySelectors = [
+      '.gift-tracker-status-pill--ordered',
+      '.gift-tracker-status-pill--shipped',
+      '.gift-tracker-status-pill--delivered',
+      '.gift-tracker-status-pill--thanked',
+      '.gift-tracker-note-box',
+      '.gift-tracker-feedback',
+      '.gift-tracker-feedback--error',
+      '.gift-tracker-send-again-btn',
+    ];
+    for (const sel of historySelectors) {
+      const escaped = sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = popupCss.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+      expect(match).not.toBeNull();
+      expect(match![1]).not.toMatch(bareHexPropRe);
+    }
   });
 
   it('maintains WCAG 2.2 AA (>= 4.5:1) contrast for dark mode semantic tokens in shared/tokens.json and popup.css', () => {
@@ -508,6 +557,42 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
     expect(
       contrastRatio(tokens.colors.dark.milestoneText, tokens.colors.dark.milestoneBg)
     ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.accentText, tokens.colors.dark.surface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.accentText, tokens.colors.dark.roseSurface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.successText, tokens.colors.dark.successSurface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.warningText, tokens.colors.dark.warningSurface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.warningButtonText, tokens.colors.dark.warningButtonBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.statusOrderedText, tokens.colors.dark.statusOrderedBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.statusShippedText, tokens.colors.dark.statusShippedBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.statusDeliveredText, tokens.colors.dark.statusDeliveredBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.statusThankedText, tokens.colors.dark.statusThankedBg)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.textPrimary, tokens.colors.dark.noteSurface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.feedbackSuccessText, tokens.colors.dark.surface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.dark.feedbackErrorText, tokens.colors.dark.surface)
+    ).toBeGreaterThanOrEqual(4.5);
 
     // Light mode semantic pairs remain WCAG AA (>= 4.5:1)
     expect(
@@ -518,6 +603,33 @@ describe('Shared Yearly Design Tokens & Automated Parity Checks', () => {
     ).toBeGreaterThanOrEqual(4.5);
     expect(
       contrastRatio(tokens.colors.semantic.errorText, tokens.colors.slate.white)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.semantic.accentText, tokens.colors.slate.white)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.semantic.successText, tokens.colors.semantic.successSurface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.semantic.warningText, tokens.colors.semantic.warningSurface)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(
+        tokens.colors.semantic.statusOrderedText,
+        tokens.colors.semantic.statusOrderedBg
+      )
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(
+        tokens.colors.semantic.statusThankedText,
+        tokens.colors.semantic.statusThankedBg
+      )
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.semantic.feedbackSuccessText, tokens.colors.slate.white)
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens.colors.semantic.feedbackErrorText, tokens.colors.slate.white)
     ).toBeGreaterThanOrEqual(4.5);
   });
 
