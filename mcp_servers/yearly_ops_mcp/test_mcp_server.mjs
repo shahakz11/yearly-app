@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import asyncHooks from 'node:async_hooks';
+import { execFile, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +26,7 @@ import { checkExternalUrls } from './src/github_ops_client.mjs';
 import { clearTokenCache, googleAuthedJsonFetch } from './src/google_auth.mjs';
 import { gwmAuditListingReadiness, gwmCheckLiveListing } from './src/gwm_client.mjs';
 import { createAppServer, isAuthorizedRequest } from './src/server.mjs';
+import { pinnedHttpsFetch } from './src/url_guard.mjs';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1306,6 +1311,320 @@ test('checkExternalUrls runs 20 mocked 100ms URLs in <600ms with peak concurrenc
     urls,
   );
   assert.ok(res.results.every((r) => r.ok === true && r.status === 200));
+});
+
+test('checkExternalUrls defaults to HEAD, falls back once to GET on 405/501, and does not retry on 403/404/500', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const requests = [];
+  let cancelledFallbackBodies = 0;
+
+  const mockFetch = async (url, init) => {
+    requests.push({ url, method: init.method });
+    const pathname = new URL(url).pathname;
+
+    if (pathname === '/ok') {
+      return new Response(null, { status: 200 });
+    }
+    if (pathname === '/method-not-allowed') {
+      if (init.method === 'HEAD') {
+        return new Response(null, { status: 405 });
+      }
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('full-html-body-405'));
+        },
+        cancel() {
+          cancelledFallbackBodies += 1;
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }
+    if (pathname === '/not-implemented') {
+      if (init.method === 'HEAD') {
+        return new Response(null, { status: 501 });
+      }
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('full-html-body-501'));
+        },
+        cancel() {
+          cancelledFallbackBodies += 1;
+        },
+      });
+      return new Response(stream, { status: 200 });
+    }
+    if (pathname === '/forbidden') {
+      return new Response(null, { status: 403 });
+    }
+    if (pathname === '/not-found') {
+      return new Response(null, { status: 404 });
+    }
+    if (pathname === '/server-error') {
+      return new Response(null, { status: 500 });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const urls = [
+    'https://example.com/ok',
+    'https://example.com/method-not-allowed',
+    'https://example.com/not-implemented',
+    'https://example.com/forbidden',
+    'https://example.com/not-found',
+    'https://example.com/server-error',
+  ];
+
+  const res = await checkExternalUrls(urls, { dnsLookup: publicDns, fetchImpl: mockFetch });
+  assert.equal(typeof res.checkedAtUtc, 'string');
+  assert.equal(res.results.length, 6);
+
+  assert.equal(res.results[0].status, 200);
+  assert.equal(res.results[0].ok, true);
+  assert.equal(res.results[1].status, 200);
+  assert.equal(res.results[1].ok, true);
+  assert.equal(res.results[2].status, 200);
+  assert.equal(res.results[2].ok, true);
+  assert.equal(res.results[3].status, 403);
+  assert.equal(res.results[3].ok, false);
+  assert.equal(res.results[4].status, 404);
+  assert.equal(res.results[4].ok, false);
+  assert.equal(res.results[5].status, 500);
+  assert.equal(res.results[5].ok, false);
+
+  const methodsByPath = (pathname) =>
+    requests.filter((r) => new URL(r.url).pathname === pathname).map((r) => r.method);
+
+  assert.deepEqual(methodsByPath('/ok'), ['HEAD']);
+  assert.deepEqual(methodsByPath('/method-not-allowed'), ['HEAD', 'GET']);
+  assert.deepEqual(methodsByPath('/not-implemented'), ['HEAD', 'GET']);
+  assert.deepEqual(methodsByPath('/forbidden'), ['HEAD']);
+  assert.deepEqual(methodsByPath('/not-found'), ['HEAD']);
+  assert.deepEqual(methodsByPath('/server-error'), ['HEAD']);
+  assert.equal(cancelledFallbackBodies, 2);
+});
+
+test('checkExternalUrls preserves explicit caller fetchOptions.method without triggering fallback retries', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const seen = [];
+
+  const mockFetch = async (url, init) => {
+    seen.push({ url, method: init.method });
+    return new Response(null, { status: 405 });
+  };
+
+  const explicitHead = await checkExternalUrls(['https://example.com/only-head'], {
+    method: 'HEAD',
+    dnsLookup: publicDns,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(explicitHead.results[0].status, 405);
+  assert.equal(explicitHead.results[0].ok, false);
+  assert.deepEqual(
+    seen.filter((r) => r.url.endsWith('/only-head')).map((r) => r.method),
+    ['HEAD'],
+  );
+
+  const explicitGet = await checkExternalUrls(['https://example.com/only-get'], {
+    method: 'GET',
+    dnsLookup: publicDns,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(explicitGet.results[0].status, 405);
+  assert.equal(explicitGet.results[0].ok, false);
+  assert.deepEqual(
+    seen.filter((r) => r.url.endsWith('/only-get')).map((r) => r.method),
+    ['GET'],
+  );
+});
+
+test('checkExternalUrls preserves HEAD across 301, 302, 307, and 308 redirects and reports exact finalUrl', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const seen = [];
+
+  const mockFetch = async (url, init) => {
+    seen.push({ url, method: init.method });
+    const pathname = new URL(url).pathname;
+    if (pathname === '/r301') {
+      return new Response(null, { status: 301, headers: { location: 'https://example.com/r302' } });
+    }
+    if (pathname === '/r302') {
+      return new Response(null, { status: 302, headers: { location: 'https://example.com/r307' } });
+    }
+    if (pathname === '/r307') {
+      return new Response(null, { status: 307, headers: { location: 'https://example.com/r308' } });
+    }
+    if (pathname === '/r308') {
+      return new Response(null, { status: 308, headers: { location: 'https://example.com/final' } });
+    }
+    if (pathname === '/final') {
+      return new Response(null, { status: 200 });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const res = await checkExternalUrls(['https://example.com/r301'], {
+    dnsLookup: publicDns,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(res.results.length, 1);
+  assert.equal(res.results[0].status, 200);
+  assert.equal(res.results[0].ok, true);
+  assert.equal(res.results[0].finalUrl, 'https://example.com/final');
+  assert.equal(seen.length, 5);
+  assert.ok(
+    seen.every((r) => r.method === 'HEAD'),
+    `Expected all redirect hops to remain HEAD, got: ${seen.map((r) => r.method).join(', ')}`,
+  );
+});
+
+test('checkExternalUrls spans latencyMs across HEAD + GET fallback and caps fallback timeout to remaining budget', async () => {
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+
+  // 1. Both HEAD (50ms -> 405) and GET (50ms -> 200) fit within 300ms budget; latencyMs covers both
+  const mockWithinBudget = async (_url, init) => {
+    await delay(50);
+    if (init.method === 'HEAD') {
+      return new Response(null, { status: 405 });
+    }
+    return new Response('ok', { status: 200 });
+  };
+
+  const okRes = await checkExternalUrls(['https://example.com/fallback-timing'], {
+    timeoutMs: 300,
+    dnsLookup: publicDns,
+    fetchImpl: mockWithinBudget,
+  });
+  assert.equal(okRes.results[0].status, 200);
+  assert.equal(okRes.results[0].ok, true);
+  assert.ok(
+    okRes.results[0].latencyMs >= 90,
+    `Expected latencyMs to cover both HEAD and GET (~100ms), got ${okRes.results[0].latencyMs}ms`,
+  );
+
+  // 2. HEAD consumes 90ms of a 140ms budget; GET fallback waits 200ms and must abort via remaining ~50ms signal
+  const mockOverBudget = async (_url, init) => {
+    if (init.method === 'HEAD') {
+      await delay(90);
+      return new Response(null, { status: 405 });
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve(new Response('late', { status: 200 })), 250);
+      init.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(init.signal.reason || Object.assign(new Error('Aborted'), { name: 'TimeoutError' }));
+      });
+    });
+  };
+
+  const start = performance.now();
+  const timeoutRes = await checkExternalUrls(['https://example.com/fallback-timeout'], {
+    timeoutMs: 140,
+    dnsLookup: publicDns,
+    fetchImpl: mockOverBudget,
+  });
+  const wallMs = performance.now() - start;
+
+  assert.equal(timeoutRes.results[0].ok, false);
+  assert.equal(timeoutRes.results[0].blocked, false);
+  assert.match(timeoutRes.results[0].error || '', /timed out/i);
+  assert.ok(
+    wallMs < 230,
+    `Expected fallback timeout to be capped to remaining per-URL budget (<230ms), took ${wallMs.toFixed(1)}ms`,
+  );
+});
+
+test('checkExternalUrls transfers zero body bytes and allocates zero decompression streams over gzipped HTTPS', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-mcp-head-tls-'));
+  const keyPath = path.join(tempDir, 'key.pem');
+  const certPath = path.join(tempDir, 'cert.pem');
+  let key;
+  let cert;
+  try {
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        keyPath,
+        '-out',
+        certPath,
+        '-days',
+        '1',
+        '-subj',
+        '/CN=yearly.click',
+        '-addext',
+        'subjectAltName=DNS:yearly.click',
+      ],
+      { stdio: 'ignore' },
+    );
+    key = fs.readFileSync(keyPath);
+    cert = fs.readFileSync(certPath);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  const gzippedBody = zlib.gzipSync(
+    Buffer.from('<html><head><title>Yearly</title></head><body>' + '<p>payload</p>'.repeat(120) + '</body></html>'),
+  );
+  let serverBodyBytesWritten = 0;
+  const methodsSeen = [];
+
+  const server = https.createServer({ key, cert }, (req, res) => {
+    methodsSeen.push(req.method);
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Content-Length': String(gzippedBody.length),
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    serverBodyBytesWritten += gzippedBody.length;
+    res.end(gzippedBody);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const { port } = server.address();
+  const publicDns = async () => [{ address: '185.199.108.153', family: 4 }];
+  const loopbackResolved = [{ address: '127.0.0.1', family: 4 }];
+
+  let zlibAllocations = 0;
+  const hook = asyncHooks.createHook({
+    init(_asyncId, type) {
+      if (type === 'ZLIB') zlibAllocations += 1;
+    },
+  });
+  t.after(() => hook.disable());
+
+  const urls = Array.from({ length: 5 }, (_, i) => `https://yearly.click/doc-${i}`);
+  hook.enable();
+  const res = await checkExternalUrls(urls, {
+    dnsLookup: publicDns,
+    fetchImpl: (validatedUrl, init) => {
+      const localUrl = new URL(validatedUrl);
+      localUrl.port = String(port);
+      return pinnedHttpsFetch(localUrl, loopbackResolved, {
+        method: init.method,
+        headers: init.headers,
+        signal: init.signal,
+        ca: cert,
+      });
+    },
+  });
+  hook.disable();
+
+  assert.equal(res.results.length, 5);
+  assert.ok(res.results.every((r) => r.ok === true && r.status === 200));
+  assert.deepEqual(methodsSeen, ['HEAD', 'HEAD', 'HEAD', 'HEAD', 'HEAD']);
+  assert.equal(serverBodyBytesWritten, 0);
+  assert.equal(zlibAllocations, 0);
 });
 
 test('auditYearlySite fetches 4 mocked 100ms pages in <250ms and preserves order and error entries', async () => {
