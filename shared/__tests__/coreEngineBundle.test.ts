@@ -2588,6 +2588,143 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
       expect(notIgnored.celebrationType).toBe('birthday');
     });
 
+    it('handles string/object ignore entries, whitespace normalization, exact/base/prefix recurring eventId matching, mutated arrays, and linear fallback', () => {
+      // Whitespace & case normalization for both string and object entries, ignoring falsy/blank entries
+      const mixedList: Array<any> = [
+        null,
+        undefined,
+        '',
+        '   \t  ',
+        42,
+        "  SARAH'S\t\t  BIRTHDAY   🎂  ",
+        { id: '  evt_obj_exact  ', title: '  Wedding\t Anniversary  💍 ' },
+        { id: 'evt_rec_123', normalizedTitle: "  mom's   60th   birthday " },
+        'evt_str_base',
+      ];
+
+      expect(AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mixedList).isCelebration).toBe(
+        false
+      );
+      expect(
+        AutoGifterCore.classifyEvent('Wedding Anniversary 💍', '', mixedList).isCelebration
+      ).toBe(false);
+      expect(AutoGifterCore.classifyEvent("Mom's 60th Birthday", '', mixedList).isCelebration).toBe(
+        false
+      );
+
+      // Exact, base, and multi-underscore recurring eventId prefix matching (via both ignoreList and ignoredEvents)
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_obj_exact',
+          ignoreList: mixedList,
+        }).isCelebration
+      ).toBe(false);
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_rec_123_20260501',
+          ignoredEvents: mixedList,
+        }).isCelebration
+      ).toBe(false);
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_str_base_20270101',
+          ignoreList: mixedList,
+        }).isCelebration
+      ).toBe(false);
+
+      // Non-boundary prefix must NOT falsely match (evt_rec_12 !== evt_rec_123)
+      expect(
+        AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+          eventId: 'evt_rec_1234_20260501',
+          ignoreList: [{ id: 'evt_rec_123', title: 'Other' }],
+        }).isCelebration
+      ).toBe(true);
+
+      // Celebration detected from notes with empty title still checks eventId safely
+      expect(
+        AutoGifterCore.classifyEvent('', "Sarah's Birthday 🎂", {
+          eventId: 'evt_rec_123_20260501',
+          ignoreList: mixedList,
+        }).isCelebration
+      ).toBe(false);
+      expect(AutoGifterCore.classifyEvent('', "Sarah's Birthday 🎂", mixedList).isCelebration).toBe(
+        true
+      );
+
+      // Mutated ignore-list array: length change (push/pop) invalidates cached index
+      const mutableList: Array<any> = ['Unrelated Event'];
+      expect(
+        AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mutableList).isCelebration
+      ).toBe(true);
+      mutableList.push("Sarah's Birthday 🎂");
+      expect(
+        AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mutableList).isCelebration
+      ).toBe(false);
+      mutableList.pop();
+      expect(
+        AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mutableList).isCelebration
+      ).toBe(true);
+
+      // Mutated ignore-list array: same-length in-place element replacement invalidates cached index
+      const fixedLenList: Array<any> = ['Alpha', 'Beta', 'Gamma'];
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(true);
+      fixedLenList[0] = "David's Anniversary";
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(false);
+      fixedLenList[0] = 'Alpha';
+      fixedLenList[1] = "David's Anniversary";
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(false);
+      fixedLenList[1] = 'Beta';
+      fixedLenList[2] = "David's Anniversary";
+      expect(
+        AutoGifterCore.classifyEvent("David's Anniversary", '', fixedLenList).isCelebration
+      ).toBe(false);
+
+      // Mutated ignore-list array: same-length in-place object mutation invalidates cached index
+      const objList = [{ id: 'id-1', title: 'Other Event' }];
+      expect(AutoGifterCore.classifyEvent("Emma's Graduation 🎓", '', objList).isCelebration).toBe(
+        true
+      );
+      objList[0].title = "Emma's Graduation 🎓";
+      expect(AutoGifterCore.classifyEvent("Emma's Graduation 🎓", '', objList).isCelebration).toBe(
+        false
+      );
+
+      // Linear-scan fallback when Set is unavailable produces identical results
+      const origSet = global.Set;
+      try {
+        (global as any).Set = undefined;
+        expect(
+          AutoGifterCore.classifyEvent("Sarah's Birthday 🎂", '', mixedList).isCelebration
+        ).toBe(false);
+        expect(
+          AutoGifterCore.classifyEvent('Wedding Anniversary 💍', '', mixedList).isCelebration
+        ).toBe(false);
+        expect(
+          AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+            eventId: 'evt_rec_123_20260501',
+            ignoreList: mixedList,
+          }).isCelebration
+        ).toBe(false);
+        expect(
+          AutoGifterCore.classifyEvent("Alex's Birthday", '', {
+            eventId: 'evt_str_base_20270101',
+            ignoreList: mixedList,
+          }).isCelebration
+        ).toBe(false);
+        expect(AutoGifterCore.classifyEvent("Alex's Birthday", '', mixedList).isCelebration).toBe(
+          true
+        );
+      } finally {
+        global.Set = origSet;
+      }
+    });
+
     it('exports canonical strict calendar date validation, YYYY-MM-DD parsing, and DST-safe countdown helpers', () => {
       expect(AutoGifterCore.isValidCalendarDate(2026, 3, 8)).toBe(true);
       expect(AutoGifterCore.isValidCalendarDate(2024, 2, 29)).toBe(true);
