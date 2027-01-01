@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "short_name": "Yearly",
-  "version": "1.0.72",
+  "version": "1.0.73",
   "description": "__MSG_extDescription__",
   "homepage_url": "https://yearly.click/",
   "default_locale": "en",
@@ -29,6 +29,7 @@
         "shared/a11yHelpers.js",
         "shared/ariaCompositeController.js",
         "shared/greetingShareProfileUI.js",
+        "shared/floralControlsUI.js",
         "content/dialogController.js",
         "content/calendarDomAdapter.js",
         "content/content.js"
