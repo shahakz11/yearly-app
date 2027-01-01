@@ -913,4 +913,146 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
       )
     ).toMatch(/^https:\/\/www\.floristone\.com\//);
   });
+
+  test('hoists affiliate lookup out of Gift Tracker row loop for O(1) PropertiesService RPCs', () => {
+    const makeSeededHistory = (count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        eventId: `ev-tracker-${idx}`,
+        recipientName: `Recipient ${idx}`,
+        celebrationType: 'birthday',
+        eventDate: '2026-12-01',
+        year: 2026,
+        giftName: `Bouquet ${idx}`,
+        brand: 'FloristOne',
+        status: 'ordered',
+      }));
+
+    const countPropertiesRpcs = (fn: () => void) => {
+      const userStore = MockPropertiesService.getUserProperties();
+      const scriptStore = MockPropertiesService.getScriptProperties();
+      const userGetPropsSpy = jest.spyOn(userStore, 'getProperties');
+      const userGetPropSpy = jest.spyOn(userStore, 'getProperty');
+      const scriptGetPropsSpy = jest.spyOn(scriptStore, 'getProperties');
+      const scriptGetPropSpy = jest.spyOn(scriptStore, 'getProperty');
+      try {
+        fn();
+        const userReads = userGetPropsSpy.mock.calls.length + userGetPropSpy.mock.calls.length;
+        const scriptReads =
+          scriptGetPropsSpy.mock.calls.length + scriptGetPropSpy.mock.calls.length;
+        return {
+          total: userReads + scriptReads,
+          userReads,
+          scriptReads,
+        };
+      } finally {
+        userGetPropsSpy.mockRestore();
+        userGetPropSpy.mockRestore();
+        scriptGetPropsSpy.mockRestore();
+        scriptGetPropSpy.mockRestore();
+      }
+    };
+
+    for (const count of [0, 1, 10, 30]) {
+      resetGasGlobals();
+      MockPropertiesService.getUserProperties().setProperty(
+        'AUTOGIFTER_GIFT_HISTORY',
+        JSON.stringify(makeSeededHistory(count))
+      );
+      MockPropertiesService.getScriptProperties().setProperty('floristAffiliateId', '777888999');
+
+      let response: any;
+      const counts = countPropertiesRpcs(() => {
+        response = AddOn.onOpenGiftTracker({ parameters: {} });
+      });
+
+      if (count === 0) {
+        expect(counts.total).toBeLessThanOrEqual(1);
+        expect(counts.scriptReads).toBe(0);
+      } else {
+        expect(counts.total).toBeLessThanOrEqual(2);
+      }
+
+      const card = response.navigation.pushCard || response.navigation.updateCard;
+      expect(card).toBeDefined();
+      const listSection = card.sections.find((s: any) =>
+        String(s.header || '').includes(`Tracked Gifts (${count} of ${count})`)
+      );
+      expect(listSection).toBeDefined();
+      const sendAgainBtns = listSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .filter((b: any) => b.text === 'Send Again');
+      expect(sendAgainBtns).toHaveLength(count);
+      sendAgainBtns.forEach((btn: any) => {
+        expect(String(btn.openLink?.url || '')).toContain('777888999');
+      });
+    }
+
+    // Zero-match filter on non-empty history skips ScriptProperties read
+    resetGasGlobals();
+    MockPropertiesService.getUserProperties().setProperty(
+      'AUTOGIFTER_GIFT_HISTORY',
+      JSON.stringify(makeSeededHistory(10))
+    );
+    const zeroMatchCounts = countPropertiesRpcs(() => {
+      AddOn.onOpenGiftTracker({ parameters: { query: 'no-such-recipient-xyz' } });
+    });
+    expect(zeroMatchCounts.total).toBeLessThanOrEqual(1);
+    expect(zeroMatchCounts.scriptReads).toBe(0);
+
+    // Preloaded userProps + scriptProps executes 0 PropertiesService RPCs at N = 30
+    resetGasGlobals();
+    const preloadedUserProps = {
+      AUTOGIFTER_GIFT_HISTORY: JSON.stringify(makeSeededHistory(30)),
+    };
+    const preloadedScriptProps = {
+      floristAffiliateId: '555444333',
+    };
+    let preloadedCard: any;
+    const preloadedCounts = countPropertiesRpcs(() => {
+      preloadedCard = AddOn.buildGiftTrackerCard({
+        userProps: preloadedUserProps,
+        scriptProps: preloadedScriptProps,
+      });
+    });
+    expect(preloadedCounts.total).toBe(0);
+    const preloadedSendAgain = preloadedCard.sections
+      .flatMap((s: any) => s.widgets || [])
+      .filter((w: any) => w.type === 'ButtonSet')
+      .flatMap((bs: any) => bs.buttons)
+      .filter((b: any) => b.text === 'Send Again');
+    expect(preloadedSendAgain).toHaveLength(30);
+    expect(String(preloadedSendAgain[0].openLink?.url || '')).toContain('555444333');
+
+    // buildGasGiftReorderUrl accepts pre-resolved affiliateId with 0 RPCs
+    let preResolvedUrl = '';
+    const reorderCounts = countPropertiesRpcs(() => {
+      preResolvedUrl = AddOn.buildGasGiftReorderUrl(
+        { celebrationType: 'birthday', giftCode: 'F1-509' },
+        AutoGifterCore,
+        { affiliateId: '111222333' }
+      );
+    });
+    expect(reorderCounts.total).toBe(0);
+    expect(preResolvedUrl).toContain('111222333');
+
+    // onUndoMarkSent from gift_tracker forwards scriptProps so refresh adds 0 extra ScriptProperties RPCs
+    resetGasGlobals();
+    MockPropertiesService.getUserProperties().setProperty(
+      'AUTOGIFTER_GIFT_HISTORY',
+      JSON.stringify(makeSeededHistory(5))
+    );
+    MockPropertiesService.getScriptProperties().setProperty('floristAffiliateId', '444333222');
+    const undoCounts = countPropertiesRpcs(() => {
+      AddOn.onUndoMarkSent({
+        parameters: {
+          source: 'gift_tracker',
+          eventId: 'ev-tracker-0',
+          recipientName: 'Recipient 0',
+          eventDate: '2026-12-01',
+        },
+      });
+    });
+    expect(undoCounts.scriptReads).toBe(1);
+  });
 });
