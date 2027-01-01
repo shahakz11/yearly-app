@@ -137,7 +137,8 @@ async function expectZeroWcagViolations(page: Page, contextLabel: string): Promi
 async function openSeededPopup(
   context: BrowserContext,
   extensionId: string,
-  colorScheme: 'light' | 'dark' = 'light'
+  colorScheme: 'light' | 'dark' = 'light',
+  extraCelebrations: Array<Record<string, unknown>> = []
 ): Promise<Page> {
   const page = await context.newPage();
   await page.emulateMedia({ colorScheme });
@@ -160,32 +161,36 @@ async function openSeededPopup(
   });
 
   const targetDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
-  await page.evaluate(async (dateStr) => {
-    const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
-    await new Promise<void>((resolve) =>
-      chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
-    );
-    await new Promise<void>((resolve) =>
-      chromeApi.storage.local.set(
-        {
-          autogifter_cached_celebrations: [
-            {
-              id: 'evt-a11y-sarah',
-              rawTitle: "Sarah's Birthday",
-              recipientName: 'Sarah',
-              celebrationType: 'birthday',
-              date: dateStr,
-              daysUntil: 5,
-              calendarId: 'primary',
-              calendarName: 'Primary Calendar',
-            },
-          ],
-          autogifter_cache_updated_at: Date.now(),
-        },
-        () => resolve()
-      )
-    );
-  }, targetDate);
+  await page.evaluate(
+    async ({ dateStr, extras }) => {
+      const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.sync.set({ hasConnectedCalendar: true }, () => resolve())
+      );
+      await new Promise<void>((resolve) =>
+        chromeApi.storage.local.set(
+          {
+            autogifter_cached_celebrations: [
+              {
+                id: 'evt-a11y-sarah',
+                rawTitle: "Sarah's Birthday",
+                recipientName: 'Sarah',
+                celebrationType: 'birthday',
+                date: dateStr,
+                daysUntil: 5,
+                calendarId: 'primary',
+                calendarName: 'Primary Calendar',
+              },
+              ...extras,
+            ],
+            autogifter_cache_updated_at: Date.now(),
+          },
+          () => resolve()
+        )
+      );
+    },
+    { dateStr: targetDate, extras: extraCelebrations }
+  );
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.celebration-card').first()).toBeVisible({ timeout: 8000 });
@@ -320,6 +325,84 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
         popup,
         'Popup expanded celebration card — Greeting subtab (light theme)'
       );
+    } finally {
+      await popup.close();
+    }
+  });
+
+  test('Popup snooze popover uses dialog semantics, manages keyboard focus & Escape dismissal, syncs sibling aria-expanded, and passes WCAG 2.2 AA', async () => {
+    const secondDate = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10);
+    const popup = await openSeededPopup(context, extensionId, 'light', [
+      {
+        id: 'evt-a11y-marcus',
+        rawTitle: "Marcus's Anniversary",
+        recipientName: 'Marcus',
+        celebrationType: 'anniversary',
+        date: secondDate,
+        daysUntil: 9,
+        calendarId: 'primary',
+        calendarName: 'Primary Calendar',
+      },
+    ]);
+    try {
+      const cards = popup.locator('.celebration-card');
+      await expect(cards).toHaveCount(2);
+
+      const card1SnoozeBtn = cards.nth(0).locator('.card-snooze-btn');
+      const card1Popover = cards.nth(0).locator('.card-snooze-popover');
+      const card1TonightBtn = card1Popover.locator('[data-snooze-preset="tonight"]');
+
+      const card2SnoozeBtn = cards.nth(1).locator('.card-snooze-btn');
+      const card2Popover = cards.nth(1).locator('.card-snooze-popover');
+      const card2TonightBtn = card2Popover.locator('[data-snooze-preset="tonight"]');
+      const card2CustomToggleBtn = card2Popover.locator('[data-snooze-preset="custom"]');
+      const card2CustomRow = card2Popover.locator('.snooze-custom-date-row');
+      const card2CustomDateInput = card2Popover.locator('.snooze-custom-date-input');
+
+      // Open Card 1 snooze popover by keyboard and verify dialog semantics & initial focus
+      const card1PopoverId = await card1Popover.getAttribute('id');
+      expect(card1PopoverId).toBeTruthy();
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-haspopup', 'dialog');
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-controls', card1PopoverId!);
+      await expect(card1Popover).toHaveAttribute('role', 'dialog');
+      await expect(card1Popover.locator('[role="menuitem"]')).toHaveCount(0);
+
+      await card1SnoozeBtn.focus();
+      await popup.keyboard.press('Enter');
+      await expect(card1Popover).toBeVisible();
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-expanded', 'true');
+      await expect(card1TonightBtn).toBeFocused();
+
+      // Open Card 2 snooze popover and confirm Card 1 resets aria-expanded="false"
+      await card2SnoozeBtn.focus();
+      await popup.keyboard.press('Enter');
+      await expect(card2Popover).toBeVisible();
+      await expect(card2SnoozeBtn).toHaveAttribute('aria-expanded', 'true');
+      await expect(card2TonightBtn).toBeFocused();
+      await expect(card1Popover).toBeHidden();
+      await expect(card1SnoozeBtn).toHaveAttribute('aria-expanded', 'false');
+
+      // Reveal custom date row and verify WCAG 2.2 AA compliance with <input type="date"> visible
+      await card2CustomToggleBtn.click();
+      await expect(card2CustomRow).toBeVisible();
+      await expect(card2CustomDateInput).toBeFocused();
+      await expectZeroWcagViolations(
+        popup,
+        'Popup snooze popover dialog with custom date row visible'
+      );
+
+      // Press Escape from inside custom date input to close popover and restore focus to trigger
+      await popup.keyboard.press('Escape');
+      await expect(card2Popover).toBeHidden();
+      await expect(card2CustomRow).toBeHidden();
+      await expect(card2SnoozeBtn).toHaveAttribute('aria-expanded', 'false');
+      await expect(card2SnoozeBtn).toBeFocused();
+
+      // Re-opening starts with custom date row collapsed
+      await popup.keyboard.press('Enter');
+      await expect(card2Popover).toBeVisible();
+      await expect(card2CustomRow).toBeHidden();
+      await expect(card2TonightBtn).toBeFocused();
     } finally {
       await popup.close();
     }
@@ -882,6 +965,77 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
       await expectZeroWcagViolations(homePage, 'docs/index.html');
     } finally {
       await homePage.close();
+    }
+  });
+
+  test('Quiz character key shortcuts (1-4 and A-D) are scoped to #options-container (WCAG 2.2 SC 2.1.4)', async () => {
+    const quizPage = await context.newPage();
+    try {
+      await quizPage.goto(`http://127.0.0.1:${docsPort}/quiz/index.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const declineBtn = quizPage.locator('#yearly-consent-decline');
+      if (await declineBtn.isVisible().catch(() => false)) {
+        await declineBtn.click();
+      }
+
+      await quizPage.locator('#btn-start-quiz').click();
+      await expect(quizPage.locator('#screen-questions')).toBeVisible();
+
+      const questionTitle = quizPage.locator('#question-title');
+      const nextBtn = quizPage.locator('#btn-next-question');
+      const opt0 = quizPage.locator('#quiz-q1-opt-0');
+      const opt1 = quizPage.locator('#quiz-q1-opt-1');
+      const checkedRadios = quizPage.locator('#options-container input[type="radio"]:checked');
+
+      await questionTitle.focus();
+      await expect(questionTitle).toBeFocused();
+
+      // Pressing bare 'a' or '1' on #question-title must not steal focus or select an option
+      await quizPage.keyboard.press('a');
+      await expect(questionTitle).toBeFocused();
+      await expect(checkedRadios).toHaveCount(0);
+
+      await quizPage.keyboard.press('1');
+      await expect(questionTitle).toBeFocused();
+      await expect(checkedRadios).toHaveCount(0);
+
+      // Focus inside #options-container: pressing '2' selects and focuses #quiz-q1-opt-1
+      await opt0.focus();
+      await expect(opt0).toBeFocused();
+      await quizPage.keyboard.press('2');
+      await expect(opt1).toBeChecked();
+      await expect(opt1).toBeFocused();
+
+      // Pressing 'a' then 'b' inside #options-container selects and focuses the matching radio
+      await quizPage.keyboard.press('a');
+      await expect(opt0).toBeChecked();
+      await expect(opt0).toBeFocused();
+
+      await quizPage.keyboard.press('b');
+      await expect(opt1).toBeChecked();
+      await expect(opt1).toBeFocused();
+
+      // Select option 0 so pressing 'b' or '2' on #btn-next-question tests both focus and checked state
+      await quizPage.keyboard.press('1');
+      await expect(opt0).toBeChecked();
+      await expect(nextBtn).toBeEnabled();
+
+      // Pressing bare 'b' or '2' on #btn-next-question must not steal focus or change checked radio
+      await nextBtn.focus();
+      await expect(nextBtn).toBeFocused();
+
+      await quizPage.keyboard.press('b');
+      await expect(nextBtn).toBeFocused();
+      await expect(opt0).toBeChecked();
+      await expect(opt1).not.toBeChecked();
+
+      await quizPage.keyboard.press('2');
+      await expect(nextBtn).toBeFocused();
+      await expect(opt0).toBeChecked();
+      await expect(opt1).not.toBeChecked();
+    } finally {
+      await quizPage.close();
     }
   });
 
