@@ -217,7 +217,7 @@ describe('verifyWorkflowJobTimeouts', () => {
     const result = runWorkflowJobTimeouts(REPO_ROOT);
     expect(result.failures).toEqual([]);
     expect(result.passed).toHaveLength(1);
-    expect(result.passed[0]).toContain('29 standard workflow jobs');
+    expect(result.passed[0]).toContain('31 standard workflow jobs');
     expect(result.passed[0]).toContain('3 reusable workflow caller jobs skipped');
   });
 
