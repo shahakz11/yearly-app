@@ -199,7 +199,13 @@
     var observedMainElement = null;
     var debounceTimer = null;
     var cacheRefreshTimer = null;
+    var activeObserverScheduleRefresh = null;
     var lastCachedCelebrationsSignature = null;
+    var OAUTH_CACHE_STATUS_UNKNOWN = 'unknown';
+    var OAUTH_CACHE_STATUS_DATED = 'oauth_dated';
+    var OAUTH_CACHE_STATUS_DOM_FALLBACK = 'dom_fallback';
+    var oauthCacheStatus = OAUTH_CACHE_STATUS_UNKNOWN;
+    var oauthCacheStateVersion = 0;
     var hasKnownDatedOAuthCache = false;
     var cachedAffiliateId = null;
     var cachedRecipientRegion = null;
@@ -362,21 +368,70 @@
       return null;
     }
 
+    function cancelScheduledCelebrationCacheRefresh() {
+      if (cacheRefreshTimer) {
+        clearTimeout(cacheRefreshTimer);
+        cacheRefreshTimer = null;
+      }
+    }
+
+    function setOAuthCacheStatus(nextStatus) {
+      var prevStatus = oauthCacheStatus;
+      oauthCacheStatus = nextStatus;
+      hasKnownDatedOAuthCache = nextStatus === OAUTH_CACHE_STATUS_DATED;
+      if (nextStatus === OAUTH_CACHE_STATUS_DATED) {
+        cancelScheduledCelebrationCacheRefresh();
+      }
+      return prevStatus;
+    }
+
+    function scheduleActiveFallbackCelebrationRefresh(delayMs) {
+      if (oauthCacheStatus !== OAUTH_CACHE_STATUS_DOM_FALLBACK || hasKnownDatedOAuthCache) {
+        return;
+      }
+      if (typeof activeObserverScheduleRefresh === 'function') {
+        activeObserverScheduleRefresh(typeof delayMs === 'number' ? delayMs : 250);
+      }
+    }
+
     function loadCachedCelebrationsCache() {
       var local = readLocalCachedCelebrationsSync();
       if (Array.isArray(local)) {
         cachedCelebrationsList = local;
-        hasKnownDatedOAuthCache = hasDatedOAuthCache(local);
+        if (hasDatedOAuthCache(local)) {
+          setOAuthCacheStatus(OAUTH_CACHE_STATUS_DATED);
+        }
       }
       var chromeStorage = getChromeStorage();
       if (chromeStorage && chromeStorage.isAvailable('local', 'get')) {
+        var loadVersion = oauthCacheStateVersion;
         chromeStorage.get('local', [CACHED_CELEBRATIONS_KEY], function (res) {
-          if (!res.ok) return;
-          if (res.data && Array.isArray(res.data[CACHED_CELEBRATIONS_KEY])) {
-            cachedCelebrationsList = res.data[CACHED_CELEBRATIONS_KEY];
-            hasKnownDatedOAuthCache = hasDatedOAuthCache(cachedCelebrationsList);
+          if (loadVersion !== oauthCacheStateVersion) return;
+          if (!res.ok) {
+            if (oauthCacheStatus === OAUTH_CACHE_STATUS_UNKNOWN) {
+              setOAuthCacheStatus(OAUTH_CACHE_STATUS_DOM_FALLBACK);
+              scheduleActiveFallbackCelebrationRefresh();
+            }
+            return;
+          }
+          var storedList =
+            res.data && Array.isArray(res.data[CACHED_CELEBRATIONS_KEY])
+              ? res.data[CACHED_CELEBRATIONS_KEY]
+              : [];
+          cachedCelebrationsList = storedList;
+          var nextStatus = hasDatedOAuthCache(storedList)
+            ? OAUTH_CACHE_STATUS_DATED
+            : OAUTH_CACHE_STATUS_DOM_FALLBACK;
+          var prevStatus = setOAuthCacheStatus(nextStatus);
+          if (
+            nextStatus === OAUTH_CACHE_STATUS_DOM_FALLBACK &&
+            prevStatus !== OAUTH_CACHE_STATUS_DOM_FALLBACK
+          ) {
+            scheduleActiveFallbackCelebrationRefresh();
           }
         });
+      } else if (oauthCacheStatus === OAUTH_CACHE_STATUS_UNKNOWN) {
+        setOAuthCacheStatus(OAUTH_CACHE_STATUS_DOM_FALLBACK);
       }
     }
 
@@ -1470,10 +1525,20 @@
         if (changes && changes.autogifter_cached_celebrations) {
           var nextCached = changes.autogifter_cached_celebrations.newValue;
           cachedCelebrationsList = Array.isArray(nextCached) ? nextCached : [];
-          hasKnownDatedOAuthCache = hasDatedOAuthCache(nextCached);
+          oauthCacheStateVersion += 1;
+          var nextStatus = hasDatedOAuthCache(nextCached)
+            ? OAUTH_CACHE_STATUS_DATED
+            : OAUTH_CACHE_STATUS_DOM_FALLBACK;
+          var prevStatus = setOAuthCacheStatus(nextStatus);
           var nextSignature = serializeCelebrationsSignature(nextCached);
           if (nextSignature !== lastCachedCelebrationsSignature) {
             lastCachedCelebrationsSignature = null;
+          }
+          if (
+            prevStatus === OAUTH_CACHE_STATUS_DATED &&
+            nextStatus === OAUTH_CACHE_STATUS_DOM_FALLBACK
+          ) {
+            scheduleActiveFallbackCelebrationRefresh();
           }
         }
       });
@@ -2333,10 +2398,8 @@
         clearTimeout(debounceTimer);
         debounceTimer = null;
       }
-      if (cacheRefreshTimer) {
-        clearTimeout(cacheRefreshTimer);
-        cacheRefreshTimer = null;
-      }
+      cancelScheduledCelebrationCacheRefresh();
+      activeObserverScheduleRefresh = null;
     }
 
     function repositionTrackedBadges() {
@@ -2739,7 +2802,7 @@
         return false;
       }
 
-      if (hasKnownDatedOAuthCache) {
+      if (hasKnownDatedOAuthCache || oauthCacheStatus === OAUTH_CACHE_STATUS_DATED) {
         return false;
       }
 
@@ -2753,11 +2816,11 @@
           if (!res.ok) return;
           var existing = res.data && res.data.autogifter_cached_celebrations;
           if (hasDatedOAuthCache(existing)) {
-            hasKnownDatedOAuthCache = true;
+            setOAuthCacheStatus(OAUTH_CACHE_STATUS_DATED);
             lastCachedCelebrationsSignature = signature;
             return;
           }
-          hasKnownDatedOAuthCache = false;
+          setOAuthCacheStatus(OAUTH_CACHE_STATUS_DOM_FALLBACK);
           if (signature && serializeCelebrationsSignature(existing) === signature) {
             lastCachedCelebrationsSignature = signature;
             return;
@@ -6873,7 +6936,6 @@
     function initCalendarObserver(targetNode) {
       disconnectCalendarObservers();
       lastCachedCelebrationsSignature = null;
-      hasKnownDatedOAuthCache = false;
 
       var adapter = getCalendarDomAdapter();
       var doc = typeof document !== 'undefined' ? document : null;
@@ -6891,7 +6953,41 @@
           ? target
           : null);
 
-      scanCalendarChips(target, { injectBadges: true, collectCelebrations: true });
+      var scheduleCelebrationCacheRefresh = function (delayMs) {
+        if (oauthCacheStatus === OAUTH_CACHE_STATUS_DATED || hasKnownDatedOAuthCache) {
+          cancelScheduledCelebrationCacheRefresh();
+          return;
+        }
+        if (oauthCacheStatus !== OAUTH_CACHE_STATUS_DOM_FALLBACK) {
+          return;
+        }
+        if (cacheRefreshTimer) return;
+        var delay = typeof delayMs === 'number' ? delayMs : 400;
+        cacheRefreshTimer = setTimeout(function () {
+          cacheRefreshTimer = null;
+          if (oauthCacheStatus !== OAUTH_CACHE_STATUS_DOM_FALLBACK || hasKnownDatedOAuthCache) {
+            return;
+          }
+          var refreshRoot = target;
+          if (isAutoScoped && doc) {
+            var latestMain = adapter.findCalendarMain(doc);
+            if (latestMain && latestMain !== target) {
+              initCalendarObserver();
+              return;
+            }
+            if (!adapter.isNodeConnected(target, doc)) {
+              initCalendarObserver();
+              return;
+            }
+            refreshRoot = latestMain || target;
+          }
+          scanCelebrationEvents(refreshRoot);
+        }, delay);
+      };
+      activeObserverScheduleRefresh = scheduleCelebrationCacheRefresh;
+
+      var shouldCollectInitial = oauthCacheStatus === OAUTH_CACHE_STATUS_DOM_FALLBACK;
+      scanCalendarChips(target, { injectBadges: true, collectCelebrations: shouldCollectInitial });
 
       if (typeof MutationObserver !== 'undefined') {
         var pendingRoots = typeof Set !== 'undefined' ? new Set() : null;
@@ -6918,28 +7014,6 @@
           } else if (pendingRootsList.indexOf(rootToScan) === -1) {
             pendingRootsList.push(rootToScan);
           }
-        };
-
-        var scheduleCelebrationCacheRefresh = function (delayMs) {
-          if (cacheRefreshTimer) return;
-          var delay = typeof delayMs === 'number' ? delayMs : 400;
-          cacheRefreshTimer = setTimeout(function () {
-            cacheRefreshTimer = null;
-            var refreshRoot = target;
-            if (isAutoScoped && doc) {
-              var latestMain = adapter.findCalendarMain(doc);
-              if (latestMain && latestMain !== target) {
-                initCalendarObserver();
-                return;
-              }
-              if (!adapter.isNodeConnected(target, doc)) {
-                initCalendarObserver();
-                return;
-              }
-              refreshRoot = latestMain || target;
-            }
-            scanCelebrationEvents(refreshRoot);
-          }, delay);
         };
 
         var scanRootForBadgesWithStats = function (rootEl) {
@@ -7016,11 +7090,13 @@
           }
 
           if (
-            hadChipRemoval ||
-            prunedCount > 0 ||
-            totalInjected > 0 ||
-            totalRemovedBadges > 0 ||
-            totalReclassified > 0
+            oauthCacheStatus === OAUTH_CACHE_STATUS_DOM_FALLBACK &&
+            !hasKnownDatedOAuthCache &&
+            (hadChipRemoval ||
+              prunedCount > 0 ||
+              totalInjected > 0 ||
+              totalRemovedBadges > 0 ||
+              totalReclassified > 0)
           ) {
             scheduleCelebrationCacheRefresh(250);
           }
@@ -7351,7 +7427,7 @@
       }
     }
 
-    return {
+    var exportedApi = {
       decodeDomEventId: decodeDomEventId,
       findCachedCelebrationForEvent: findCachedCelebrationForEvent,
       extractTitleFromChip: extractTitleFromChip,
@@ -7380,5 +7456,32 @@
         ignoredEventsLoadedFromSync = false;
       },
     };
+
+    if (typeof exports === 'object' && typeof module !== 'undefined') {
+      exportedApi.resetOAuthCacheStateForTest = function (initialStatus) {
+        cancelScheduledCelebrationCacheRefresh();
+        oauthCacheStateVersion += 1;
+        cachedCelebrationsList = [];
+        lastCachedCelebrationsSignature = null;
+        var status =
+          initialStatus === OAUTH_CACHE_STATUS_DATED ||
+          initialStatus === OAUTH_CACHE_STATUS_DOM_FALLBACK ||
+          initialStatus === OAUTH_CACHE_STATUS_UNKNOWN
+            ? initialStatus
+            : OAUTH_CACHE_STATUS_UNKNOWN;
+        oauthCacheStatus = status;
+        hasKnownDatedOAuthCache = status === OAUTH_CACHE_STATUS_DATED;
+      };
+      exportedApi.getOAuthCacheStateForTest = function () {
+        return {
+          status: oauthCacheStatus,
+          hasKnownDatedOAuthCache: hasKnownDatedOAuthCache,
+          hasPendingRefreshTimer: Boolean(cacheRefreshTimer),
+        };
+      };
+      exportedApi.loadCachedCelebrationsCacheForTest = loadCachedCelebrationsCache;
+    }
+
+    return exportedApi;
   }
 );

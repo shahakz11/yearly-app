@@ -3468,7 +3468,7 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       }
     });
 
-    it('memoizes dated OAuth cache presence across repeated DOM mutation bursts until storage changes or observer re-initializes', () => {
+    it('memoizes dated OAuth cache presence across repeated DOM mutation bursts and observer re-initializations until storage changes', () => {
       jest.useFakeTimers();
       const existingOAuthEvents = [
         {
@@ -3532,9 +3532,9 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
           existingOAuthEvents
         );
 
-        // 1. Re-initializing the observer invalidates the memoized OAuth flag
+        // 1. Re-initializing the observer (SPA view swap) preserves the memoized OAuth flag with 0 storage reads
         content.initCalendarObserver(main);
-        expect(getSpy).toHaveBeenCalledTimes(1);
+        expect(getSpy).not.toHaveBeenCalled();
         expect(setSpy).not.toHaveBeenCalled();
 
         // 2. Clearing OAuth cache via chrome.storage.onChanged invalidates memoization so DOM scan can persist
@@ -3553,6 +3553,481 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         getSpy.mockRestore();
         setSpy.mockRestore();
         stringifySpy.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  describe('Preloaded OAuth Cache State & Gated DOM Collection', () => {
+    const datedOAuthEvents = [
+      {
+        id: 'oauth-bday-101',
+        recipientName: 'Elena',
+        celebrationType: 'birthday',
+        date: '2026-12-30',
+        daysUntil: 1,
+        calendarId: 'primary',
+      },
+    ];
+
+    it('gates flushPendingScans and scheduleCelebrationCacheRefresh when dated OAuth cache is preloaded while still injecting and pruning badges', () => {
+      jest.useFakeTimers();
+      env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuthEvents;
+      content.resetOAuthCacheStateForTest('unknown');
+      content.loadCachedCelebrationsCacheForTest();
+      expect(content.getOAuthCacheStateForTest()).toEqual({
+        status: 'oauth_dated',
+        hasKnownDatedOAuthCache: true,
+        hasPendingRefreshTimer: false,
+      });
+
+      const { birthdayChip } = createCalendarGrid();
+      const main = env.document.querySelector('[role="main"]')!;
+      const adapter = (global as any).AutoGifterCalendarDomAdapter;
+      const findChipsSpy = jest.spyOn(adapter, 'findEventChips');
+      const getSpy = jest.spyOn(env.chrome.storage.local, 'get');
+      const setSpy = jest.spyOn(env.chrome.storage.local, 'set');
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+
+      try {
+        const observer = content.initCalendarObserver(main);
+        expect(observer).not.toBeNull();
+        expect(getSiblingBadges(birthdayChip)).toHaveLength(1);
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(setSpy).not.toHaveBeenCalled();
+
+        findChipsSpy.mockClear();
+        setTimeoutSpy.mockClear();
+
+        // Trigger badge-injecting mutation in flushPendingScans
+        const newChip = env.document.createElement('div');
+        newChip.setAttribute('data-eventchip', 'true');
+        newChip.setAttribute('data-eventid', 'evt-oauth-mut-1');
+        newChip.setAttribute('role', 'button');
+        newChip.setAttribute('aria-label', "Maya's Birthday 🎂, All day, November 12, 2026");
+        const span = env.document.createElement('span');
+        span.textContent = "Maya's Birthday 🎂";
+        newChip.appendChild(span);
+        main.appendChild(newChip);
+
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [newChip],
+            removedNodes: [],
+          },
+        ]);
+        jest.advanceTimersByTime(150);
+
+        // Badge is still injected on the mutated chip
+        expect(getSiblingBadges(newChip)).toHaveLength(1);
+        // Zero 250ms scheduleCelebrationCacheRefresh timers scheduled
+        const refreshTimers = setTimeoutSpy.mock.calls.filter((call) => call[1] === 250);
+        expect(refreshTimers).toHaveLength(0);
+        expect(content.getOAuthCacheStateForTest().hasPendingRefreshTimer).toBe(false);
+
+        // Advance well past refresh delay: zero full-grid scanCelebrationEvents calls on main
+        jest.advanceTimersByTime(500);
+        const fullGridScans = findChipsSpy.mock.calls.filter((call) => call[0] === main);
+        expect(fullGridScans).toHaveLength(0);
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(setSpy).not.toHaveBeenCalled();
+
+        // Removing the chip still prunes its badge without scheduling a cache refresh
+        setTimeoutSpy.mockClear();
+        main.removeChild(newChip);
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [],
+            removedNodes: [newChip],
+          },
+        ]);
+        jest.advanceTimersByTime(500);
+        expect(content.getOAuthCacheStateForTest().hasPendingRefreshTimer).toBe(false);
+        expect(setTimeoutSpy.mock.calls.filter((call) => call[1] === 250)).toHaveLength(0);
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(setSpy).not.toHaveBeenCalled();
+      } finally {
+        findChipsSpy.mockRestore();
+        getSpy.mockRestore();
+        setSpy.mockRestore();
+        setTimeoutSpy.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
+    it('preserves oauth_dated status across SPA [role="main"] swaps with collectCelebrations: false and 0 storage reads', () => {
+      env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuthEvents;
+      content.resetOAuthCacheStateForTest('unknown');
+      content.loadCachedCelebrationsCacheForTest();
+
+      const getSpy = jest.spyOn(env.chrome.storage.local, 'get');
+      const setSpy = jest.spyOn(env.chrome.storage.local, 'set');
+      const stringifySpy = jest.spyOn(JSON, 'stringify');
+
+      try {
+        for (let swap = 0; swap < 3; swap++) {
+          const prevMain = env.document.querySelector('[role="main"]');
+          if (prevMain && prevMain.parentNode) {
+            prevMain.parentNode.removeChild(prevMain);
+          }
+          const nextMain = env.document.createElement('main');
+          nextMain.setAttribute('role', 'main');
+          const chip = env.document.createElement('div');
+          chip.setAttribute('data-eventchip', 'true');
+          chip.setAttribute('data-eventid', `evt-swap-${swap}`);
+          chip.setAttribute('role', 'button');
+          chip.setAttribute('aria-label', `Alex${swap}'s Birthday 🎂, All day, October 15, 2026`);
+          const span = env.document.createElement('span');
+          span.textContent = `Alex${swap}'s Birthday 🎂`;
+          chip.appendChild(span);
+          nextMain.appendChild(chip);
+          env.document.body.appendChild(nextMain);
+
+          content.initCalendarObserver();
+          expect(getSiblingBadges(chip)).toHaveLength(1);
+        }
+
+        expect(content.getOAuthCacheStateForTest()).toEqual({
+          status: 'oauth_dated',
+          hasKnownDatedOAuthCache: true,
+          hasPendingRefreshTimer: false,
+        });
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(setSpy).not.toHaveBeenCalled();
+        expect(stringifySpy).not.toHaveBeenCalled();
+      } finally {
+        getSpy.mockRestore();
+        setSpy.mockRestore();
+        stringifySpy.mockRestore();
+      }
+    });
+
+    it('gates initial scan while startup preload is unknown and runs one debounced fallback collection when preload resolves to dom_fallback', () => {
+      jest.useFakeTimers();
+      const { birthdayChip } = createCalendarGrid();
+      const main = env.document.querySelector('[role="main"]')!;
+      const origGet = env.chrome.storage.local.get;
+      let deferredCallback: ((res: Record<string, any>) => void) | null = null;
+
+      env.chrome.storage.local.get = ((keys: any, cb?: (res: Record<string, any>) => void) => {
+        if (Array.isArray(keys) && keys.includes('autogifter_cached_celebrations') && cb) {
+          deferredCallback = cb;
+          return Promise.resolve({});
+        }
+        return origGet(keys, cb);
+      }) as any;
+
+      try {
+        content.resetOAuthCacheStateForTest('unknown');
+        content.loadCachedCelebrationsCacheForTest();
+        expect(content.getOAuthCacheStateForTest().status).toBe('unknown');
+
+        // Initial observer scan injects badges immediately with collectCelebrations: false while preload is pending
+        const observer = content.initCalendarObserver(main);
+        expect(observer).not.toBeNull();
+        expect(getSiblingBadges(birthdayChip)).toHaveLength(1);
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toBeUndefined();
+
+        // Restore real get so fallback persistence can read/write storage
+        env.chrome.storage.local.get = origGet;
+        expect(deferredCallback).not.toBeNull();
+
+        // Preload resolves with DOM-only/empty cache -> transitions to dom_fallback and schedules 1 debounced pass
+        deferredCallback!({
+          autogifter_cached_celebrations: [
+            {
+              id: 'dom-only-1',
+              recipientName: 'Old',
+              source: 'dom',
+              date: '2026-10-01',
+              dateSource: 'dom_parsed',
+            },
+          ],
+        });
+        expect(content.getOAuthCacheStateForTest()).toEqual({
+          status: 'dom_fallback',
+          hasKnownDatedOAuthCache: false,
+          hasPendingRefreshTimer: true,
+        });
+
+        jest.advanceTimersByTime(250);
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(2);
+        expect(
+          env.chrome.storage._localMap.autogifter_cached_celebrations.map(
+            (c: any) => c.recipientName
+          )
+        ).toContain('Sarah');
+
+        // Subsequent badge mutation in dom_fallback mode continues to update cache
+        const addedChip = env.document.createElement('div');
+        addedChip.setAttribute('data-eventchip', 'true');
+        addedChip.setAttribute('data-eventid', 'evt-fallback-mut-1');
+        addedChip.setAttribute('role', 'button');
+        addedChip.setAttribute('aria-label', "Nora's Birthday 🎂, All day, November 3, 2026");
+        const span = env.document.createElement('span');
+        span.textContent = "Nora's Birthday 🎂";
+        addedChip.appendChild(span);
+        main.appendChild(addedChip);
+
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [addedChip],
+            removedNodes: [],
+          },
+        ]);
+        jest.advanceTimersByTime(500);
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(3);
+      } finally {
+        env.chrome.storage.local.get = origGet;
+        jest.useRealTimers();
+      }
+    });
+
+    it('transitions via chrome.storage.onChanged between oauth_dated and dom_fallback, cancelling pending timers or scheduling one fallback pass', () => {
+      jest.useFakeTimers();
+      createCalendarGrid();
+      const main = env.document.querySelector('[role="main"]')!;
+      env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuthEvents;
+      content.resetOAuthCacheStateForTest('unknown');
+      content.loadCachedCelebrationsCacheForTest();
+
+      const observer = content.initCalendarObserver(main);
+      expect(observer).not.toBeNull();
+      expect(content.getOAuthCacheStateForTest().status).toBe('oauth_dated');
+
+      try {
+        // 1. Clearing dated OAuth cache transitions to dom_fallback and schedules one fallback refresh
+        env.chrome.storage.local.remove(['autogifter_cached_celebrations']);
+        expect(content.getOAuthCacheStateForTest()).toEqual({
+          status: 'dom_fallback',
+          hasKnownDatedOAuthCache: false,
+          hasPendingRefreshTimer: true,
+        });
+
+        jest.advanceTimersByTime(250);
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(2);
+
+        // 2. Writing a dated OAuth cache cancels any pending cacheRefreshTimer and prevents DOM overwrite
+        const mutChip = env.document.createElement('div');
+        mutChip.setAttribute('data-eventchip', 'true');
+        mutChip.setAttribute('data-eventid', 'evt-cancel-timer-1');
+        mutChip.setAttribute('role', 'button');
+        mutChip.setAttribute('aria-label', "Owen's Birthday 🎂, All day, December 4, 2026");
+        const span = env.document.createElement('span');
+        span.textContent = "Owen's Birthday 🎂";
+        mutChip.appendChild(span);
+        main.appendChild(mutChip);
+
+        observer.trigger([
+          {
+            type: 'childList',
+            target: main,
+            addedNodes: [mutChip],
+            removedNodes: [],
+          },
+        ]);
+        // Flush 150ms debounce so the 250ms cacheRefreshTimer is scheduled
+        jest.advanceTimersByTime(150);
+        expect(content.getOAuthCacheStateForTest().hasPendingRefreshTimer).toBe(true);
+
+        // OAuth sync arrives before the 250ms timer fires
+        env.chrome.storage.local.set({ autogifter_cached_celebrations: datedOAuthEvents });
+        expect(content.getOAuthCacheStateForTest()).toEqual({
+          status: 'oauth_dated',
+          hasKnownDatedOAuthCache: true,
+          hasPendingRefreshTimer: false,
+        });
+
+        jest.advanceTimersByTime(500);
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toEqual(
+          datedOAuthEvents
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('preserves explicit scanCelebrationEvents and handleRuntimeMessage scan_calendar results without overwriting dated OAuth cache', () => {
+      createCalendarGrid();
+      const main = env.document.querySelector('[role="main"]')!;
+      env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuthEvents;
+      content.resetOAuthCacheStateForTest('unknown');
+      content.loadCachedCelebrationsCacheForTest();
+
+      const setSpy = jest.spyOn(env.chrome.storage.local, 'set');
+      try {
+        const directScanned = content.scanCelebrationEvents(main);
+        expect(directScanned).toHaveLength(2);
+        expect(directScanned.map((c: any) => c.recipientName)).toContain('Sarah');
+
+        const sendResponse = jest.fn();
+        const handled = content.handleRuntimeMessage({ action: 'scan_calendar' }, {}, sendResponse);
+        expect(handled).toBe(true);
+        expect(sendResponse).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ok: true,
+            count: 2,
+          })
+        );
+        expect(setSpy).not.toHaveBeenCalled();
+        expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toEqual(
+          datedOAuthEvents
+        );
+      } finally {
+        setSpy.mockRestore();
+      }
+    });
+
+    it('benchmark: eliminates full-grid celebration rescans and storage.local.get reads across 200 chips, 10 badge mutations, and 5 SPA view swaps for OAuth users', () => {
+      jest.useFakeTimers({ doNotFake: ['hrtime', 'performance'] });
+      const adapter = (global as any).AutoGifterCalendarDomAdapter;
+      const CHIP_COUNT = 200;
+      const MUTATION_COUNT = 10;
+      const SWAP_COUNT = 5;
+
+      function mount200ChipGrid(viewIndex: number): MockElement {
+        const existingMain = env.document.querySelector('[role="main"]');
+        if (existingMain && existingMain.parentNode) {
+          existingMain.parentNode.removeChild(existingMain);
+        }
+        const main = env.document.createElement('main');
+        main.setAttribute('role', 'main');
+        for (let i = 0; i < CHIP_COUNT; i++) {
+          const chip = env.document.createElement('div');
+          chip.setAttribute('data-eventchip', 'true');
+          chip.setAttribute('data-eventid', `evt-bench-v${viewIndex}-c${i}`);
+          chip.setAttribute('role', 'button');
+          const isCelebration = i % 5 === 0;
+          const title = isCelebration ? `Friend${i}'s Birthday 🎂` : `Project Sync #${i}`;
+          chip.setAttribute('aria-label', `${title}, All day, October ${(i % 28) + 1}, 2026`);
+          const span = env.document.createElement('span');
+          span.textContent = title;
+          chip.appendChild(span);
+          main.appendChild(chip);
+        }
+        env.document.body.appendChild(main);
+        return main;
+      }
+
+      function appendMutationChip(main: MockElement, idx: number, prefix: string): MockElement {
+        const chip = env.document.createElement('div');
+        chip.setAttribute('data-eventchip', 'true');
+        chip.setAttribute('data-eventid', `evt-${prefix}-${idx}`);
+        chip.setAttribute('role', 'button');
+        chip.setAttribute(
+          'aria-label',
+          `Guest${idx}'s Birthday 🎂, All day, November ${(idx % 28) + 1}, 2026`
+        );
+        const span = env.document.createElement('span');
+        span.textContent = `Guest${idx}'s Birthday 🎂`;
+        chip.appendChild(span);
+        main.appendChild(chip);
+        return chip;
+      }
+
+      env.chrome.storage._localMap.autogifter_cached_celebrations = datedOAuthEvents;
+      const findChipsSpy = jest.spyOn(adapter, 'findEventChips');
+      const getSpy = jest.spyOn(env.chrome.storage.local, 'get');
+
+      try {
+        // --- Baseline (pre-fix behavior: reset OAuth cache on each view swap + full-grid scanCelebrationEvents on each mutation) ---
+        findChipsSpy.mockClear();
+        getSpy.mockClear();
+        const baselineStartNs = process.hrtime.bigint();
+        let baselineMain: MockElement = env.document.body;
+        let baselineObserver: any = null;
+        for (let s = 0; s < SWAP_COUNT; s++) {
+          content.resetOAuthCacheStateForTest('dom_fallback');
+          baselineMain = mount200ChipGrid(s);
+          baselineObserver = content.initCalendarObserver(baselineMain);
+        }
+        for (let m = 0; m < MUTATION_COUNT; m++) {
+          const mutChip = appendMutationChip(baselineMain, m, 'base');
+          baselineObserver.trigger([
+            {
+              type: 'childList',
+              target: baselineMain,
+              addedNodes: [mutChip],
+              removedNodes: [],
+            },
+          ]);
+          jest.advanceTimersByTime(150);
+          // Pre-fix flushPendingScans unconditionally ran scanCelebrationEvents(main) after 250ms
+          content.scanCelebrationEvents(baselineMain);
+        }
+        const baselineElapsedMs = Number(process.hrtime.bigint() - baselineStartNs) / 1e6;
+        const baselineFindChipsCalls = findChipsSpy.mock.calls.length;
+        const baselineFullGridFindCalls = findChipsSpy.mock.calls.filter(
+          (call: any[]) =>
+            call[0] && call[0].getAttribute && call[0].getAttribute('role') === 'main'
+        ).length;
+        const baselineStorageGetCalls = getSpy.mock.calls.length;
+
+        // --- Post-fix (preloaded OAuth cache preserved across swaps + mutation refresh gated) ---
+        content.resetOAuthCacheStateForTest('unknown');
+        content.loadCachedCelebrationsCacheForTest();
+        findChipsSpy.mockClear();
+        getSpy.mockClear();
+        const postFixStartNs = process.hrtime.bigint();
+        let postFixMain: MockElement = env.document.body;
+        let postFixObserver: any = null;
+        for (let s = 0; s < SWAP_COUNT; s++) {
+          postFixMain = mount200ChipGrid(s + 100);
+          postFixObserver = content.initCalendarObserver(postFixMain);
+        }
+        for (let m = 0; m < MUTATION_COUNT; m++) {
+          const mutChip = appendMutationChip(postFixMain, m, 'opt');
+          postFixObserver.trigger([
+            {
+              type: 'childList',
+              target: postFixMain,
+              addedNodes: [mutChip],
+              removedNodes: [],
+            },
+          ]);
+          jest.advanceTimersByTime(500);
+        }
+        const postFixElapsedMs = Number(process.hrtime.bigint() - postFixStartNs) / 1e6;
+        const postFixFindChipsCalls = findChipsSpy.mock.calls.length;
+        const postFixFullGridFindCalls = findChipsSpy.mock.calls.filter(
+          (call: any[]) =>
+            call[0] && call[0].getAttribute && call[0].getAttribute('role') === 'main'
+        ).length;
+        const postFixStorageGetCalls = getSpy.mock.calls.length;
+
+        // Record benchmark metrics for regression visibility
+        expect({
+          baselineFindChipsCalls,
+          postFixFindChipsCalls,
+          baselineFullGridFindCalls,
+          postFixFullGridFindCalls,
+          baselineStorageGetCalls,
+          postFixStorageGetCalls,
+          baselineElapsedMs: Number(baselineElapsedMs.toFixed(2)),
+          postFixElapsedMs: Number(postFixElapsedMs.toFixed(2)),
+        }).toMatchObject({
+          baselineFullGridFindCalls: SWAP_COUNT + MUTATION_COUNT,
+          postFixFullGridFindCalls: SWAP_COUNT,
+          baselineStorageGetCalls: SWAP_COUNT,
+          postFixStorageGetCalls: 0,
+        });
+
+        // Strict regression assertions: fail immediately if OAuth gate or swap preservation is removed
+        expect(postFixFindChipsCalls).toBeLessThan(baselineFindChipsCalls);
+        expect(postFixFullGridFindCalls).toBe(SWAP_COUNT);
+        expect(postFixStorageGetCalls).toBe(0);
+        expect(baselineElapsedMs).toBeGreaterThanOrEqual(0);
+        expect(postFixElapsedMs).toBeGreaterThanOrEqual(0);
+        expect(postFixElapsedMs).toBeLessThan(baselineElapsedMs);
+      } finally {
+        findChipsSpy.mockRestore();
+        getSpy.mockRestore();
         jest.useRealTimers();
       }
     });
