@@ -2074,6 +2074,36 @@
       return copy;
     }
 
+    function resolveRecipientDeliveryZip(recipientName, profilesMap) {
+      var key = normalizeRecipientKey(recipientName);
+      if (!key || !profilesMap || typeof profilesMap !== 'object') {
+        return undefined;
+      }
+      var profile = profilesMap[key];
+      if (!profile || typeof profile.deliveryZip !== 'string') {
+        return undefined;
+      }
+      var trimmed = profile.deliveryZip.trim();
+      return trimmed || undefined;
+    }
+
+    function extractCalendarEventDateIso(eventLike) {
+      if (!eventLike || typeof eventLike !== 'object') {
+        return undefined;
+      }
+      var raw =
+        (typeof eventLike.date === 'string' && eventLike.date) ||
+        (eventLike.start && typeof eventLike.start.date === 'string' && eventLike.start.date) ||
+        (eventLike.start &&
+          typeof eventLike.start.dateTime === 'string' &&
+          eventLike.start.dateTime.slice(0, 10)) ||
+        '';
+      var m = String(raw)
+        .trim()
+        .match(/^(\d{4}-\d{2}-\d{2})/);
+      return m ? m[1] : undefined;
+    }
+
     function normalizeRecipientProfilesMap(rawMap) {
       var out = {};
       if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
@@ -5834,7 +5864,11 @@
                 milestoneNumber: cand.milestoneNumber,
                 existingNotes: cand.description,
                 affiliateId: floristAffiliateId,
-                surface: 'cal_desc',
+                surface: 'ext_cal_desc',
+                deliveryDate:
+                  (cand.celebrationEntry && cand.celebrationEntry.date) ||
+                  extractCalendarEventDateIso(cand.item),
+                deliveryZip: resolveRecipientDeliveryZip(cand.rName, recipientProfiles),
               });
 
               var trimmedUpdatedDesc = String(updatedDescription || '').trim();
@@ -6682,7 +6716,12 @@
           milestoneNumber: eventItem.milestoneNumber,
           existingNotes: existingNotes,
           affiliateId: mutationSettings.floristAffiliateId,
-          surface: 'cal_desc',
+          surface: 'ext_cal_desc',
+          deliveryDate: extractCalendarEventDateIso(eventItem),
+          deliveryZip: resolveRecipientDeliveryZip(
+            eventItem.recipientName,
+            enrichRecipientProfiles
+          ),
         });
 
         var giftHistory = await getCelebrationHistory();
@@ -6877,7 +6916,9 @@
           milestoneNumber: eventItem.milestoneNumber,
           existingNotes: typeof eventItem.description === 'string' ? eventItem.description : '',
           affiliateId: mutationSettings.floristAffiliateId,
-          surface: 'cal_desc',
+          surface: 'ext_cal_desc',
+          deliveryDate: dateStr || extractCalendarEventDateIso(eventItem),
+          deliveryZip: resolveRecipientDeliveryZip(eventItem.recipientName, copyRecipientProfiles),
         });
 
         var insertBody = {
@@ -7242,7 +7283,12 @@
           occasionCategory: meta.occasionCategory,
           existingNotes: effectiveNotes,
           affiliateId: affiliateId,
-          surface: 'cal_desc',
+          surface: 'ext_cal_desc',
+          deliveryDate: resolvedDate.startDate,
+          deliveryZip:
+            (typeof data.deliveryZip === 'string' && data.deliveryZip.trim()) ||
+            (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+            undefined,
         };
         if (milestoneMeta && milestoneMeta.milestoneNumber) {
           descOptions.milestoneNumber = milestoneMeta.milestoneNumber;
@@ -7595,7 +7641,12 @@
             milestoneNumber: existing.milestoneNumber,
             existingNotes: cleanUserNotes,
             affiliateId: affiliateId,
-            surface: 'cal_desc',
+            surface: 'ext_cal_desc',
+            deliveryDate: resolvedStartDate || extractCalendarEventDateIso(existing),
+            deliveryZip:
+              (typeof data.deliveryZip === 'string' && data.deliveryZip.trim()) ||
+              (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+              undefined,
           });
         } else {
           nextDescription = cleanUserNotes;
@@ -7770,7 +7821,12 @@
           milestoneNumber: item.milestoneNumber,
           existingNotes: typeof item.description === 'string' ? item.description : '',
           affiliateId: affiliateId || (core && core.FLORIST_ONE_AFFILIATE_ID) || '2026097209',
-          surface: 'cal_desc',
+          surface: 'ext_cal_desc',
+          deliveryDate: startDate || extractCalendarEventDateIso(item),
+          deliveryZip:
+            typeof item.deliveryZip === 'string' && item.deliveryZip.trim()
+              ? item.deliveryZip.trim()
+              : undefined,
         });
       } else if (typeof item.description === 'string' && item.description) {
         resource.description = item.description;
@@ -8045,7 +8101,12 @@
                 milestoneNumber: eventItem.milestoneNumber,
                 existingNotes: prevDesc,
                 affiliateId: mutationSettings.floristAffiliateId,
-                surface: 'cal_desc',
+                surface: 'ext_cal_desc',
+                deliveryDate: extractCalendarEventDateIso(eventItem),
+                deliveryZip:
+                  (typeof eventItem.deliveryZip === 'string' && eventItem.deliveryZip.trim()) ||
+                  (typeof opts.deliveryZip === 'string' && opts.deliveryZip.trim()) ||
+                  undefined,
               });
             }
             previousPatch.description = prevDesc;

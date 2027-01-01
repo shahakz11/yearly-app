@@ -1322,7 +1322,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(fBridged?.start.date).toBe(fmt(fathersDayDate));
     });
 
-    it('tags AddOn sidebar order/browse links with gas_addon sub_id, cal_desc on event descriptions, and honors configured floristAffiliateId', () => {
+    it('tags AddOn sidebar order/browse links with gas_addon sub_id, gas_cal_desc on event descriptions, and honors configured floristAffiliateId', () => {
       MockPropertiesService.getUserProperties().setProperty('floristAffiliateId', '88776655');
 
       const event = MockCalendarAdvancedService.addEvent('primary', {
@@ -1343,11 +1343,11 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         parameters: { calendarId: 'primary', eventId: 'evt_aff_anniv' },
       });
 
-      // Enriched calendar description should use cal_desc surface + configured affiliateId over HTTPS
+      // Enriched calendar description should use gas_cal_desc surface + configured affiliateId over HTTPS
       expect(event.description).not.toContain('http://www.floristone.com');
       expect(event.description).toContain('affiliateid=88776655');
-      expect(event.description).toContain('sub_id=cal_desc__anniversary__slot1');
-      expect(event.description).toContain('sub_id=cal_desc__anniversary__browse');
+      expect(event.description).toContain('sub_id=gas_cal_desc__anniversary__slot1');
+      expect(event.description).toContain('sub_id=gas_cal_desc__anniversary__browse');
 
       // Sidebar bouquet order buttons should use gas_addon surface + slot index
       const floristSection = card.sections.find(
@@ -3631,7 +3631,8 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         reminders: [7, 3],
         locale: '',
         affiliateId: AutoGifterCore.FLORIST_ONE_AFFILIATE_ID,
-        surface: 'cal_desc',
+        surface: 'gas_cal_desc',
+        deliveryDate: '2026-11-15',
       });
 
       MockCalendarAdvancedService.addEvent('primary', {
@@ -10197,6 +10198,56 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       expect(userLock.releaseLockCalls).toBe(1);
       expect(userLock.hasLock()).toBe(false);
       expect(AddOn.getEnrichmentSnapshot('primary', 'evt_snap_lock_1')).not.toBeNull();
+    });
+  });
+
+  describe('Cross-surface attribution & delivery prefill hardening', () => {
+    it('replaces stale sub_id, delivery_date, and zip on GAS reorder links using upcoming celebration date and saved recipient profile zip', () => {
+      AddOn.saveGasRecipientProfile('Elena Vance', { deliveryZip: '90210' });
+      const userProps = MockPropertiesService.getUserProperties().getProperties();
+
+      const reorderUrl = AddOn.buildGasGiftReorderUrl(
+        {
+          recipientName: 'Elena Vance',
+          celebrationType: 'birthday',
+          eventDate: '2026-05-10',
+          giftCode: 'B07',
+          reorderUrl:
+            'https://www.floristone.com/cart.cfm?dcode=B07&source_id=aff&affiliateid=2026097209&sub_id=gas_addon__birthday__slot1&delivery_date=2026-05-10&zip=10001',
+        },
+        AutoGifterCore,
+        {
+          affiliateId: '2026097209',
+          userProps,
+          now: new Date('2027-01-15T12:00:00Z'),
+        }
+      );
+
+      const parsed = new URL(reorderUrl);
+      expect(parsed.searchParams.get('dcode')).toBe('B07');
+      expect(parsed.searchParams.get('sub_id')).toBe('gas_addon__birthday__reorder');
+      expect(parsed.searchParams.get('delivery_date')).toBe('2027-05-10');
+      expect(parsed.searchParams.get('zip')).toBe('90210');
+    });
+
+    it('emits gas_cal_desc with delivery_date and recipient deliveryZip when enriching calendar events', () => {
+      AddOn.saveGasRecipientProfile('Clara', { deliveryZip: '94107' });
+
+      const event = MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_clara_bday_zip',
+        summary: "Clara's Birthday 🎂",
+        description: '',
+        start: { date: '2027-08-20' },
+        end: { date: '2027-08-21' },
+      });
+
+      AddOn.onEnrichCalendarEvent({
+        parameters: { calendarId: 'primary', eventId: 'evt_clara_bday_zip' },
+      });
+
+      expect(event.description).toContain('sub_id=gas_cal_desc__birthday__slot1');
+      expect(event.description).toContain('delivery_date=2027-08-20');
+      expect(event.description).toContain('zip=94107');
     });
   });
 });

@@ -2185,7 +2185,7 @@
               ? normalizeHttpsUrl(
                   core.getFloristOneBrowseUrl({
                     surface: 'ext_popup',
-                    occasion: 'all',
+                    occasion: 'general',
                     slot: 'browse',
                     affiliateId: getConfiguredAffiliateId(core),
                   })
@@ -2954,6 +2954,68 @@
       return '';
     }
 
+    function resolveUpcomingReorderDeliveryDate(entry, core) {
+      var now = new Date();
+      var todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      var entryNameKey = normalizeProfileRecipientKey(entry && entry.recipientName);
+      var entryType = String((entry && entry.celebrationType) || '')
+        .trim()
+        .toLowerCase();
+      var list = Array.isArray(loadedCelebrations) ? loadedCelebrations : [];
+      var bestMatchDate = '';
+      var bestMatchDiff = Infinity;
+      for (var i = 0; i < list.length; i++) {
+        var ev = list[i];
+        if (!ev || !ev.date) continue;
+        var evNameKey = normalizeProfileRecipientKey(ev.recipientName);
+        if (!entryNameKey || evNameKey !== entryNameKey) continue;
+        var evType = String(ev.celebrationType || '')
+          .trim()
+          .toLowerCase();
+        if (entryType && evType && entryType !== evType) continue;
+        var m = String(ev.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!m) continue;
+        var evUtc = Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+        var diff = evUtc - todayUtc;
+        if (diff >= 0 && diff < bestMatchDiff) {
+          bestMatchDiff = diff;
+          bestMatchDate = m[1] + '-' + m[2] + '-' + m[3];
+        }
+      }
+      if (bestMatchDate) {
+        return bestMatchDate;
+      }
+      var rawDate = String((entry && (entry.eventDate || entry.date)) || '').trim();
+      var dm = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!dm) return '';
+      var year = parseInt(dm[1], 10);
+      var month = parseInt(dm[2], 10);
+      var day = parseInt(dm[3], 10);
+      var isLeap = function (y) {
+        return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+      };
+      var eventUtc = Date.UTC(year, month - 1, day);
+      if (eventUtc < todayUtc) {
+        year = now.getFullYear();
+        if (month === 2 && day === 29) {
+          if (!isLeap(year) || Date.UTC(year, 1, 29) < todayUtc) {
+            year += 1;
+            while (!isLeap(year)) year += 1;
+          }
+        } else if (Date.UTC(year, month - 1, day) < todayUtc) {
+          year += 1;
+        }
+      }
+      var pad2 = function (n) {
+        return n < 10 ? '0' + n : String(n);
+      };
+      var candidateIso = String(year) + '-' + pad2(month) + '-' + pad2(day);
+      if (core && typeof core.resolveSafeDeliveryDateIso === 'function') {
+        return core.resolveSafeDeliveryDateIso(candidateIso, { now: now }) || candidateIso;
+      }
+      return candidateIso;
+    }
+
     function buildGiftReorderUrl(entry) {
       var core = getCoreEngine();
       var region = getActiveRegion();
@@ -2968,6 +3030,15 @@
         core && typeof core.FLORIST_ONE_AFFILIATE_ID === 'string'
           ? core.FLORIST_ONE_AFFILIATE_ID
           : '2026097209';
+      var reorderDeliveryDate = resolveUpcomingReorderDeliveryDate(entry, core);
+      var recipientProfile =
+        entry && entry.recipientName ? getLoadedRecipientProfile(entry.recipientName) : null;
+      var reorderDeliveryZip =
+        (entry && typeof entry.deliveryZip === 'string' && entry.deliveryZip.trim()) ||
+        (recipientProfile &&
+          typeof recipientProfile.deliveryZip === 'string' &&
+          recipientProfile.deliveryZip.trim()) ||
+        '';
 
       var safeStoredReorder = sanitizePopupHttpsUrl(entry && entry.reorderUrl, 200);
       if (safeStoredReorder) {
@@ -2982,6 +3053,9 @@
                 surface: 'ext_popup',
                 occasion: occasion,
                 slot: 'reorder',
+                deliveryDate: reorderDeliveryDate || undefined,
+                deliveryZip: reorderDeliveryZip || undefined,
+                region: region,
               }),
               512
             );
@@ -3019,6 +3093,9 @@
             surface: 'ext_popup',
             occasion: occasion,
             slot: 'reorder',
+            deliveryDate: reorderDeliveryDate || undefined,
+            deliveryZip: reorderDeliveryZip || undefined,
+            region: region,
           }),
           512
         );
@@ -6231,12 +6308,13 @@
 
             items.forEach(function (b, index) {
               var slot = 'slot' + (index + 1);
+              var cartOccasion = occasionCategory || celebrationType;
               var rawCartUrl =
                 core && typeof core.getFloristOneCartUrl === 'function'
                   ? core.getFloristOneCartUrl(b.id, {
                       affiliateId: affiliateId,
                       surface: 'ext_popup',
-                      occasion: celebrationType,
+                      occasion: cartOccasion,
                       slot: slot,
                       deliveryDate: deliveryDateForUrls,
                       now: baseNowDate || undefined,
@@ -6247,13 +6325,14 @@
                     ? core.buildGiftUrl(
                         b.id,
                         undefined,
-                        'ext_popup__' + celebrationType + '__' + slot,
+                        'ext_popup__' + cartOccasion + '__' + slot,
                         undefined,
                         affiliateId,
                         undefined,
-                        deliveryDateForUrls
+                        deliveryDateForUrls || validZip
                           ? {
                               deliveryDate: deliveryDateForUrls,
+                              deliveryZip: validZip || undefined,
                               now: baseNowDate || undefined,
                               region: region,
                             }
@@ -6361,7 +6440,7 @@
                   try {
                     telemetry.logOutboundClick({
                       surface: 'ext_popup',
-                      occasion: celebrationType,
+                      occasion: occasionCategory || celebrationType,
                       slot: slot,
                       actionType: 'order',
                       sku: b.id,
@@ -7628,7 +7707,7 @@
                 ? core.getFloristOneCartUrl(defaultGiftCode, {
                     affiliateId: affiliateId,
                     surface: 'ext_popup',
-                    occasion: celebrationType,
+                    occasion: occasionCategory || celebrationType,
                     slot: 'reorder',
                   })
                 : ''
@@ -11045,7 +11124,7 @@
         var headerBrowseUrl = normalizeHttpsUrl(
           core.getFloristOneBrowseUrl({
             surface: 'ext_popup',
-            occasion: 'all',
+            occasion: 'general',
             slot: 'browse',
             affiliateId: getConfiguredAffiliateId(core),
           })
@@ -11062,7 +11141,7 @@
               try {
                 telemetry.logOutboundClick({
                   surface: 'ext_popup',
-                  occasion: 'all',
+                  occasion: 'general',
                   slot: 'browse',
                   actionType: 'browse',
                   sku: null,
