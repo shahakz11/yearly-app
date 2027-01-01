@@ -870,6 +870,77 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
     }
   });
 
+  test('Quiz character key shortcuts (1-4 and A-D) are scoped to #options-container (WCAG 2.2 SC 2.1.4)', async () => {
+    const quizPage = await context.newPage();
+    try {
+      await quizPage.goto(`http://127.0.0.1:${docsPort}/quiz/index.html`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const declineBtn = quizPage.locator('#yearly-consent-decline');
+      if (await declineBtn.isVisible().catch(() => false)) {
+        await declineBtn.click();
+      }
+
+      await quizPage.locator('#btn-start-quiz').click();
+      await expect(quizPage.locator('#screen-questions')).toBeVisible();
+
+      const questionTitle = quizPage.locator('#question-title');
+      const nextBtn = quizPage.locator('#btn-next-question');
+      const opt0 = quizPage.locator('#quiz-q1-opt-0');
+      const opt1 = quizPage.locator('#quiz-q1-opt-1');
+      const checkedRadios = quizPage.locator('#options-container input[type="radio"]:checked');
+
+      await questionTitle.focus();
+      await expect(questionTitle).toBeFocused();
+
+      // Pressing bare 'a' or '1' on #question-title must not steal focus or select an option
+      await quizPage.keyboard.press('a');
+      await expect(questionTitle).toBeFocused();
+      await expect(checkedRadios).toHaveCount(0);
+
+      await quizPage.keyboard.press('1');
+      await expect(questionTitle).toBeFocused();
+      await expect(checkedRadios).toHaveCount(0);
+
+      // Focus inside #options-container: pressing '2' selects and focuses #quiz-q1-opt-1
+      await opt0.focus();
+      await expect(opt0).toBeFocused();
+      await quizPage.keyboard.press('2');
+      await expect(opt1).toBeChecked();
+      await expect(opt1).toBeFocused();
+
+      // Pressing 'a' then 'b' inside #options-container selects and focuses the matching radio
+      await quizPage.keyboard.press('a');
+      await expect(opt0).toBeChecked();
+      await expect(opt0).toBeFocused();
+
+      await quizPage.keyboard.press('b');
+      await expect(opt1).toBeChecked();
+      await expect(opt1).toBeFocused();
+
+      // Select option 0 so pressing 'b' or '2' on #btn-next-question tests both focus and checked state
+      await quizPage.keyboard.press('1');
+      await expect(opt0).toBeChecked();
+      await expect(nextBtn).toBeEnabled();
+
+      // Pressing bare 'b' or '2' on #btn-next-question must not steal focus or change checked radio
+      await nextBtn.focus();
+      await expect(nextBtn).toBeFocused();
+
+      await quizPage.keyboard.press('b');
+      await expect(nextBtn).toBeFocused();
+      await expect(opt0).toBeChecked();
+      await expect(opt1).not.toBeChecked();
+
+      await quizPage.keyboard.press('2');
+      await expect(nextBtn).toBeFocused();
+      await expect(opt0).toBeChecked();
+      await expect(opt1).not.toBeChecked();
+    } finally {
+      await quizPage.close();
+    }
+  });
+
   test('Full-tab upload mode (?view=import-csv and ?view=restore-backup) passes WCAG 2.2 AA in light and dark themes', async () => {
     for (const theme of ['light', 'dark'] as const) {
       for (const view of ['import-csv', 'restore-backup'] as const) {
