@@ -7921,6 +7921,39 @@
       }
     }
 
+    async function handleExportBackupIcs() {
+      var btn = document.getElementById('exportBackupIcsBtn');
+      if (btn) btn.disabled = true;
+      setDataBackupFeedback('', '');
+      try {
+        var storage = getStorage();
+        if (!storage || typeof storage.exportCelebrationsIcs !== 'function') {
+          setDataBackupFeedback('error', 'ICS export is unavailable.');
+          return;
+        }
+        var icsStr = await storage.exportCelebrationsIcs({
+          celebrations: loadedCelebrations,
+        });
+        var filename = 'yearly-celebrations-' + new Date().toISOString().slice(0, 10) + '.ics';
+        triggerLocalFileDownload(icsStr, filename, 'text/calendar;charset=utf-8');
+        var eventCount = (String(icsStr || '').match(/BEGIN:VEVENT/g) || []).length;
+        setDataBackupFeedback(
+          'success',
+          eventCount > 0
+            ? '✓ Celebrations calendar exported to ' + filename + '.'
+            : '✓ Celebrations calendar exported to ' + filename + ' (0 events).'
+        );
+      } catch (err) {
+        console.warn('ICS backup export error:', err);
+        setDataBackupFeedback(
+          'error',
+          'Failed to export ICS: ' + ((err && err.message) || String(err))
+        );
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     function handleCancelRestoreBackup() {
       pendingRestoreBackupRaw = null;
       var previewEl = document.getElementById('restoreBackupPreview');
@@ -8364,6 +8397,14 @@
         exportBackupCsvBtn.dataset.backupCsvBound = 'true';
         exportBackupCsvBtn.addEventListener('click', function () {
           handleExportBackupCsv();
+        });
+      }
+
+      var exportBackupIcsBtn = document.getElementById('exportBackupIcsBtn');
+      if (exportBackupIcsBtn && !exportBackupIcsBtn.dataset.backupIcsBound) {
+        exportBackupIcsBtn.dataset.backupIcsBound = 'true';
+        exportBackupIcsBtn.addEventListener('click', function () {
+          handleExportBackupIcs();
         });
       }
 
@@ -10657,6 +10698,7 @@
       refreshDataBackupSection: refreshDataBackupSection,
       handleExportBackupJson: handleExportBackupJson,
       handleExportBackupCsv: handleExportBackupCsv,
+      handleExportBackupIcs: handleExportBackupIcs,
       handleRestoreBackupFileContent: handleRestoreBackupFileContent,
       handleConfirmRestoreBackup: handleConfirmRestoreBackup,
       handleCancelRestoreBackup: handleCancelRestoreBackup,
