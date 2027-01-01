@@ -36,10 +36,12 @@
     var DEFAULT_LIVE_REGION_ID = 'autogifter-a11y-live-region';
     var DEFAULT_LIVE_REGION_CLASS = 'sr-only autogifter-sr-only';
     var DEFAULT_DEBOUNCE_MS = 300;
+    var validationErrorIdCounter = 0;
     var pendingHandles = typeof WeakMap === 'function' ? new WeakMap() : null;
 
     function isElementFocusable(el) {
       if (!el || typeof el.focus !== 'function') return false;
+      if (el.isConnected === false) return false;
       if (el.disabled === true) return false;
       if (el.hidden === true) return false;
       if (typeof el.getAttribute === 'function') {
@@ -123,6 +125,229 @@
         return target;
       }
       return null;
+    }
+
+    function focusElement(el, preventScroll) {
+      if (!el || typeof el.focus !== 'function') return false;
+      try {
+        if (preventScroll) {
+          el.focus({ preventScroll: true });
+        } else {
+          el.focus();
+        }
+        return true;
+      } catch (_) {
+        try {
+          el.focus();
+          return true;
+        } catch (_fallbackErr) {
+          return false;
+        }
+      }
+    }
+
+    function resolveFocusCandidate(candidate, rootNode) {
+      if (!candidate) return null;
+      if (typeof candidate === 'function') {
+        try {
+          return resolveFocusCandidate(candidate(rootNode), rootNode);
+        } catch (_) {
+          return null;
+        }
+      }
+      if (typeof candidate === 'string') {
+        var selector = candidate.trim();
+        if (!selector) return null;
+        var queryRoot = rootNode || (typeof document !== 'undefined' ? document : null);
+        if (queryRoot && typeof queryRoot.querySelector === 'function') {
+          try {
+            return queryRoot.querySelector(selector);
+          } catch (_) {
+            return null;
+          }
+        }
+        return null;
+      }
+      return candidate;
+    }
+
+    function restoreFocusAfterRender(options) {
+      if (!options || typeof options !== 'object') return null;
+      var rootNode =
+        options.rootNode || options.root || (typeof document !== 'undefined' ? document : null);
+      var preventScroll = Boolean(options.preventScroll);
+      var candidates = [];
+      if (Array.isArray(options.candidates)) {
+        candidates = options.candidates;
+      } else if (options.candidates !== undefined && options.candidates !== null) {
+        candidates = [options.candidates];
+      }
+
+      for (var i = 0; i < candidates.length; i++) {
+        var candidateEl = resolveFocusCandidate(candidates[i], rootNode);
+        if (isElementFocusable(candidateEl)) {
+          focusElement(candidateEl, preventScroll);
+          return candidateEl;
+        }
+      }
+
+      if (options.fallback !== undefined && options.fallback !== null) {
+        var fallbackRoot = options.fallbackRoot || rootNode;
+        var fallbackEl = resolveFocusCandidate(options.fallback, fallbackRoot);
+        if (isElementFocusable(fallbackEl)) {
+          focusElement(fallbackEl, preventScroll);
+          return fallbackEl;
+        }
+      }
+
+      return null;
+    }
+
+    function toInputList(inputEl) {
+      if (!inputEl) return [];
+      if (Array.isArray(inputEl)) {
+        var out = [];
+        for (var i = 0; i < inputEl.length; i++) {
+          if (inputEl[i]) out.push(inputEl[i]);
+        }
+        return out;
+      }
+      return [inputEl];
+    }
+
+    function addDescribedByToken(el, tokenId) {
+      if (!el || !tokenId || typeof el.setAttribute !== 'function') return;
+      var existing =
+        typeof el.getAttribute === 'function' ? el.getAttribute('aria-describedby') || '' : '';
+      var tokens = existing
+        .trim()
+        .split(/\s+/)
+        .filter(function (t) {
+          return Boolean(t);
+        });
+      if (tokens.indexOf(tokenId) === -1) {
+        tokens.push(tokenId);
+      }
+      el.setAttribute('aria-describedby', tokens.join(' '));
+    }
+
+    function removeDescribedByToken(el, tokenId) {
+      if (!el || !tokenId || typeof el.getAttribute !== 'function') return;
+      var existing = el.getAttribute('aria-describedby') || '';
+      if (!existing) return;
+      var tokens = existing
+        .trim()
+        .split(/\s+/)
+        .filter(function (t) {
+          return Boolean(t) && t !== tokenId;
+        });
+      if (tokens.length > 0) {
+        if (typeof el.setAttribute === 'function') {
+          el.setAttribute('aria-describedby', tokens.join(' '));
+        }
+      } else if (typeof el.removeAttribute === 'function') {
+        el.removeAttribute('aria-describedby');
+      }
+    }
+
+    function setFieldValidationError(inputEl, errorEl, message, options) {
+      var opts = options && typeof options === 'object' ? options : {};
+      var inputs = toInputList(inputEl);
+      var text = normalizeMessage(message);
+      var errorId = '';
+
+      if (errorEl) {
+        if (!errorEl.id) {
+          var preferredId =
+            typeof opts.errorId === 'string' && opts.errorId.trim()
+              ? opts.errorId.trim()
+              : inputs[0] && inputs[0].id
+                ? inputs[0].id + '-error'
+                : 'autogifter-field-error-' + ++validationErrorIdCounter;
+          errorEl.id = preferredId;
+        }
+        errorId = errorEl.id;
+        if (typeof errorEl.setAttribute === 'function') {
+          errorEl.setAttribute('id', errorId);
+          if (opts.role !== null && (!errorEl.getAttribute || !errorEl.getAttribute('role'))) {
+            errorEl.setAttribute(
+              'role',
+              typeof opts.role === 'string' && opts.role.trim() ? opts.role.trim() : 'alert'
+            );
+          }
+        }
+        errorEl.textContent = text;
+        if (errorEl.classList && typeof errorEl.classList.remove === 'function') {
+          if (typeof opts.hiddenClass === 'string' && opts.hiddenClass.trim()) {
+            errorEl.classList.remove(opts.hiddenClass.trim());
+          } else {
+            errorEl.classList.remove('hidden');
+            errorEl.classList.remove('autogifter-panel-hidden');
+          }
+        }
+        if (errorEl.hidden === true) {
+          errorEl.hidden = false;
+        }
+        if (typeof errorEl.removeAttribute === 'function') {
+          errorEl.removeAttribute('hidden');
+        }
+      }
+
+      for (var i = 0; i < inputs.length; i++) {
+        var inp = inputs[i];
+        if (typeof inp.setAttribute === 'function') {
+          inp.setAttribute('aria-invalid', 'true');
+        }
+        if (errorId) {
+          addDescribedByToken(inp, errorId);
+        }
+      }
+
+      var focusedEl = null;
+      if (opts.focus !== false) {
+        for (var j = 0; j < inputs.length; j++) {
+          if (isElementFocusable(inputs[j])) {
+            focusElement(inputs[j], Boolean(opts.preventScroll));
+            focusedEl = inputs[j];
+            break;
+          }
+        }
+      }
+
+      return {
+        errorId: errorId,
+        focusedEl: focusedEl,
+      };
+    }
+
+    function clearFieldValidationError(inputEl, errorEl, options) {
+      var opts = options && typeof options === 'object' ? options : {};
+      var inputs = toInputList(inputEl);
+      var errorId =
+        (errorEl && errorEl.id) || (typeof opts.errorId === 'string' ? opts.errorId.trim() : '');
+
+      for (var i = 0; i < inputs.length; i++) {
+        var inp = inputs[i];
+        if (typeof inp.removeAttribute === 'function') {
+          inp.removeAttribute('aria-invalid');
+        }
+        if (errorId) {
+          removeDescribedByToken(inp, errorId);
+        }
+      }
+
+      if (errorEl && opts.hideError !== false) {
+        errorEl.textContent = '';
+        if (errorEl.classList && typeof errorEl.classList.add === 'function') {
+          var hiddenCls =
+            typeof opts.hiddenClass === 'string' && opts.hiddenClass.trim()
+              ? opts.hiddenClass.trim()
+              : 'hidden';
+          errorEl.classList.add(hiddenCls);
+        }
+      }
+
+      return true;
     }
 
     function cancelPendingAnnouncement(region) {
@@ -311,6 +536,9 @@
       isElementFocusable: isElementFocusable,
       resolveTagFocusTarget: resolveTagFocusTarget,
       restoreTagFocus: restoreTagFocus,
+      restoreFocusAfterRender: restoreFocusAfterRender,
+      setFieldValidationError: setFieldValidationError,
+      clearFieldValidationError: clearFieldValidationError,
       ensureLiveRegion: ensureLiveRegion,
       announcePolite: announcePolite,
       createDebouncedAnnouncer: createDebouncedAnnouncer,

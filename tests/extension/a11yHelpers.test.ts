@@ -384,4 +384,189 @@ describe('Shared Accessibility Helpers (extension/shared/a11yHelpers.js)', () =>
       expect(A11yHelpers.buildLabelInName(null, undefined)).toBe('');
     });
   });
+
+  describe('restoreFocusAfterRender', () => {
+    it('focuses the first focusable candidate in document order and skips hidden, disabled, and detached nodes', () => {
+      const hiddenBtn = env.document.createElement('button');
+      hiddenBtn.className = 'candidate-hidden hidden';
+      hiddenBtn.focus = jest.fn();
+
+      const disabledBtn = env.document.createElement('button');
+      disabledBtn.className = 'candidate-disabled';
+      disabledBtn.disabled = true;
+      disabledBtn.focus = jest.fn();
+
+      const detachedBtn = env.document.createElement('button');
+      detachedBtn.className = 'candidate-detached';
+      (detachedBtn as any).isConnected = false;
+      detachedBtn.focus = jest.fn();
+
+      const validBtn = env.document.createElement('button');
+      validBtn.className = 'candidate-valid';
+      validBtn.focus = jest.fn(() => {
+        (env.document as any).activeElement = validBtn;
+      });
+
+      const fallbackBtn = env.document.createElement('button');
+      fallbackBtn.className = 'candidate-fallback';
+      fallbackBtn.focus = jest.fn();
+
+      env.document.body.appendChild(hiddenBtn);
+      env.document.body.appendChild(disabledBtn);
+      env.document.body.appendChild(validBtn);
+      env.document.body.appendChild(fallbackBtn);
+
+      const focused = A11yHelpers.restoreFocusAfterRender({
+        rootNode: env.document,
+        candidates: [
+          '.does-not-exist',
+          '.candidate-hidden',
+          '.candidate-disabled',
+          detachedBtn,
+          () => '.candidate-valid',
+        ],
+        fallback: fallbackBtn,
+      });
+
+      expect(focused).toBe(validBtn);
+      expect(validBtn.focus).toHaveBeenCalledTimes(1);
+      expect(hiddenBtn.focus).not.toHaveBeenCalled();
+      expect(disabledBtn.focus).not.toHaveBeenCalled();
+      expect(detachedBtn.focus).not.toHaveBeenCalled();
+      expect(fallbackBtn.focus).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the fallback selector or element when no candidate is focusable', () => {
+      const fallbackBtn = env.document.createElement('button');
+      fallbackBtn.id = 'fallback-control';
+      fallbackBtn.focus = jest.fn();
+      env.document.body.appendChild(fallbackBtn);
+
+      const focused = A11yHelpers.restoreFocusAfterRender({
+        rootNode: env.document,
+        candidates: ['.missing-a', '[[[invalid-selector'],
+        fallback: '#fallback-control',
+        preventScroll: true,
+      });
+
+      expect(focused).toBe(fallbackBtn);
+      expect(fallbackBtn.focus).toHaveBeenCalledWith({ preventScroll: true });
+    });
+
+    it('queries ShadowRoot candidates without leaking into light document', () => {
+      const lightBtn = env.document.createElement('button');
+      lightBtn.className = 'modal-pill';
+      lightBtn.focus = jest.fn();
+      env.document.body.appendChild(lightBtn);
+
+      const host = env.document.createElement('div');
+      env.document.body.appendChild(host);
+      const shadowRoot = host.attachShadow({ mode: 'open' });
+
+      const shadowPill = env.document.createElement('button');
+      shadowPill.className = 'modal-pill';
+      shadowPill.focus = jest.fn(() => {
+        (shadowRoot as any).activeElement = shadowPill;
+      });
+      shadowRoot.appendChild(shadowPill);
+
+      const focused = A11yHelpers.restoreFocusAfterRender({
+        rootNode: shadowRoot,
+        candidates: ['.modal-pill'],
+        fallback: lightBtn,
+      });
+
+      expect(focused).toBe(shadowPill);
+      expect(shadowPill.focus).toHaveBeenCalledTimes(1);
+      expect(lightBtn.focus).not.toHaveBeenCalled();
+
+      // Missing selector inside ShadowRoot must not match light DOM elements
+      const onlyLightBtn = env.document.createElement('button');
+      onlyLightBtn.className = 'light-only';
+      onlyLightBtn.focus = jest.fn();
+      env.document.body.appendChild(onlyLightBtn);
+
+      const noneFocused = A11yHelpers.restoreFocusAfterRender({
+        rootNode: shadowRoot,
+        candidates: ['.light-only'],
+      });
+      expect(noneFocused).toBeNull();
+      expect(onlyLightBtn.focus).not.toHaveBeenCalled();
+    });
+
+    it('returns null safely for invalid options or when no target is focusable', () => {
+      expect(A11yHelpers.restoreFocusAfterRender(null)).toBeNull();
+      expect(A11yHelpers.restoreFocusAfterRender({ candidates: [] })).toBeNull();
+    });
+  });
+
+  describe('setFieldValidationError & clearFieldValidationError', () => {
+    it('assigns a stable error ID, links aria-invalid and aria-describedby, reveals error, and focuses input', () => {
+      const input = env.document.createElement('input');
+      input.id = 'edit-recipient-name';
+      input.setAttribute('aria-describedby', 'recipient-hint');
+      input.focus = jest.fn(() => {
+        (env.document as any).activeElement = input;
+      });
+
+      const errorEl = env.document.createElement('div');
+      errorEl.className = 'inline-edit-feedback hidden';
+
+      env.document.body.appendChild(input);
+      env.document.body.appendChild(errorEl);
+
+      const res = A11yHelpers.setFieldValidationError(
+        input,
+        errorEl,
+        'Recipient name is required.'
+      );
+
+      expect(res.errorId).toBe('edit-recipient-name-error');
+      expect(res.focusedEl).toBe(input);
+      expect(errorEl.id).toBe('edit-recipient-name-error');
+      expect(errorEl.getAttribute('role')).toBe('alert');
+      expect(errorEl.textContent).toBe('Recipient name is required.');
+      expect(errorEl.classList.contains('hidden')).toBe(false);
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toBe(
+        'recipient-hint edit-recipient-name-error'
+      );
+      expect(input.focus).toHaveBeenCalledTimes(1);
+
+      // Clearing removes aria-invalid and only the error ID, preserving recipient-hint
+      A11yHelpers.clearFieldValidationError(input, errorEl);
+      expect(input.getAttribute('aria-invalid')).toBeNull();
+      expect(input.getAttribute('aria-describedby')).toBe('recipient-hint');
+      expect(errorEl.textContent).toBe('');
+      expect(errorEl.classList.contains('hidden')).toBe(true);
+    });
+
+    it('supports custom errorId, Shadow DOM hiddenClass, focus: false, and full aria-describedby cleanup', () => {
+      const selectEl = env.document.createElement('select');
+      selectEl.focus = jest.fn();
+
+      const errBox = env.document.createElement('div');
+      errBox.className = 'autogifter-modal-edit-error autogifter-panel-hidden';
+
+      A11yHelpers.setFieldValidationError(selectEl, errBox, 'Invalid calendar date.', {
+        errorId: 'autogifter-modal-edit-error',
+        hiddenClass: 'autogifter-panel-hidden',
+        focus: false,
+      });
+
+      expect(errBox.id).toBe('autogifter-modal-edit-error');
+      expect(errBox.classList.contains('autogifter-panel-hidden')).toBe(false);
+      expect(selectEl.getAttribute('aria-invalid')).toBe('true');
+      expect(selectEl.getAttribute('aria-describedby')).toBe('autogifter-modal-edit-error');
+      expect(selectEl.focus).not.toHaveBeenCalled();
+
+      A11yHelpers.clearFieldValidationError(selectEl, errBox, {
+        hiddenClass: 'autogifter-panel-hidden',
+      });
+
+      expect(selectEl.getAttribute('aria-invalid')).toBeNull();
+      expect(selectEl.getAttribute('aria-describedby')).toBeNull();
+      expect(errBox.classList.contains('autogifter-panel-hidden')).toBe(true);
+    });
+  });
 });
