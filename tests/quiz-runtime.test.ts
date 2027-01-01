@@ -1410,4 +1410,194 @@ describe('Milestone Memory Quiz runtime VM/DOM behavior', () => {
       }
     });
   });
+
+  describe('attributed quiz load and completion anchor decoration budgets', () => {
+    it('runs 1 full-document a[href] scan on attributed docs/quiz/index.html load and 0 full-document scans on quiz completion while preserving attribution and quiz_tier context', () => {
+      const analyticsCode = fs.readFileSync(
+        path.join(ROOT_DIR, 'docs', 'assets', 'analytics.js'),
+        'utf8'
+      );
+      const installCtaCode = fs.readFileSync(INSTALL_CTA_JS_PATH, 'utf8');
+      const quizCode = fs.readFileSync(QUIZ_JS_PATH, 'utf8');
+      const quizHtml = fs.readFileSync(QUIZ_HTML_PATH, 'utf8');
+
+      const anchors: MockDomElement[] = [];
+      const slots: MockDomElement[] = [];
+      const singles: MockDomElement[] = [];
+      const anchorRegex = /<a\b([^>]*)>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = anchorRegex.exec(quizHtml)) !== null) {
+        const attrs: Record<string, string> = {};
+        const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+        let attrMatch: RegExpExecArray | null;
+        while ((attrMatch = attrRe.exec(match[1])) !== null) {
+          attrs[attrMatch[1]] = attrMatch[2] !== undefined ? attrMatch[2] : '';
+        }
+        if (Object.prototype.hasOwnProperty.call(attrs, 'href')) {
+          const el = new MockDomElement('a', attrs);
+          anchors.push(el);
+          const role = el.getAttribute('data-install-role');
+          if (role === 'primary' || role === 'secondary') {
+            const slot = new MockDomElement('div', {
+              'data-install-slot': el.getAttribute('data-cta-location') || 'slot',
+            });
+            slot.appendChild(el);
+            slots.push(slot);
+          } else if (role === 'single') {
+            singles.push(el);
+          }
+        }
+      }
+
+      const elementsById = new Map<string, MockDomElement>();
+      const getOrCreateById = (id: string): MockDomElement => {
+        if (!elementsById.has(id)) {
+          elementsById.set(id, new MockDomElement('div', { id }));
+        }
+        return elementsById.get(id)!;
+      };
+
+      let fullDocScans = 0;
+      let urlParses = 0;
+      const sessionMap = new Map<string, string>();
+      const winListeners: Record<string, Array<() => void>> = {};
+      const queuedTimers = new Map<number, () => void>();
+      let nextTimerId = 1;
+
+      const CountingURL = function (input: string, base?: string) {
+        urlParses += 1;
+        return new URL(input, base);
+      };
+
+      const mockDocument: Record<string, unknown> = {
+        readyState: 'interactive',
+        currentScript: null,
+        documentElement: new MockDomElement('html'),
+        body: new MockDomElement('body'),
+        head: { appendChild: () => {} },
+        getElementsByTagName: () => [{ appendChild: () => {} }],
+        getElementById: (id: string) => getOrCreateById(id),
+        createElement: (tag: string) => new MockDomElement(tag),
+        createTextNode: (text: string) => ({ textContent: text }),
+        querySelector: () => null,
+        querySelectorAll: (selector: string) => {
+          if (selector === 'a[href]') {
+            fullDocScans += 1;
+            return anchors;
+          }
+          if (selector === '[data-install-slot]') return slots;
+          if (selector === '[data-install-role="single"]') return singles;
+          return [];
+        },
+        addEventListener: () => {},
+      };
+
+      const mockNavigator = {
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      };
+
+      const mockWindow: Record<string, unknown> = {
+        YEARLY_GWM_APPROVED: true,
+        location: new URL(
+          'https://yearly.click/quiz/?utm_source=google&utm_medium=cpc&utm_campaign=quiz_perf&gclid=gclid_quiz'
+        ),
+        navigator: mockNavigator,
+        sessionStorage: {
+          getItem: (k: string) => (sessionMap.has(k) ? sessionMap.get(k)! : null),
+          setItem: (k: string, v: string) => sessionMap.set(k, String(v)),
+          removeItem: (k: string) => sessionMap.delete(k),
+        },
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        addEventListener: (type: string, cb: () => void) => {
+          if (!winListeners[type]) winListeners[type] = [];
+          winListeners[type].push(cb);
+        },
+        matchMedia: (query: string) => ({
+          matches: query.includes('prefers-reduced-motion'),
+          addEventListener: () => {},
+          addListener: () => {},
+        }),
+        scrollY: 0,
+        scrollTo: () => {},
+        Intl,
+        URL: CountingURL,
+        URLSearchParams,
+        WeakMap,
+      };
+      mockWindow.window = mockWindow;
+      mockWindow.document = mockDocument;
+
+      const context = vm.createContext({
+        window: mockWindow,
+        document: mockDocument,
+        navigator: mockNavigator,
+        URL: CountingURL,
+        URLSearchParams,
+        Intl,
+        WeakMap,
+        console,
+        setTimeout: (fn: () => void) => {
+          const id = nextTimerId++;
+          queuedTimers.set(id, fn);
+          return id;
+        },
+        clearTimeout: (id: number) => {
+          queuedTimers.delete(id);
+        },
+      });
+
+      vm.runInContext(analyticsCode, context);
+      vm.runInContext(installCtaCode, context);
+      vm.runInContext(quizCode, context);
+      for (const cb of winListeners.load || []) cb();
+
+      const loadScans = fullDocScans;
+      const loadParses = urlParses;
+
+      // Baseline was 6 full-document load passes (354+ URL parses) -> now 1 pass (59 initial + only rewritten CTA anchors)
+      expect(loadScans).toBe(1);
+      expect(loadParses).toBeLessThan(80);
+
+      const analyticsApi = mockWindow.YearlyAnalytics as {
+        getContext: () => Record<string, unknown>;
+      };
+      expect(analyticsApi.getContext().quiz_tier).toBe('pre_result');
+
+      // Complete all 6 quiz questions and measure completion passes
+      getOrCreateById('btn-start-quiz').click();
+      const optionsContainer = getOrCreateById('options-container');
+      const btnNext = getOrCreateById('btn-next-question');
+      for (let q = 0; q < 6; q++) {
+        const radios = optionsContainer.querySelectorAll('input[type="radio"]');
+        const targetRadio = radios[0] || null;
+        expect(targetRadio).not.toBeNull();
+        targetRadio!.checked = true;
+        targetRadio!.dispatchEvent('change');
+        btnNext.click();
+        for (const [id, fn] of Array.from(queuedTimers.entries())) {
+          queuedTimers.delete(id);
+          fn();
+        }
+      }
+
+      const completionScans = fullDocScans - loadScans;
+      const completionParses = urlParses - loadParses;
+
+      // Baseline was 2+ full-document completion passes (118+ URL parses) -> now 0 full-document scans
+      expect(completionScans).toBe(0);
+      // Only newly created FloristOne links (3) + handoff URLs are parsed
+      expect(completionParses).toBeLessThan(15);
+      expect(analyticsApi.getContext().quiz_tier).toBe('master');
+
+      // Verify newly created FloristOne bouquet strip links were still decorated via scoped target
+      const strip = getOrCreateById('result-gifting-bouquet-strip');
+      const floristLinks = strip.querySelectorAll('a[href]');
+      expect(floristLinks).toHaveLength(3);
+      for (const link of floristLinks) {
+        const subId = new URL(link.getAttribute('href') || '').searchParams.get('sub_id') || '';
+        expect(subId).toContain('__src_google__cmp_quiz_perf');
+      }
+    });
+  });
 });

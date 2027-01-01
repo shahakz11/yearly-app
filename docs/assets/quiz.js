@@ -648,10 +648,10 @@
     let deviceContext = detectDeviceContext();
 
     function applyDeviceAwareCtas() {
-      if (
-        window.YearlyInstallCta &&
-        typeof window.YearlyInstallCta.applyAdaptiveCtas === 'function'
-      ) {
+      const installCta = window.YearlyInstallCta;
+      if (installCta && installCta._initialized && typeof installCta.getPlatform === 'function') {
+        deviceContext = installCta.getPlatform();
+      } else if (installCta && typeof installCta.applyAdaptiveCtas === 'function') {
         deviceContext = window.YearlyInstallCta.applyAdaptiveCtas();
       } else {
         deviceContext = detectDeviceContext();
@@ -677,7 +677,6 @@
           device_type: deviceContext.platform,
           quiz_tier: currentTierKey || 'pre_result',
         });
-        window.YearlyAnalytics.decorateLinks();
       }
     }
 
@@ -1525,6 +1524,7 @@
             : 'FloristOne delivers hand-arranged flowers and balloons across the US and Canada. Shopping internationally or prefer a non-floral gift? Use Yearly calendar reminders to plan local gifts ahead of time.';
       }
 
+      const createdLinks = [];
       strip.textContent = '';
       config.items.forEach((item, idx) => {
         const slotNum = idx + 1;
@@ -1588,13 +1588,18 @@
         link.appendChild(ctaLabel);
         link.appendChild(arrow);
 
+        createdLinks.push(link);
         article.appendChild(topWrap);
         article.appendChild(link);
         strip.appendChild(article);
       });
 
-      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.decorateLinks === 'function') {
-        window.YearlyAnalytics.decorateLinks();
+      if (
+        createdLinks.length > 0 &&
+        window.YearlyAnalytics &&
+        typeof window.YearlyAnalytics.decorateLinks === 'function'
+      ) {
+        window.YearlyAnalytics.decorateLinks(createdLinks);
       }
     }
 
