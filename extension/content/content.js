@@ -3399,6 +3399,16 @@
         '.autogifter-policy-dot.scope { background: #10b981; }',
         '.autogifter-policy-dot.cutoff { background: var(--ag-accent); }',
         '.autogifter-policy-dot.warning { background: #f59e0b; }',
+        '.autogifter-delivery-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }',
+        '.autogifter-delivery-date-input { flex: 1 1 130px; min-width: 120px; height: 28px; padding: 2px 8px; border-radius: 7px; border: 1px solid var(--ag-border-strong, var(--ag-border)); background: var(--ag-modal-bg); color: var(--ag-text-primary); font-family: inherit; font-size: 11.5px; font-variant-numeric: tabular-nums; }',
+        '.autogifter-delivery-date-input:focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 1px; border-color: var(--ag-accent); }',
+        '.autogifter-delivery-shift-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }',
+        '.autogifter-delivery-shift-chip { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--ag-border-strong, var(--ag-border)); background: var(--ag-modal-bg); color: var(--ag-text-primary); font-family: inherit; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }',
+        '.autogifter-delivery-shift-chip:hover { background: var(--ag-surface-low); }',
+        '.autogifter-delivery-shift-chip.active { background: var(--ag-cta-bg, #e11d48); border-color: var(--ag-cta-bg, #e11d48); color: var(--ag-cta-text, #ffffff); }',
+        '.autogifter-delivery-shift-chip:focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 1px; }',
+        '.autogifter-policy-countdown { font-size: 11px; font-weight: 600; color: var(--ag-accent-text, #be123c); font-variant-numeric: tabular-nums; margin-top: 1px; }',
+        '.autogifter-panel-hidden { display: none !important; }',
         '.autogifter-region-notice { flex-shrink: 0; margin-bottom: 10px; padding: 7px 10px; border-radius: 8px; background: var(--ag-notice-bg); border: 1px solid var(--ag-notice-border); color: var(--ag-notice-text); font-size: 11.5px; font-weight: 600; }',
         '.autogifter-region-notice.warning { background: var(--ag-warning-bg); border-color: var(--ag-warning-border); color: var(--ag-warning-text); }',
         /* Featured Hero Card */
@@ -3790,12 +3800,33 @@
         eventDate: eventDateParam,
       });
 
-      function getModalDeliveryPolicy() {
+      var modalEvaluatedAtMs = Date.now();
+      var baseModalNowDate =
+        nowParam instanceof Date && !isNaN(nowParam.getTime())
+          ? nowParam
+          : nowParam !== undefined && nowParam !== null && nowParam !== ''
+            ? new Date(nowParam)
+            : null;
+      if (baseModalNowDate && isNaN(baseModalNowDate.getTime())) {
+        baseModalNowDate = null;
+      }
+
+      function getModalPolicyNow() {
+        if (baseModalNowDate) {
+          var elapsed = Math.max(0, Date.now() - modalEvaluatedAtMs);
+          return new Date(baseModalNowDate.getTime() + elapsed);
+        }
+        return new Date();
+      }
+
+      function getModalDeliveryPolicy(targetDate, nowOverride) {
+        var resolvedTargetDate = targetDate !== undefined ? targetDate : eventDateParam;
+        var effectiveNow = nowOverride || (baseModalNowDate ? baseModalNowDate : undefined);
         if (core && typeof core.evaluateDeliveryPolicy === 'function') {
           return core.evaluateDeliveryPolicy({
-            eventDate: eventDateParam,
+            eventDate: resolvedTargetDate,
             region: activeRegion,
-            now: nowParam,
+            now: effectiveNow,
           });
         }
         return {
@@ -3804,21 +3835,40 @@
           regionScope: 'US and Canada',
           serviceFeeDisclosure: 'Service fee applies at checkout',
           scopeAndFeeNotice: 'US & Canada local florist delivery · Service fee applies at checkout',
-          eventDate: eventDateParam || '',
+          eventDate: resolvedTargetDate || '',
+          holidayName: null,
+          isBlockedDate: false,
+          suggestedDeliveryDate: resolvedTargetDate || '',
+          alternativeDates: [],
           cutoffStatus: 'unknown',
           cutoffNotice:
             'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time',
+          minutesUntilCutoff: null,
+          cutoffCountdownLabel: '',
           isPastCutoff: false,
           recommendDigitalGiftCard: activeRegion !== 'US' && activeRegion !== 'CA',
           digitalFallbackCta: 'Delivering outside US or Canada? Switch to digital gift cards',
         };
       }
 
-      var initialDeliveryPolicy = getModalDeliveryPolicy();
-      var deliveryDateForUrls =
-        initialDeliveryPolicy && initialDeliveryPolicy.eventDate
-          ? initialDeliveryPolicy.eventDate
-          : undefined;
+      var initialDeliveryPolicy = getModalDeliveryPolicy(eventDateParam);
+      var selectedDeliveryDate =
+        initialDeliveryPolicy &&
+        initialDeliveryPolicy.isBlockedDate &&
+        initialDeliveryPolicy.suggestedDeliveryDate
+          ? initialDeliveryPolicy.suggestedDeliveryDate
+          : initialDeliveryPolicy && initialDeliveryPolicy.eventDate
+            ? initialDeliveryPolicy.eventDate
+            : '';
+      var deliveryDateForUrls = selectedDeliveryDate || undefined;
+      var modalCountdownTimerId = null;
+
+      function stopModalCountdownTimer() {
+        if (modalCountdownTimerId !== null) {
+          clearInterval(modalCountdownTimerId);
+          modalCountdownTimerId = null;
+        }
+      }
 
       var bestsellers = core.getBestsellers ? core.getBestsellers(occasionCategory, 5) : [];
       var selectedItem = bestsellers.length > 0 ? bestsellers[0] : null;
@@ -4117,6 +4167,49 @@
 
       deliveryPolicyBanner.appendChild(scopePolicyLine);
       deliveryPolicyBanner.appendChild(cutoffPolicyLine);
+
+      var modalDeliveryControls = document.createElement('div');
+      modalDeliveryControls.className = 'autogifter-delivery-controls';
+
+      var modalDeliveryDateInput = document.createElement('input');
+      modalDeliveryDateInput.type = 'date';
+      modalDeliveryDateInput.className = 'autogifter-delivery-date-input';
+      modalDeliveryDateInput.setAttribute('aria-label', 'Delivery date');
+      modalDeliveryDateInput.value = selectedDeliveryDate || '';
+      modalDeliveryDateInput.addEventListener('click', function (e) {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      });
+      modalDeliveryDateInput.addEventListener('change', function (e) {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (modalDeliveryDateInput.value) {
+          applyModalDeliveryDate(modalDeliveryDateInput.value);
+        }
+      });
+      modalDeliveryControls.appendChild(modalDeliveryDateInput);
+
+      var modalShiftChipsWrap = document.createElement('div');
+      modalShiftChipsWrap.className = 'autogifter-delivery-shift-chips';
+      modalShiftChipsWrap.setAttribute('role', 'group');
+      modalShiftChipsWrap.setAttribute('aria-label', 'Quick shift delivery date');
+      modalDeliveryControls.appendChild(modalShiftChipsWrap);
+
+      var modalCountdownLine = document.createElement('div');
+      modalCountdownLine.className = 'autogifter-policy-countdown autogifter-panel-hidden';
+      modalCountdownLine.setAttribute('aria-live', 'polite');
+
+      deliveryPolicyBanner.appendChild(modalDeliveryControls);
+      deliveryPolicyBanner.appendChild(modalCountdownLine);
+
+      function applyModalDeliveryDate(nextDateIso) {
+        var normalized =
+          core && typeof core.formatDeliveryDateIso === 'function'
+            ? core.formatDeliveryDateIso(nextDateIso)
+            : String(nextDateIso || '').trim();
+        if (!normalized) return;
+        selectedDeliveryDate = normalized;
+        deliveryDateForUrls = normalized;
+        renderCatalog();
+      }
 
       var browseUrl = normalizeHttpsUrl(
         core && typeof core.getFloristOneBrowseUrl === 'function'
@@ -4898,6 +4991,8 @@
                 occasion: celebrationType,
                 slot: slot,
                 deliveryDate: deliveryDateForUrls,
+                now: baseModalNowDate || undefined,
+                region: activeRegion,
                 deliveryZip: validZip,
               })
             : core && typeof core.buildGiftUrl === 'function'
@@ -4908,7 +5003,13 @@
                   undefined,
                   affiliateId,
                   undefined,
-                  deliveryDateForUrls ? { deliveryDate: deliveryDateForUrls } : undefined
+                  deliveryDateForUrls
+                    ? {
+                        deliveryDate: deliveryDateForUrls,
+                        now: baseModalNowDate || undefined,
+                        region: activeRegion,
+                      }
+                    : undefined
                 )
               : item.cartUrl || '';
         return normalizeHttpsUrl(rawOrderUrl || item.cartUrl || '');
@@ -5277,22 +5378,146 @@
           core && typeof core.getPartnersForSurface === 'function'
             ? core.getPartnersForSurface({ region: activeRegion })
             : { isNorthAmerica: true, digitalGiftCards: [], floralNotice: 'US & Canada delivery' };
-        var deliveryPolicy = getModalDeliveryPolicy();
+        var baseDeliveryPolicy = getModalDeliveryPolicy(eventDateParam);
+        var deliveryPolicy = selectedDeliveryDate
+          ? getModalDeliveryPolicy(selectedDeliveryDate)
+          : baseDeliveryPolicy;
+        var bannerPolicy =
+          baseDeliveryPolicy &&
+          baseDeliveryPolicy.isBlockedDate &&
+          deliveryPolicy &&
+          !deliveryPolicy.isBlockedDate
+            ? baseDeliveryPolicy
+            : deliveryPolicy;
 
         // Update delivery policy strip
         scopePolicyText.textContent = deliveryPolicy.scopeAndFeeNotice;
-        cutoffPolicyText.textContent = deliveryPolicy.cutoffNotice;
+        cutoffPolicyText.textContent =
+          bannerPolicy && bannerPolicy.cutoffNotice
+            ? bannerPolicy.cutoffNotice
+            : deliveryPolicy.cutoffNotice;
         scopeDot.className =
           'autogifter-policy-dot ' + (deliveryPolicy.isNorthAmerica ? 'scope' : 'warning');
+        var isModalCutoffWarning = Boolean(
+          (deliveryPolicy &&
+            (deliveryPolicy.isPastCutoff ||
+              deliveryPolicy.isBlockedDate ||
+              deliveryPolicy.cutoffStatus === 'scheduled_sunday' ||
+              deliveryPolicy.cutoffStatus === 'scheduled_holiday')) ||
+          (bannerPolicy && bannerPolicy.isBlockedDate)
+        );
         cutoffDot.className =
-          'autogifter-policy-dot ' +
-          (deliveryPolicy.isPastCutoff || deliveryPolicy.cutoffStatus === 'scheduled_sunday'
-            ? 'warning'
-            : 'cutoff');
+          'autogifter-policy-dot ' + (isModalCutoffWarning ? 'warning' : 'cutoff');
+        var isModalBannerWarning = Boolean(
+          (deliveryPolicy && deliveryPolicy.recommendDigitalGiftCard) ||
+          (deliveryPolicy && deliveryPolicy.isBlockedDate) ||
+          (baseDeliveryPolicy && baseDeliveryPolicy.isBlockedDate)
+        );
         deliveryPolicyBanner.className =
-          'autogifter-delivery-policy-banner' +
-          (deliveryPolicy.recommendDigitalGiftCard ? ' warning' : '');
-        deliveryPolicyBanner.dataset.cutoffStatus = deliveryPolicy.cutoffStatus || 'unknown';
+          'autogifter-delivery-policy-banner' + (isModalBannerWarning ? ' warning' : '');
+        deliveryPolicyBanner.dataset.cutoffStatus =
+          (bannerPolicy && bannerPolicy.cutoffStatus) ||
+          (deliveryPolicy && deliveryPolicy.cutoffStatus) ||
+          'unknown';
+        deliveryPolicyBanner.dataset.deliveryDate = selectedDeliveryDate || '';
+
+        // Update inline delivery date input, shift chips, and live countdown
+        if (deliveryPolicy.isNorthAmerica) {
+          modalDeliveryControls.classList.remove('autogifter-panel-hidden');
+          modalDeliveryDateInput.value = selectedDeliveryDate || '';
+          var minNow = baseModalNowDate || new Date();
+          if (core && typeof core.formatDeliveryDateIso === 'function') {
+            modalDeliveryDateInput.min = core.formatDeliveryDateIso(minNow);
+          }
+
+          modalShiftChipsWrap.innerHTML = '';
+          var modalAlternatives =
+            deliveryPolicy &&
+            Array.isArray(deliveryPolicy.alternativeDates) &&
+            deliveryPolicy.alternativeDates.length > 0
+              ? deliveryPolicy.alternativeDates
+              : baseDeliveryPolicy &&
+                  Array.isArray(baseDeliveryPolicy.alternativeDates) &&
+                  baseDeliveryPolicy.alternativeDates.length > 0
+                ? baseDeliveryPolicy.alternativeDates
+                : [];
+          if (modalAlternatives.length > 0) {
+            modalShiftChipsWrap.classList.remove('autogifter-panel-hidden');
+            modalAlternatives.forEach(function (alt) {
+              if (!alt || !alt.date) return;
+              var chip = document.createElement('button');
+              chip.type = 'button';
+              var isSelected = selectedDeliveryDate === alt.date;
+              chip.className = 'autogifter-delivery-shift-chip' + (isSelected ? ' active' : '');
+              chip.dataset.deliveryDate = alt.date;
+              chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+              var visibleChipText =
+                alt.kind === 'next_available'
+                  ? 'Next available'
+                  : alt.label || alt.shortLabel || alt.date;
+              chip.setAttribute(
+                'aria-label',
+                alt.kind === 'next_available'
+                  ? 'Next available (' + (alt.label || alt.date) + ')'
+                  : 'Shift delivery date to ' + visibleChipText
+              );
+              chip.textContent = visibleChipText;
+              chip.addEventListener('click', function (e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                applyModalDeliveryDate(alt.date);
+              });
+              modalShiftChipsWrap.appendChild(chip);
+            });
+          } else {
+            modalShiftChipsWrap.classList.add('autogifter-panel-hidden');
+          }
+        } else {
+          modalDeliveryControls.classList.add('autogifter-panel-hidden');
+        }
+
+        if (deliveryPolicy && deliveryPolicy.cutoffCountdownLabel) {
+          modalCountdownLine.textContent = deliveryPolicy.cutoffCountdownLabel;
+          modalCountdownLine.classList.remove('autogifter-panel-hidden');
+        } else {
+          modalCountdownLine.textContent = '';
+          modalCountdownLine.classList.add('autogifter-panel-hidden');
+        }
+
+        if (deliveryPolicy && deliveryPolicy.cutoffStatus === 'same_day_open') {
+          if (modalCountdownTimerId === null) {
+            modalCountdownTimerId = setInterval(function () {
+              var tickNow = getModalPolicyNow();
+              var refreshed = getModalDeliveryPolicy(
+                selectedDeliveryDate || eventDateParam,
+                tickNow
+              );
+              if (refreshed && refreshed.cutoffCountdownLabel) {
+                modalCountdownLine.textContent = refreshed.cutoffCountdownLabel;
+                modalCountdownLine.classList.remove('autogifter-panel-hidden');
+              }
+              if (!refreshed || refreshed.cutoffStatus !== 'same_day_open') {
+                stopModalCountdownTimer();
+                if (
+                  refreshed &&
+                  refreshed.isBlockedDate &&
+                  refreshed.suggestedDeliveryDate &&
+                  refreshed.suggestedDeliveryDate !== selectedDeliveryDate
+                ) {
+                  selectedDeliveryDate = refreshed.suggestedDeliveryDate;
+                  deliveryDateForUrls = selectedDeliveryDate;
+                }
+                baseModalNowDate = tickNow;
+                modalEvaluatedAtMs = Date.now();
+                renderCatalog();
+              }
+            }, 60000);
+            if (modalCountdownTimerId && typeof modalCountdownTimerId.unref === 'function') {
+              modalCountdownTimerId.unref();
+            }
+          }
+        } else {
+          stopModalCountdownTimer();
+        }
 
         // Query unified catalog for flowers and gift cards
         var isNorthAmerica = Boolean(surfaceInfo && surfaceInfo.isNorthAmerica);
@@ -5325,6 +5550,7 @@
               surface: 'ext_modal',
               affiliateId: affiliateId,
               deliveryDate: deliveryDateForUrls,
+              now: baseModalNowDate || undefined,
               deliveryZip: validZip,
               floralCategory: activeFloralPrefs.floralCategory,
               colors: activeFloralPrefs.colors,
@@ -5345,6 +5571,7 @@
               surface: 'ext_modal',
               affiliateId: affiliateId,
               deliveryDate: deliveryDateForUrls,
+              now: baseModalNowDate || undefined,
               deliveryZip: validZip,
               flowerLimit: 5,
             });
@@ -6537,12 +6764,15 @@
 
       document.body.appendChild(modalHost);
 
+      dialog.addEventListener('close', stopModalCountdownTimer);
+
       var controllerLib = getDialogController();
       if (controllerLib && typeof controllerLib.createDialogController === 'function') {
         activeDialogController = controllerLib.createDialogController(dialog, {
           triggerElement: params && params.triggerElement ? params.triggerElement : undefined,
           initialFocus: closeBtn,
           onClose: function (closedDialog) {
+            stopModalCountdownTimer();
             if (activeDialogController && activeDialogController.dialog === closedDialog) {
               activeDialogController = null;
             }

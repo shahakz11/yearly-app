@@ -397,7 +397,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
         'en-US'
       );
       assertCardButtonInvariants(naCard);
-      expect(countInitialVisibleWidgets(naCard)).toBe(12);
+      expect(countInitialVisibleWidgets(naCard)).toBe(13);
 
       const statusSection = naCard.sections[0];
       expect(statusSection.collapsible).toBe(false);
@@ -435,9 +435,9 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const floristSection = naCard.sections[2];
       expect(floristSection.header).toContain('FloristOne');
       expect(floristSection.collapsible).toBe(true);
-      expect(floristSection.numUncollapsibleWidgets).toBe(5);
-      // Bouquet #1's order ButtonSet is widget index 4, visible above the Show more fold
-      expect(floristSection.widgets[4].type).toBe('ButtonSet');
+      expect(floristSection.numUncollapsibleWidgets).toBe(6);
+      // Bouquet #1's order ButtonSet is widget index 5, visible above the Show more fold
+      expect(floristSection.widgets[5].type).toBe('ButtonSet');
       const floristBtnSets = floristSection.widgets.filter((w: any) => w.type === 'ButtonSet');
       expect(floristBtnSets.map((bs: any) => bs.buttons[0].style)).toEqual([
         'FILLED',
@@ -715,7 +715,7 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const naFlorist = naFutureCard.sections.find(
         (s: any) => s.header && s.header.includes('FloristOne')
       );
-      expect(naFlorist.numUncollapsibleWidgets).toBe(5);
+      expect(naFlorist.numUncollapsibleWidgets).toBe(6);
       expect(naFlorist.widgets[0].type).toBe('SelectionInput');
       expect(naFlorist.widgets[0].fieldName).toBe('budgetFilter');
       expect(naFlorist.widgets[naFlorist.numUncollapsibleWidgets - 1].type).toBe('ButtonSet');
@@ -766,12 +766,12 @@ describe('Milestone 2: Google Workspace Add-on (GAS) & Calendar Advanced Service
       const fallbackFlorist = naFallbackCard.sections.find(
         (s: any) => s.header && s.header.includes('FloristOne')
       );
-      expect(fallbackFlorist.numUncollapsibleWidgets).toBe(6);
-      // Widget 5 (index 5) is Bouquet #1's order ButtonSet, right after the fallback CTA + image + title
-      expect(fallbackFlorist.widgets[2].type).toBe('ButtonSet');
-      expect(fallbackFlorist.widgets[2].buttons[0].text).toContain('Switch to instant digital');
-      expect(fallbackFlorist.widgets[5].type).toBe('ButtonSet');
-      expect(fallbackFlorist.widgets[5].buttons[0].text).toContain('Order on FloristOne');
+      expect(fallbackFlorist.numUncollapsibleWidgets).toBe(7);
+      // Widget 6 (index 6) is Bouquet #1's order ButtonSet, right after DatePicker + fallback CTA + image + title
+      expect(fallbackFlorist.widgets[3].type).toBe('ButtonSet');
+      expect(fallbackFlorist.widgets[3].buttons[0].text).toContain('Switch to instant digital');
+      expect(fallbackFlorist.widgets[6].type).toBe('ButtonSet');
+      expect(fallbackFlorist.widgets[6].buttons[0].text).toContain('Order on FloristOne');
 
       // C. Past-cutoff NA with verified digital gift cards + addressless partner: digital renders first with Budget Filter and single FILLED $25 CTA; florist collapses to 1 at bottom
       AutoGifterCore.configurePartnerCredentials({

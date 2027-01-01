@@ -1484,6 +1484,66 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       }
     });
 
+    it('updates Calendar modal policy banner and FloristOne URLs via inline date picker and shift chips without closing modal, and cleans up countdown timer on close', () => {
+      jest.useFakeTimers();
+      try {
+        // Future Sunday birthday (Sun, May 17, 2026; now = Thu, May 14, 2026 10:00 AM)
+        const modal = content.openGiftModal({
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          rawTitle: "Sarah's Birthday",
+          eventDate: '2026-05-17',
+          region: 'US',
+          now: new Date(2026, 4, 14, 10, 0, 0),
+        });
+        expect(modal).not.toBeNull();
+
+        const dateInput = modal?.querySelector('.autogifter-delivery-date-input') as any;
+        const shiftChips = modal?.querySelectorAll('.autogifter-delivery-shift-chip') || [];
+        expect(dateInput).not.toBeNull();
+        expect(dateInput.getAttribute('aria-label')).toBe('Delivery date');
+        expect(dateInput.value).toBe('2026-05-16');
+        expect(shiftChips.length).toBe(2);
+
+        const initialOrderLink = modal?.querySelector('.autogifter-btn-order');
+        expect(initialOrderLink?.getAttribute('href')).toContain('delivery_date=2026-05-16');
+
+        // Click Monday shift chip -> updates FloristOne cart URLs without closing modal
+        shiftChips[1].dispatchEvent(new MockEvent('click', { bubbles: true }));
+        expect(modal?.parentNode).not.toBeNull();
+        expect(dateInput.value).toBe('2026-05-18');
+        expect(modal?.querySelector('.autogifter-btn-order')?.getAttribute('href')).toContain(
+          'delivery_date=2026-05-18'
+        );
+
+        // Pick a custom open date via inline date input -> updates URLs without closing modal
+        dateInput.value = '2026-05-19';
+        dateInput.dispatchEvent(new MockEvent('change', { bubbles: true }));
+        expect(modal?.parentNode).not.toBeNull();
+        expect(modal?.querySelector('.autogifter-btn-order')?.getAttribute('href')).toContain(
+          'delivery_date=2026-05-19'
+        );
+
+        // Same-day open modal starts 60s countdown timer and clears it on close
+        const sameDayModal = content.openGiftModal({
+          recipientName: 'Nina',
+          celebrationType: 'birthday',
+          rawTitle: "Nina's Birthday",
+          eventDate: '2026-05-14',
+          region: 'US',
+          now: new Date(2026, 4, 14, 12, 46, 0),
+        });
+        const countdownEl = sameDayModal?.querySelector('.autogifter-policy-countdown');
+        expect(countdownEl?.textContent).toBe('Order within 2h 14m for same-day delivery');
+        expect(jest.getTimerCount()).toBeGreaterThan(0);
+
+        sameDayModal?.dispatchEvent(new MockEvent('close'));
+        expect(jest.getTimerCount()).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('includes dark-mode WCAG AA contrast tokens and rules in Shadow DOM modal styles for banner, fallback button, and greeting divider', () => {
       const modal = content.openGiftModal({
         recipientName: 'Sarah',

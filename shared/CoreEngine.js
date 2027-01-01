@@ -1446,6 +1446,222 @@
       );
     }
 
+    function formatShortCalendarDate(d) {
+      if (!d || !(d instanceof Date) || isNaN(d.getTime())) return '';
+      return (
+        WEEKDAY_NAMES_SHORT[d.getDay()] + ', ' + MONTH_NAMES_SHORT[d.getMonth()] + ' ' + d.getDate()
+      );
+    }
+
+    function addCalendarDays(d, deltaDays) {
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() + deltaDays, 12, 0, 0);
+    }
+
+    function getNthWeekdayOfMonth(year, monthIndex, weekday, nth) {
+      var firstOfMonth = new Date(year, monthIndex, 1, 12, 0, 0);
+      var offset = (weekday - firstOfMonth.getDay() + 7) % 7;
+      var day = 1 + offset + (nth - 1) * 7;
+      return new Date(year, monthIndex, day, 12, 0, 0);
+    }
+
+    function getLastWeekdayOfMonth(year, monthIndex, weekday) {
+      var lastOfMonth = new Date(year, monthIndex + 1, 0, 12, 0, 0);
+      var offset = (lastOfMonth.getDay() - weekday + 7) % 7;
+      return new Date(year, monthIndex, lastOfMonth.getDate() - offset, 12, 0, 0);
+    }
+
+    var FLORAL_HOLIDAY_BLACKOUTS = [
+      {
+        id: 'new_years_day',
+        name: "New Year's Day",
+        regions: ['US', 'CA'],
+        resolveDate: function (year) {
+          return new Date(year, 0, 1, 12, 0, 0);
+        },
+      },
+      {
+        id: 'memorial_day',
+        name: 'Memorial Day',
+        regions: ['US'],
+        resolveDate: function (year) {
+          return getLastWeekdayOfMonth(year, 4, 1);
+        },
+      },
+      {
+        id: 'canada_day',
+        name: 'Canada Day',
+        regions: ['CA'],
+        resolveDate: function (year) {
+          return new Date(year, 6, 1, 12, 0, 0);
+        },
+      },
+      {
+        id: 'independence_day',
+        name: 'Independence Day',
+        regions: ['US'],
+        resolveDate: function (year) {
+          return new Date(year, 6, 4, 12, 0, 0);
+        },
+      },
+      {
+        id: 'labor_day',
+        name: 'Labor Day',
+        regions: ['US', 'CA'],
+        resolveDate: function (year) {
+          return getNthWeekdayOfMonth(year, 8, 1, 1);
+        },
+      },
+      {
+        id: 'thanksgiving',
+        name: 'Thanksgiving',
+        regions: ['US'],
+        resolveDate: function (year) {
+          return getNthWeekdayOfMonth(year, 10, 4, 4);
+        },
+      },
+      {
+        id: 'christmas_day',
+        name: 'Christmas Day',
+        regions: ['US', 'CA'],
+        resolveDate: function (year) {
+          return new Date(year, 11, 25, 12, 0, 0);
+        },
+      },
+    ];
+
+    function getFloralHolidayBlackouts(year, region) {
+      var numericYear =
+        typeof year === 'number' && isFinite(year) ? Math.floor(year) : new Date().getFullYear();
+      var normalizedRegion = region ? detectUserRegion(region) : null;
+      var holidays = [];
+      for (var i = 0; i < FLORAL_HOLIDAY_BLACKOUTS.length; i++) {
+        var entry = FLORAL_HOLIDAY_BLACKOUTS[i];
+        if (
+          normalizedRegion &&
+          isNorthAmericaRegion(normalizedRegion) &&
+          entry.regions.indexOf(normalizedRegion) === -1
+        ) {
+          continue;
+        }
+        var dt = entry.resolveDate(numericYear);
+        holidays.push({
+          id: entry.id,
+          name: entry.name,
+          date: formatDeliveryDateIso(dt),
+          regions: entry.regions.slice(),
+        });
+      }
+      return holidays;
+    }
+
+    function getFloralHolidayName(value, region) {
+      var d = parseLocalCalendarDate(value);
+      if (!d) return null;
+      var targetIso = formatDeliveryDateIso(d);
+      var holidays = getFloralHolidayBlackouts(d.getFullYear(), region);
+      for (var i = 0; i < holidays.length; i++) {
+        if (holidays[i].date === targetIso) {
+          return holidays[i].name;
+        }
+      }
+      return null;
+    }
+
+    function getCutoffHourForDayOfWeek(dayOfWeek) {
+      if (dayOfWeek >= 1 && dayOfWeek <= 5) return 15;
+      if (dayOfWeek === 6) return 14;
+      return null;
+    }
+
+    function isBlockedDeliveryDate(dateObj, region, nowDate) {
+      if (!dateObj || !(dateObj instanceof Date) || isNaN(dateObj.getTime())) return true;
+      var refNow = nowDate instanceof Date && !isNaN(nowDate.getTime()) ? nowDate : new Date();
+      var days = computeDaysUntilCalendarDate(
+        dateObj.getFullYear(),
+        dateObj.getMonth() + 1,
+        dateObj.getDate(),
+        refNow
+      );
+      if (days === null || days < 0) return true;
+      var dow = dateObj.getDay();
+      if (dow === 0) return true;
+      if (getFloralHolidayName(dateObj, region)) return true;
+      if (days === 0) {
+        var cutoffHr = getCutoffHourForDayOfWeek(dow);
+        if (cutoffHr === null) return true;
+        var nowMins = refNow.getHours() * 60 + refNow.getMinutes();
+        if (nowMins >= cutoffHr * 60) return true;
+      }
+      return false;
+    }
+
+    function findNextValidDeliveryDate(fromDateObj, region, nowDate, includeStart) {
+      var refNow = nowDate instanceof Date && !isNaN(nowDate.getTime()) ? nowDate : new Date();
+      var base = parseLocalCalendarDate(fromDateObj) || parseLocalCalendarDate(refNow);
+      if (!base) return null;
+      var startOffset = includeStart ? 0 : 1;
+      for (var offset = startOffset; offset <= 14; offset++) {
+        var candidate = addCalendarDays(base, offset);
+        if (!isBlockedDeliveryDate(candidate, region, refNow)) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+
+    function findPreviousValidDeliveryDate(fromDateObj, region, nowDate) {
+      var refNow = nowDate instanceof Date && !isNaN(nowDate.getTime()) ? nowDate : new Date();
+      var base = parseLocalCalendarDate(fromDateObj);
+      if (!base) return null;
+      for (var offset = 1; offset <= 7; offset++) {
+        var candidate = addCalendarDays(base, -offset);
+        if (!isBlockedDeliveryDate(candidate, region, refNow)) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+
+    function formatCutoffCountdown(minutes) {
+      if (typeof minutes !== 'number' || !isFinite(minutes) || minutes <= 0) return '';
+      var rounded = Math.max(1, Math.floor(minutes));
+      var hrs = Math.floor(rounded / 60);
+      var mins = rounded % 60;
+      if (hrs > 0 && mins > 0) return hrs + 'h ' + mins + 'm';
+      if (hrs > 0) return hrs + 'h';
+      return mins + 'm';
+    }
+
+    function resolveSafeDeliveryDateIso(value, options) {
+      options = options || {};
+      var d = parseLocalCalendarDate(value);
+      if (!d) return '';
+      var iso = formatDeliveryDateIso(d);
+      if (options.allowPastDate) return iso;
+      var nowInput = options.now;
+      var nowDate =
+        nowInput instanceof Date && !isNaN(nowInput.getTime())
+          ? nowInput
+          : nowInput !== undefined && nowInput !== null && nowInput !== ''
+            ? new Date(nowInput)
+            : new Date();
+      if (isNaN(nowDate.getTime())) {
+        nowDate = new Date();
+      }
+      var days = computeDaysUntilCalendarDate(
+        d.getFullYear(),
+        d.getMonth() + 1,
+        d.getDate(),
+        nowDate
+      );
+      if (days !== null && days < 0) {
+        var region = detectUserRegion(options.region || options.locale);
+        var nextValid = findNextValidDeliveryDate(nowDate, region, nowDate, true);
+        return nextValid ? formatDeliveryDateIso(nextValid) : '';
+      }
+      return iso;
+    }
+
     function evaluateDeliveryPolicy(options) {
       options = options || {};
       var region = detectUserRegion(options.region || options.locale);
@@ -1463,21 +1679,10 @@
       }
 
       var eventDateObj = parseLocalCalendarDate(options.eventDate);
-      var eventDateIso = eventDateObj
-        ? eventDateObj.getFullYear() +
-          '-' +
-          padTwoDigits(eventDateObj.getMonth() + 1) +
-          '-' +
-          padTwoDigits(eventDateObj.getDate())
-        : '';
-      var formattedDate = eventDateObj
-        ? WEEKDAY_NAMES_SHORT[eventDateObj.getDay()] +
-          ', ' +
-          MONTH_NAMES_SHORT[eventDateObj.getMonth()] +
-          ' ' +
-          eventDateObj.getDate()
-        : '';
+      var eventDateIso = eventDateObj ? formatDeliveryDateIso(eventDateObj) : '';
+      var formattedDate = eventDateObj ? formatShortCalendarDate(eventDateObj) : '';
       var dayOfWeek = eventDateObj ? eventDateObj.getDay() : null;
+      var holidayName = eventDateObj ? getFloralHolidayName(eventDateObj, region) : null;
 
       var daysUntil = null;
       if (eventDateObj) {
@@ -1491,7 +1696,7 @@
 
       var cutoffHour = null;
       var cutoffTimeLabel = null;
-      if (dayOfWeek !== null) {
+      if (dayOfWeek !== null && !holidayName) {
         if (dayOfWeek >= 1 && dayOfWeek <= 5) {
           cutoffHour = 15;
           cutoffTimeLabel = '3:00 PM';
@@ -1504,6 +1709,9 @@
       var cutoffStatus = 'unknown';
       var isSameDayAvailable = null;
       var isPastCutoff = false;
+      var isBlockedDate = false;
+      var minutesUntilCutoff = null;
+      var cutoffCountdownLabel = '';
       var cutoffNotice =
         'Same-day delivery available Mon–Fri before 3:00 PM & Sat before 2:00 PM recipient time';
 
@@ -1512,15 +1720,38 @@
           cutoffStatus = 'past';
           isSameDayAvailable = false;
           isPastCutoff = true;
+          isBlockedDate = true;
           cutoffNotice =
             'Scheduled for ' +
             formattedDate +
             ' · Event date passed — next-day flower delivery or instant digital gift cards available';
         } else if (daysUntil === 0) {
-          if (dayOfWeek === 0) {
+          if (holidayName) {
+            cutoffStatus = 'holiday_closed';
+            isSameDayAvailable = false;
+            isPastCutoff = true;
+            isBlockedDate = true;
+            var nextAfterTodayHoliday = findNextValidDeliveryDate(
+              eventDateObj,
+              region,
+              nowDate,
+              false
+            );
+            var nextHolidayLabel = nextAfterTodayHoliday
+              ? formatShortCalendarDate(nextAfterTodayHoliday)
+              : 'the next business day';
+            cutoffNotice =
+              'Scheduled for ' +
+              formattedDate +
+              ' (Today) · Florists are closed for ' +
+              holidayName +
+              ' — next available delivery is ' +
+              nextHolidayLabel;
+          } else if (dayOfWeek === 0) {
             cutoffStatus = 'sunday_closed';
             isSameDayAvailable = false;
             isPastCutoff = true;
+            isBlockedDate = true;
             cutoffNotice =
               'Scheduled for ' +
               formattedDate +
@@ -1532,6 +1763,12 @@
               cutoffStatus = 'same_day_open';
               isSameDayAvailable = true;
               isPastCutoff = false;
+              isBlockedDate = false;
+              minutesUntilCutoff = cutoffMinutes - nowMinutes;
+              cutoffCountdownLabel =
+                'Order within ' +
+                formatCutoffCountdown(minutesUntilCutoff) +
+                ' for same-day delivery';
               cutoffNotice =
                 'Scheduled for ' +
                 formattedDate +
@@ -1542,10 +1779,13 @@
               cutoffStatus = 'same_day_missed';
               isSameDayAvailable = false;
               isPastCutoff = true;
+              isBlockedDate = true;
+              minutesUntilCutoff = 0;
               var nextDayGuidance =
                 dayOfWeek === 6
                   ? 'next available delivery is Monday'
                   : 'order now for next-day delivery';
+              cutoffCountdownLabel = 'Same-day cutoff passed — ' + nextDayGuidance;
               cutoffNotice =
                 'Scheduled for ' +
                 formattedDate +
@@ -1557,10 +1797,24 @@
           }
         } else {
           var daysLabel = daysUntil === 1 ? 'in 1 day' : 'in ' + daysUntil + ' days';
-          if (dayOfWeek === 0) {
+          if (holidayName) {
+            cutoffStatus = 'scheduled_holiday';
+            isSameDayAvailable = false;
+            isPastCutoff = false;
+            isBlockedDate = true;
+            cutoffNotice =
+              'Scheduled for ' +
+              formattedDate +
+              ' (' +
+              daysLabel +
+              ') · Florists are closed for ' +
+              holidayName +
+              '; pick an open delivery date';
+          } else if (dayOfWeek === 0) {
             cutoffStatus = 'scheduled_sunday';
             isSameDayAvailable = false;
             isPastCutoff = false;
+            isBlockedDate = true;
             cutoffNotice =
               'Scheduled for ' +
               formattedDate +
@@ -1571,6 +1825,7 @@
             cutoffStatus = 'scheduled_open';
             isSameDayAvailable = true;
             isPastCutoff = false;
+            isBlockedDate = false;
             cutoffNotice =
               'Scheduled for ' +
               formattedDate +
@@ -1579,6 +1834,63 @@
               ') · Scheduled delivery open (same-day cutoff ' +
               cutoffTimeLabel +
               ' recipient time)';
+          }
+        }
+      }
+
+      var suggestedDeliveryDate = eventDateIso;
+      var alternativeDates = [];
+
+      if (eventDateObj && isBlockedDate) {
+        if (daysUntil < 0) {
+          var nextFromNow = findNextValidDeliveryDate(nowDate, region, nowDate, true);
+          if (nextFromNow) {
+            var nextFromNowIso = formatDeliveryDateIso(nextFromNow);
+            suggestedDeliveryDate = nextFromNowIso;
+            alternativeDates.push({
+              date: nextFromNowIso,
+              label: formatShortCalendarDate(nextFromNow),
+              shortLabel: 'Next available',
+              kind: 'next_available',
+            });
+          }
+        } else if (daysUntil === 0) {
+          var nextAfterToday = findNextValidDeliveryDate(eventDateObj, region, nowDate, false);
+          if (nextAfterToday) {
+            var nextAfterTodayIso = formatDeliveryDateIso(nextAfterToday);
+            suggestedDeliveryDate = nextAfterTodayIso;
+            alternativeDates.push({
+              date: nextAfterTodayIso,
+              label: formatShortCalendarDate(nextAfterToday),
+              shortLabel: 'Next available',
+              kind: 'next_available',
+            });
+          }
+        } else {
+          var prevValid = findPreviousValidDeliveryDate(eventDateObj, region, nowDate);
+          var nextValid = findNextValidDeliveryDate(eventDateObj, region, nowDate, false);
+          if (prevValid) {
+            var prevIso = formatDeliveryDateIso(prevValid);
+            alternativeDates.push({
+              date: prevIso,
+              label: formatShortCalendarDate(prevValid),
+              shortLabel: WEEKDAY_NAMES_SHORT[prevValid.getDay()],
+              kind: 'previous',
+            });
+          }
+          if (nextValid) {
+            var nextIso = formatDeliveryDateIso(nextValid);
+            alternativeDates.push({
+              date: nextIso,
+              label: formatShortCalendarDate(nextValid),
+              shortLabel: WEEKDAY_NAMES_SHORT[nextValid.getDay()],
+              kind: 'next',
+            });
+          }
+          if (prevValid) {
+            suggestedDeliveryDate = formatDeliveryDateIso(prevValid);
+          } else if (nextValid) {
+            suggestedDeliveryDate = formatDeliveryDateIso(nextValid);
           }
         }
       }
@@ -1605,10 +1917,16 @@
         formattedDate: formattedDate,
         dayOfWeek: dayOfWeek,
         daysUntil: daysUntil,
+        holidayName: holidayName,
+        isBlockedDate: isBlockedDate,
+        suggestedDeliveryDate: suggestedDeliveryDate,
+        alternativeDates: alternativeDates,
         cutoffHour: cutoffHour,
         cutoffTimeLabel: cutoffTimeLabel,
         cutoffStatus: cutoffStatus,
         cutoffNotice: cutoffNotice,
+        minutesUntilCutoff: minutesUntilCutoff,
+        cutoffCountdownLabel: cutoffCountdownLabel,
         isSameDayAvailable: isSameDayAvailable,
         isPastCutoff: isPastCutoff,
         recommendDigitalGiftCard: recommendDigitalGiftCard,
@@ -1842,7 +2160,11 @@
       if (sub) {
         url += '&sub_id=' + encodeURIComponent(sub);
       }
-      var deliveryDateIso = formatDeliveryDateIso(opts.deliveryDate);
+      var deliveryDateIso = resolveSafeDeliveryDateIso(opts.deliveryDate, {
+        now: opts.now,
+        region: opts.region || opts.locale,
+        allowPastDate: Boolean(opts.allowPastDate),
+      });
       if (deliveryDateIso) {
         url += '&delivery_date=' + encodeURIComponent(deliveryDateIso);
       }
@@ -1883,7 +2205,11 @@
         if (sub && !/sub_id=/i.test(baseUrl)) {
           baseUrl += '&sub_id=' + encodeURIComponent(sub);
         }
-        var deliveryDateIso = formatDeliveryDateIso(options.deliveryDate);
+        var deliveryDateIso = resolveSafeDeliveryDateIso(options.deliveryDate, {
+          now: options.now,
+          region: options.region || options.locale,
+          allowPastDate: Boolean(options.allowPastDate),
+        });
         if (deliveryDateIso && !/delivery_date=/i.test(baseUrl)) {
           baseUrl += '&delivery_date=' + encodeURIComponent(deliveryDateIso);
         }
@@ -2380,6 +2706,8 @@
             slot: 'slot' + (fi + 1),
             deliveryDate: o.deliveryDate,
             deliveryZip: o.deliveryZip || o.zip,
+            region: region,
+            now: o.now,
           });
           results.push({
             id: b.id,
@@ -2550,6 +2878,12 @@
         deliveryContext && typeof deliveryContext === 'object'
           ? deliveryContext.deliveryDate || deliveryContext.eventDate
           : deliveryContext;
+      var deliveryNow =
+        deliveryContext && typeof deliveryContext === 'object' ? deliveryContext.now : undefined;
+      var deliveryRegion =
+        deliveryContext && typeof deliveryContext === 'object'
+          ? deliveryContext.region || deliveryContext.locale
+          : undefined;
       var partner = getPartnerById(brandIdOrCode);
       if (partner) {
         var partnerUrl = normalizeHttpsUrl(
@@ -2560,6 +2894,8 @@
             affiliateId: affiliateId,
             surface: surface || 'direct',
             deliveryDate: deliveryDate,
+            now: deliveryNow,
+            region: deliveryRegion,
           })
         );
         if (partnerUrl) {
@@ -2579,6 +2915,8 @@
             subId: subId,
             surface: surface,
             deliveryDate: deliveryDate,
+            now: deliveryNow,
+            region: deliveryRegion,
           })
         );
       }
@@ -3497,6 +3835,12 @@
       computeDaysUntilCalendarDate: computeDaysUntilCalendarDate,
       computeDaysUntilLocalDate: computeDaysUntilLocalDate,
       formatDeliveryDateIso: formatDeliveryDateIso,
+      FLORAL_HOLIDAY_BLACKOUTS: FLORAL_HOLIDAY_BLACKOUTS,
+      getFloralHolidayBlackouts: getFloralHolidayBlackouts,
+      getFloralHolidayName: getFloralHolidayName,
+      findNextValidDeliveryDate: findNextValidDeliveryDate,
+      formatCutoffCountdown: formatCutoffCountdown,
+      resolveSafeDeliveryDateIso: resolveSafeDeliveryDateIso,
       evaluateDeliveryPolicy: evaluateDeliveryPolicy,
       buildFloristCartUrl: buildFloristCartUrl,
       buildPartnerUrl: buildPartnerUrl,

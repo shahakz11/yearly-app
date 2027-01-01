@@ -1840,7 +1840,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
 
     it('keeps CoreEngine.js compact with deduplicated products and zero unused fields in the embedded catalog payload', () => {
       const bundleBytes = Buffer.byteLength(coreEngineSrc, 'utf8');
-      expect(bundleBytes).toBeLessThanOrEqual(235000);
+      expect(bundleBytes).toBeLessThanOrEqual(255000);
 
       const productsMatch = coreEngineSrc.match(/var CATALOG_PRODUCTS = (\{[^\n]+\});/);
       const occasionsMatch = coreEngineSrc.match(/var CATALOG_OCCASIONS = (\{[^\n]+\});/);
@@ -2642,6 +2642,7 @@ describe('Universal Core Engine Bundle (shared/CoreEngine.js)', () => {
         occasion: 'birthday',
         slot: 'slot1',
         deliveryDate: '2026-10-15',
+        now: new Date(2026, 9, 1, 10, 0, 0),
         deliveryZip: '10001',
       });
       expect(usUrl).toContain('dcode=B22-5150');

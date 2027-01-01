@@ -1795,6 +1795,81 @@ body {
   background: #d97706;
 }
 
+.popup-delivery-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.popup-delivery-date-input {
+  flex: 1 1 120px;
+  min-width: 112px;
+  height: 26px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.popup-delivery-date-input:focus-visible {
+  outline: 2px solid #e11d48;
+  outline-offset: 1px;
+  border-color: #e11d48;
+}
+
+.popup-delivery-shift-chips {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.popup-delivery-shift-chip {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.popup-delivery-shift-chip:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.popup-delivery-shift-chip.active {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff;
+}
+
+.popup-delivery-shift-chip:focus-visible {
+  outline: 2px solid #e11d48;
+  outline-offset: 1px;
+}
+
+.popup-policy-countdown {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #be123c;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+}
+
 .popup-digital-fallback-link {
   display: inline-block;
   margin-top: 7px;
@@ -3848,6 +3923,32 @@ textarea:focus-visible,
     border-color: rgba(251, 191, 36, 0.45);
     border-left-color: #fbbf24;
     color: #fde68a;
+  }
+
+  .popup-delivery-date-input {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+    color: var(--popup-text-primary);
+  }
+
+  .popup-delivery-shift-chip {
+    background: var(--popup-surface);
+    border-color: var(--popup-border);
+    color: var(--popup-text-primary);
+  }
+
+  .popup-delivery-shift-chip:hover {
+    background: var(--popup-bg);
+  }
+
+  .popup-delivery-shift-chip.active {
+    background: #e11d48;
+    border-color: #e11d48;
+    color: #ffffff;
+  }
+
+  .popup-policy-countdown {
+    color: #fda4af;
   }
 
   .popup-digital-fallback-link {

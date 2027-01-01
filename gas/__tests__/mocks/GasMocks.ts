@@ -13,6 +13,34 @@
 // 1. CardService Mocks
 // ==========================================
 
+export class MockDatePicker {
+  type = 'DatePicker';
+  fieldName = '';
+  title = '';
+  valueInMsSinceEpoch: number | null = null;
+  onChangeAction: any = null;
+
+  setFieldName(name: string) {
+    this.fieldName = name;
+    return this;
+  }
+
+  setTitle(title: string) {
+    this.title = title;
+    return this;
+  }
+
+  setValueInMsSinceEpoch(ms: number) {
+    this.valueInMsSinceEpoch = ms;
+    return this;
+  }
+
+  setOnChangeAction(action: any) {
+    this.onChangeAction = action;
+    return this;
+  }
+}
+
 export class MockCardService {
   static Icon = {
     STAR: 'STAR',
@@ -87,6 +115,10 @@ export class MockCardService {
 
   static newSelectionInput() {
     return new MockSelectionInput();
+  }
+
+  static newDatePicker() {
+    return new MockDatePicker();
   }
 
   static newButtonSet() {
