@@ -353,11 +353,13 @@
             ? 'Thank You, ' + recipientName + '!'
             : celebrationType === 'memorial_day'
               ? 'Memorial Day Wishes, ' + recipientName
-              : 'Happy ' +
-                (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') +
-                ', ' +
-                recipientName +
-                '!';
+              : celebrationType === 'birthday'
+                ? 'Happy Birthday, ' + recipientName + '!'
+                : 'Happy ' +
+                  (celebrationType === 'anniversary' ? 'Anniversary' : 'Celebration') +
+                  ', ' +
+                  recipientName +
+                  '!';
     }
 
     function buildFallbackShareState(greeting, emailSubject) {

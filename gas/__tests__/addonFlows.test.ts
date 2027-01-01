@@ -3514,4 +3514,499 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(cancelResp.navigation.updateCard.header.subtitle).toBe('Gift Tracker (1)');
     });
   });
+
+  describe('CardService Triage, Cached Filter/Search, Snooze, Per-Recipient Lead Times, Sharded Storage & JSON Backup', () => {
+    const formatLocalIsoDate = (offsetDays: number) => {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() + offsetDays);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    const getAllWidgets = (card: any): any[] =>
+      (card?.sections || []).flatMap((s: any) => s.widgets || []);
+
+    const getAllText = (card: any): string =>
+      (card?.sections || [])
+        .map((s: any) => {
+          const header = s.header || '';
+          const widgetTexts = (s.widgets || []).map((w: any) =>
+            [w.topLabel, w.text, w.bottomLabel, w.title, w.value].filter(Boolean).join(' ')
+          );
+          return [header, ...widgetTexts].join(' ');
+        })
+        .join('\n');
+
+    it('groups synced celebrations into Overdue (Past 7 Days with Belated Xd), Today, Upcoming, and Snoozed buckets', () => {
+      const overdueDate = formatLocalIsoDate(-2);
+      const todayDate = formatLocalIsoDate(0);
+      const upcomingDate = formatLocalIsoDate(5);
+      const snoozedDate = formatLocalIsoDate(8);
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_overdue',
+        summary: "Elena's Birthday",
+        start: { date: overdueDate },
+        end: { date: formatLocalIsoDate(-1) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_today',
+        summary: "Marcus's Anniversary",
+        start: { date: todayDate },
+        end: { date: formatLocalIsoDate(1) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_upcoming',
+        summary: "Priya's Birthday",
+        start: { date: upcomingDate },
+        end: { date: formatLocalIsoDate(6) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_snoozed',
+        summary: "Liam's Birthday",
+        start: { date: snoozedDate },
+        end: { date: formatLocalIsoDate(9) },
+      });
+
+      AddOn.snoozeGasEvent({
+        calendarId: 'primary',
+        eventId: 'evt_triage_snoozed',
+        preset: 'next_week',
+        recipientName: 'Liam',
+        date: snoozedDate,
+      });
+
+      const resp = AddOn.onSyncAllCelebrations({ parameters: { windowDays: '30' } });
+      const card = resp.navigation.pushCard;
+      expect(card.type).toBe('Card');
+
+      const sectionHeaders = card.sections.map((s: any) => s.header || '');
+      const overdueIdx = sectionHeaders.findIndex((h: string) => h.includes('Overdue'));
+      const foundIdx = sectionHeaders.findIndex((h: string) => h.includes('Celebrations Found'));
+      const snoozedIdx = sectionHeaders.findIndex((h: string) => h.includes('Snoozed'));
+
+      expect(overdueIdx).toBeGreaterThan(0);
+      expect(foundIdx).toBeGreaterThan(overdueIdx);
+      expect(snoozedIdx).toBeGreaterThan(foundIdx);
+
+      const overdueText = (card.sections[overdueIdx].widgets || [])
+        .map((w: any) => [w.topLabel, w.text, w.bottomLabel].filter(Boolean).join(' '))
+        .join(' ');
+      expect(overdueText).toContain('Elena');
+      expect(overdueText).toContain('Belated (2d)');
+
+      const foundText = (card.sections[foundIdx].widgets || [])
+        .map((w: any) => [w.topLabel, w.text, w.bottomLabel].filter(Boolean).join(' '))
+        .join(' ');
+      // Today (Marcus) is pinned before Upcoming (Priya)
+      expect(foundText.indexOf('Marcus')).toBeGreaterThanOrEqual(0);
+      expect(foundText.indexOf('Priya')).toBeGreaterThan(foundText.indexOf('Marcus'));
+
+      const snoozedText = (card.sections[snoozedIdx].widgets || [])
+        .map((w: any) => [w.topLabel, w.text, w.bottomLabel].filter(Boolean).join(' '))
+        .join(' ');
+      expect(snoozedText).toContain('Liam');
+      expect(snoozedText).toContain('Snoozed until');
+    });
+
+    it('filters, searches, resets, and paginates from CacheService.getUserCache() with zero Calendar.Events.list calls', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_cache_overdue',
+        summary: "Sarah's Birthday",
+        start: { date: formatLocalIsoDate(-3) },
+        end: { date: formatLocalIsoDate(-2) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_cache_anniv',
+        summary: "Jordan's Anniversary",
+        start: { date: formatLocalIsoDate(4) },
+        end: { date: formatLocalIsoDate(5) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_cache_bday',
+        summary: "Devon's Birthday",
+        start: { date: formatLocalIsoDate(10) },
+        end: { date: formatLocalIsoDate(11) },
+      });
+
+      const listSpy = jest.spyOn((global as any).Calendar.Events, 'list');
+      try {
+        AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+        expect(listSpy).toHaveBeenCalled();
+        listSpy.mockClear();
+
+        // 1. Search by recipient name
+        const searchResp = AddOn.onFilterSyncResults({
+          commonEventObject: {
+            formInputs: {
+              syncSearchQuery: { stringInputs: { value: ['Jordan'] } },
+              syncStatusFilter: { stringInputs: { value: ['all'] } },
+              syncOccasionFilter: { stringInputs: { value: ['all'] } },
+            },
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const searchCardText = getAllText(searchResp.navigation.updateCard);
+        expect(searchCardText).toContain('Jordan');
+        expect(searchCardText).not.toContain('Sarah');
+
+        // 2. Filter by Status = Overdue
+        const overdueResp = AddOn.onFilterSyncResults({
+          commonEventObject: {
+            formInputs: {
+              syncSearchQuery: { stringInputs: { value: [''] } },
+              syncStatusFilter: { stringInputs: { value: ['overdue'] } },
+              syncOccasionFilter: { stringInputs: { value: ['all'] } },
+            },
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const overdueCardText = getAllText(overdueResp.navigation.updateCard);
+        expect(overdueCardText).toContain('Sarah');
+        expect(overdueCardText).toContain('Belated (3d)');
+        expect(overdueCardText).not.toContain('Jordan');
+
+        // 3. Filter by Occasion = Anniversary
+        const annivResp = AddOn.onFilterSyncResults({
+          commonEventObject: {
+            formInputs: {
+              syncSearchQuery: { stringInputs: { value: [''] } },
+              syncStatusFilter: { stringInputs: { value: ['all'] } },
+              syncOccasionFilter: { stringInputs: { value: ['anniversary'] } },
+            },
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const annivCardText = getAllText(annivResp.navigation.updateCard);
+        expect(annivCardText).toContain('Jordan');
+        expect(annivCardText).not.toContain('Devon');
+
+        // 4. Reset filters
+        const resetResp = AddOn.onResetSyncFilters({ parameters: {} });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const resetCardText = getAllText(resetResp.navigation.updateCard);
+        expect(resetCardText).toContain('Sarah');
+        expect(resetCardText).toContain('Jordan');
+        expect(resetCardText).toContain('Devon');
+
+        // 5. Pagination from cache
+        const pageResp = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isPagination: 'true',
+            isContinuation: 'true',
+            pageOffset: '0',
+            syncWindowDays: '30',
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        expect(pageResp.navigation.updateCard).toBeDefined();
+      } finally {
+        listSpy.mockRestore();
+      }
+    });
+
+    it('supports snooze presets, custom DatePicker snooze, automatic expiry cleanup, and Unsnooze', () => {
+      const futureDate = formatLocalIsoDate(15);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_snooze_flow',
+        summary: "Nadia's Birthday",
+        start: { date: futureDate },
+        end: { date: formatLocalIsoDate(16) },
+      });
+
+      // Initially not snoozed -> Celebration card shows presets + custom DatePicker
+      const initialCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_snooze_flow' },
+      });
+      const initialWidgets = getAllWidgets(initialCard);
+      const hasDatePicker = initialWidgets.some(
+        (w: any) => w.type === 'DatePicker' && w.fieldName === 'snoozeCustomDate'
+      );
+      expect(hasDatePicker).toBe(true);
+
+      // Snooze with 'three_days_before' preset
+      const presetResp = AddOn.onSnoozeCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_snooze_flow',
+          recipientName: 'Nadia',
+          eventDate: futureDate,
+          preset: 'three_days_before',
+          sourceView: 'celebration',
+        },
+      });
+      expect(presetResp.notification.text).toContain('Snoozed');
+      const snoozedCardText = getAllText(presetResp.navigation.updateCard);
+      expect(snoozedCardText).toContain('Snoozed until');
+
+      const storedMap = AddOn.getGasSnoozedEvents({ readOnly: true });
+      const key = AddOn.getGasSnoozeEventKey({ calendarId: 'primary', eventId: 'evt_snooze_flow' });
+      expect(storedMap[key]).toBeDefined();
+      expect(storedMap[key].preset).toBe('three_days_before');
+      expect(storedMap[key].recipientName).toBe('Nadia');
+
+      // Snooze with custom DatePicker (msSinceEpoch)
+      const customWakeMs = Date.now() + 5 * 86400000;
+      const customResp = AddOn.onSnoozeCelebration({
+        commonEventObject: {
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_snooze_flow',
+            recipientName: 'Nadia',
+            eventDate: futureDate,
+            preset: 'custom',
+            sourceView: 'celebration',
+          },
+          formInputs: {
+            snoozeCustomDate: {
+              dateInput: { msSinceEpoch: customWakeMs },
+            },
+          },
+        },
+      });
+      expect(customResp.notification.text).toContain('Snoozed');
+      const customMap = AddOn.getGasSnoozedEvents({ readOnly: true });
+      expect(customMap[key].preset).toBe('custom');
+
+      // Unsnooze removes record
+      const unsnoozeResp = AddOn.onUnsnoozeCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_snooze_flow',
+          recipientName: 'Nadia',
+          sourceView: 'celebration',
+        },
+      });
+      expect(unsnoozeResp.notification.text).toContain('Unsnoozed');
+      expect(AddOn.getGasSnoozedEvents({ readOnly: true })[key]).toBeUndefined();
+
+      // Automatic expiry cleanup removes expired snooze records from UserProperties
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty(
+        AddOn.SNOOZED_EVENTS_PROP_KEY,
+        JSON.stringify({
+          'primary::evt_expired': {
+            eventKey: 'primary::evt_expired',
+            wakeAt: new Date(Date.now() - 3600000).toISOString(),
+            preset: 'tomorrow',
+            recipientName: 'Old',
+            date: formatLocalIsoDate(-1),
+          },
+          'primary::evt_active': {
+            eventKey: 'primary::evt_active',
+            wakeAt: new Date(Date.now() + 3 * 86400000).toISOString(),
+            preset: 'tomorrow',
+            recipientName: 'Active',
+            date: futureDate,
+          },
+        })
+      );
+      const cleanedMap = AddOn.getGasSnoozedEvents();
+      expect(cleanedMap['primary::evt_expired']).toBeUndefined();
+      expect(cleanedMap['primary::evt_active']).toBeDefined();
+      const persistedAfterCleanup = JSON.parse(
+        userProps.getProperty(AddOn.SNOOZED_EVENTS_PROP_KEY) || '{}'
+      );
+      expect(persistedAfterCleanup['primary::evt_expired']).toBeUndefined();
+    });
+
+    it('wires per-recipient reminder lead times into buildCelebrationCard, onSaveRecipientProfile, and enrichCalendarEvent', () => {
+      const eventDate = formatLocalIsoDate(20);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_leadtime_maya',
+        summary: "Maya's Birthday",
+        start: { date: eventDate },
+        end: { date: formatLocalIsoDate(21) },
+      });
+
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_leadtime_maya' },
+      });
+      const leadTimeWidget = getAllWidgets(card).find(
+        (w: any) => w.fieldName === 'recipientReminderDays'
+      );
+      expect(leadTimeWidget).toBeDefined();
+
+      // Save custom per-recipient lead times (14d, 3d) via onSaveRecipientProfile
+      const saveResp = AddOn.onSaveRecipientProfile({
+        commonEventObject: {
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_leadtime_maya',
+            recipientName: 'Maya',
+            celebrationType: 'birthday',
+          },
+          formInputs: {
+            recipientRelationship: { stringInputs: { value: ['family'] } },
+            recipientInterests: { stringInputs: { value: ['pottery, coffee'] } },
+            recipientReminderDays: { stringInputs: { value: ['14', '3'] } },
+          },
+        },
+      });
+      expect(saveResp.notification.text).toContain('Maya');
+      expect(AddOn.getRecipientReminderDays('Maya')).toEqual([14, 3]);
+
+      // Subsequent enrichment applies Maya's [14, 3] lead times instead of global [7, 3]
+      const enrichResp = AddOn.onEnrichCalendarEvent({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_leadtime_maya',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+        },
+      });
+      expect(enrichResp.notification.text).toBeDefined();
+
+      const updatedEvt = MockCalendarAdvancedService.Events.get('primary', 'evt_leadtime_maya');
+      const overrideMinutes = (updatedEvt.reminders?.overrides || []).map((o: any) => o.minutes);
+      expect(overrideMinutes.length).toBe(2);
+      // 14 days * 1440 = 20160 (adjusted by alert hour); ensure both 14d and 3d windows exist
+      expect(Math.max(...overrideMinutes)).toBeGreaterThan(10 * 1440);
+      expect(Math.min(...overrideMinutes)).toBeLessThan(5 * 1440);
+    });
+
+    it('shards recipient profile storage across UserProperties <= 7,500 UTF-8 bytes without evicting profiles and migrates legacy single-key data', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+
+      // Seed legacy single-key payload first
+      const legacyProfiles = {
+        'legacy alice': {
+          name: 'Legacy Alice',
+          relationship: 'friend',
+          notes: 'Loves orchids and herbal tea',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      };
+      userProps.setProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY, JSON.stringify(legacyProfiles));
+      expect(AddOn.getGasRecipientProfilesMap()['legacy alice'].name).toBe('Legacy Alice');
+
+      // Save 45 rich profiles (> 10 KB total) via saveGasRecipientProfile
+      for (let i = 0; i < 45; i++) {
+        AddOn.saveGasRecipientProfile(`Recipient ${i}`, {
+          relationship: 'friend',
+          interests: `photography, espresso, hiking, architecture #${i}`,
+          notes: `Thoughtful gift notes and preferences for recipient number ${i} with extra details to exceed single shard limit.`,
+          deliveryZip: '10001',
+          address: `${100 + i} Madison Ave, New York, NY 10001`,
+          tone: 'warm',
+        });
+      }
+
+      const allProfiles = AddOn.getGasRecipientProfilesMap();
+      // Legacy profile + all 45 new profiles preserved (zero eviction!)
+      expect(allProfiles['legacy alice']).toBeDefined();
+      expect(Object.keys(allProfiles).length).toBe(46);
+      expect(allProfiles['recipient 0']).toBeDefined();
+      expect(allProfiles['recipient 44']).toBeDefined();
+
+      // Verify shard count > 1 and EVERY shard is strictly <= 7,500 UTF-8 bytes
+      const shardCount = Number(
+        userProps.getProperty(AddOn.RECIPIENT_PROFILES_SHARD_COUNT_KEY) || '1'
+      );
+      expect(shardCount).toBeGreaterThan(1);
+
+      const shard0 = userProps.getProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY) || '';
+      expect(Buffer.byteLength(shard0, 'utf8')).toBeLessThanOrEqual(7500);
+      for (let s = 1; s < shardCount; s++) {
+        const shardVal =
+          userProps.getProperty(`${AddOn.RECIPIENT_PROFILES_SHARD_PREFIX}${s}`) || '';
+        expect(shardVal.length).toBeGreaterThan(0);
+        expect(Buffer.byteLength(shardVal, 'utf8')).toBeLessThanOrEqual(7500);
+      }
+    });
+
+    it('exports copyable JSON backup excluding secrets, rejects malformed JSON, and merge-restores without overwriting newer profiles', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty('FLORISTONE_API_KEY', 'super-secret-key-should-not-export');
+      userProps.setProperty('AFFILIATE_API_SECRET', 'secret-token-123');
+
+      AddOn.saveGasRecipientProfile('Claire', {
+        relationship: 'sister',
+        notes: 'Newer local note',
+        updatedAt: '2027-06-01T00:00:00.000Z',
+      });
+      AddOn.saveRecipientReminderDays('Claire', [14, 7]);
+      AddOn.snoozeGasEvent({
+        calendarId: 'primary',
+        eventId: 'evt_backup_1',
+        preset: 'next_week',
+        recipientName: 'Claire',
+        date: formatLocalIsoDate(12),
+      });
+
+      // Open Data & Backup card from Settings
+      const openResp = AddOn.onOpenDataBackupCard({ parameters: {} });
+      const backupCard = openResp.navigation.pushCard;
+      expect(backupCard.header.subtitle).toContain('Data & Backup');
+      const exportInput = getAllWidgets(backupCard).find(
+        (w: any) => w.fieldName === 'backupExportJson'
+      );
+      expect(exportInput).toBeDefined();
+      expect(exportInput.value).not.toContain('super-secret-key');
+      expect(exportInput.value).not.toContain('secret-token-123');
+
+      const parsedExport = JSON.parse(exportInput.value);
+      expect(parsedExport.schemaVersion).toBe(1);
+      expect(parsedExport.data.recipientProfiles.claire).toBeDefined();
+      expect(parsedExport.data.recipientReminderOverrides.claire).toEqual([14, 7]);
+      expect(Object.keys(parsedExport.data.snoozedEvents).length).toBe(1);
+
+      // Malformed JSON is rejected with clear error notification
+      const badResp = AddOn.onRestoreGasBackupJson({
+        commonEventObject: {
+          formInputs: {
+            backupRestoreJson: { stringInputs: { value: ['{not valid json'] } },
+          },
+        },
+      });
+      expect(badResp.notification.text).toContain('Invalid');
+
+      // Merge-restore adds new profile 'Theo' while preserving newer local 'Claire'
+      const restorePayload = {
+        schemaVersion: 1,
+        exportedAt: '2027-01-01T00:00:00.000Z',
+        app: 'yearly-extension',
+        data: {
+          recipientProfiles: {
+            claire: {
+              name: 'Claire',
+              relationship: 'sister',
+              notes: 'Older backup note that must NOT overwrite',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            },
+            theo: {
+              name: 'Theo',
+              relationship: 'brother',
+              notes: 'Restored from backup',
+              updatedAt: '2027-02-01T00:00:00.000Z',
+            },
+          },
+          recipientReminderOverrides: {
+            theo: [7, 1],
+          },
+          settings: {
+            alertHour: 10,
+            reminderChannel: 'email',
+          },
+        },
+      };
+
+      const restoreResp = AddOn.onRestoreGasBackupJson({
+        commonEventObject: {
+          formInputs: {
+            backupRestoreJson: { stringInputs: { value: [JSON.stringify(restorePayload)] } },
+          },
+        },
+      });
+      expect(restoreResp.notification.text).toContain('Restored');
+
+      const mergedProfiles = AddOn.getGasRecipientProfilesMap();
+      expect(mergedProfiles.claire.notes).toBe('Newer local note');
+      expect(mergedProfiles.theo.notes).toBe('Restored from backup');
+      expect(AddOn.getRecipientReminderDays('Theo')).toEqual([7, 1]);
+    });
+  });
 });
