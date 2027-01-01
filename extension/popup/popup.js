@@ -270,6 +270,7 @@
     var expandedCelebrationId = null;
     var expandedCardSubTab = 'greeting';
     var isFilterDrawerOpen = false;
+    var activeInlineEditController = null;
     var selectedSyncWindowDays = 365;
     var selectedCalendarIdSet = null;
     var loadedGiftHistory = [];
@@ -3338,7 +3339,7 @@
             toggleAccordion();
           }
           if (typeof openInlineEditFromHeader === 'function') {
-            openInlineEditFromHeader();
+            openInlineEditFromHeader(headerEditBtn);
           }
         });
         headerActions.appendChild(headerEditBtn);
@@ -3645,18 +3646,35 @@
               : 'giftcards';
 
         var greetingProfileUi = null;
+        var popupCheckoutCopyBar = null;
+
+        function syncPopupCheckoutCopyBar() {
+          if (popupCheckoutCopyBar) {
+            popupCheckoutCopyBar.sync();
+          }
+        }
 
         function persistCardRecipientProfile(patch, onSaved) {
           if (!recipientProfileKey) return;
           var baseState = greetingProfileUi
             ? greetingProfileUi.getProfileState()
-            : { tone: 'warm', relationship: 'friend', notes: '', tags: [] };
+            : {
+                tone: 'warm',
+                relationship: 'friend',
+                notes: '',
+                tags: [],
+                shippingAddress: null,
+                recipientPhone: '',
+                deliveryZip: '',
+              };
           var nextProfile = {
             tone: baseState.tone,
             relationship: baseState.relationship,
             notes: baseState.notes,
             tags: baseState.tags.slice(),
             deliveryZip: activeDeliveryZip,
+            shippingAddress: baseState.shippingAddress,
+            recipientPhone: baseState.recipientPhone,
             floralPreferences: floralControlsUI.sanitizeFloralPrefs(activeFloralPrefs, core),
             reminderDays: Array.isArray(activeReminderDays) ? activeReminderDays.slice() : null,
             updatedAt: Date.now(),
@@ -3666,10 +3684,17 @@
             if (patch.relationship !== undefined) nextProfile.relationship = patch.relationship;
             if (patch.notes !== undefined) nextProfile.notes = patch.notes;
             if (patch.tags !== undefined) nextProfile.tags = patch.tags.slice();
+            if (patch.shippingAddress !== undefined) {
+              nextProfile.shippingAddress = patch.shippingAddress;
+            }
+            if (patch.recipientPhone !== undefined) {
+              nextProfile.recipientPhone = patch.recipientPhone;
+            }
             if (patch.deliveryZip !== undefined) {
               nextProfile.deliveryZip = String(patch.deliveryZip || '')
                 .trim()
                 .slice(0, 16);
+              activeDeliveryZip = nextProfile.deliveryZip;
             }
             if (patch.floralPreferences !== undefined) {
               nextProfile.floralPreferences = floralControlsUI.sanitizeFloralPrefs(
@@ -3689,7 +3714,12 @@
             typeof onSaved === 'function'
               ? onSaved
               : function () {
-                  if (greetingProfileUi) greetingProfileUi.showSavedBadge();
+                  if (greetingProfileUi) {
+                    greetingProfileUi.showSavedBadge();
+                    if (typeof greetingProfileUi.showDeliverySavedBadge === 'function') {
+                      greetingProfileUi.showDeliverySavedBadge();
+                    }
+                  }
                 };
           var storage = getStorage();
           if (storage && typeof storage.saveRecipientProfile === 'function') {
@@ -3755,6 +3785,17 @@
             addTagBtn: 'popup-add-tag-btn',
             tagInput: 'popup-tag-input',
             giftNotesInput: 'popup-gift-notes-input',
+            deliverySection: 'popup-delivery-section',
+            deliveryHeader: 'popup-delivery-header',
+            deliveryToggleBtn: 'popup-delivery-toggle-btn',
+            deliveryChevron: 'popup-delivery-chevron',
+            deliveryTitle: 'popup-delivery-title',
+            deliverySavedBadge: 'popup-delivery-saved-badge',
+            deliveryBody: 'popup-delivery-body',
+            deliveryGrid: 'popup-delivery-grid',
+            deliveryField: 'popup-delivery-field',
+            deliveryLabel: 'popup-delivery-label',
+            deliveryInput: 'popup-delivery-input',
           },
           buildShareStateParams: function (ctx) {
             return {
@@ -3780,6 +3821,17 @@
             };
           },
           onPersistProfile: persistCardRecipientProfile,
+          onDeliveryZipChange: function (nextZip) {
+            activeDeliveryZip = String(nextZip || '')
+              .trim()
+              .slice(0, 16);
+            if (typeof syncPopupFloralControls === 'function') {
+              syncPopupFloralControls();
+            }
+          },
+          onCheckoutDetailsChange: function () {
+            syncPopupCheckoutCopyBar();
+          },
           getActiveElement: function () {
             return typeof document !== 'undefined' ? document.activeElement : null;
           },
@@ -3956,6 +4008,7 @@
               ? profile.reminderDays.slice()
               : null;
           syncRecipientLeadTimesUi();
+          syncPopupCheckoutCopyBar();
         }
 
         if (recipientProfileKey) {
@@ -4015,6 +4068,9 @@
         greetingBox.appendChild(claimDisclosureBody);
         greetingBox.appendChild(profileDivider);
         greetingBox.appendChild(uiEls.notesSection);
+        if (uiEls.deliverySection) {
+          greetingBox.appendChild(uiEls.deliverySection);
+        }
         greetingSubPanel.appendChild(greetingBox);
 
         // --- DELIVERY MODE TOGGLE (DELIVER TO ADDRESS / NO ADDRESS NEEDED) ---
@@ -4564,6 +4620,12 @@
             },
             setDeliveryZip: function (nextZip) {
               activeDeliveryZip = nextZip;
+              if (
+                greetingProfileUi &&
+                typeof greetingProfileUi.setDeliveryZipExternal === 'function'
+              ) {
+                greetingProfileUi.setDeliveryZipExternal(activeDeliveryZip);
+              }
             },
             getFloralPrefs: function () {
               return activeFloralPrefs;
@@ -4595,6 +4657,32 @@
           });
           flowerSection.appendChild(floralControls.elements.zipStrip);
           flowerSection.appendChild(floralControls.elements.facetsWrap);
+
+          if (typeof sharedUiFactory.createCheckoutCopyBar === 'function') {
+            popupCheckoutCopyBar = sharedUiFactory.createCheckoutCopyBar({
+              titleText: 'Ready for FloristOne Checkout',
+              renderIconText: setIconText,
+              classes: {
+                container: 'popup-checkout-copy-bar',
+                header: 'popup-checkout-copy-header',
+                title: 'popup-checkout-copy-title',
+                actions: 'popup-checkout-copy-actions',
+                button: 'popup-checkout-copy-btn',
+                error: 'popup-checkout-copy-error',
+              },
+              getShippingAddress: function () {
+                return greetingProfileUi.getProfileState().shippingAddress;
+              },
+              getRecipientPhone: function () {
+                return greetingProfileUi.getProfileState().recipientPhone;
+              },
+              getCardNote: function () {
+                return uiEls.greetingTextarea ? uiEls.greetingTextarea.value || '' : '';
+              },
+              onCopyAnnounce: announcePopupStatus,
+            });
+            flowerSection.appendChild(popupCheckoutCopyBar.element);
+          }
 
           var bouquetGrid = document.createElement('div');
           bouquetGrid.className = 'bouquet-grid';
@@ -4946,6 +5034,7 @@
 
         var inlineEditHost = document.createElement('div');
         inlineEditHost.className = 'inline-edit-host hidden';
+        var activeInlineEditTrigger = null;
 
         var footerDeleteConfirmHost = document.createElement('div');
         footerDeleteConfirmHost.className = 'footer-delete-confirm-host hidden';
@@ -4957,9 +5046,18 @@
           }
         }
 
-        function closeInlineEditHost() {
+        function closeInlineEditHost(options) {
+          var opts = options || {};
+          var trigger = activeInlineEditTrigger;
           inlineEditHost.classList.add('hidden');
           inlineEditHost.innerHTML = '';
+          activeInlineEditTrigger = null;
+          if (activeInlineEditController && activeInlineEditController.host === inlineEditHost) {
+            activeInlineEditController = null;
+          }
+          if (opts.restoreFocus && trigger && typeof trigger.focus === 'function') {
+            trigger.focus();
+          }
         }
 
         function closeFooterDeleteConfirm(options) {
@@ -5196,8 +5294,13 @@
           var isCompanionEdit = Boolean(editOpts.isCompanionCopy);
           var startInDeleteConfirm = Boolean(editOpts.openDeleteConfirm);
           closeFooterDeleteConfirm();
+          activeInlineEditTrigger = editOpts.triggerBtn || null;
           inlineEditHost.innerHTML = '';
           inlineEditHost.classList.remove('hidden');
+          activeInlineEditController = {
+            host: inlineEditHost,
+            close: closeInlineEditHost,
+          };
 
           var form = document.createElement('form');
           form.className = 'inline-edit-form';
@@ -5400,8 +5503,7 @@
           cancelBtn.textContent = 'Cancel';
           cancelBtn.addEventListener('click', function (e) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            inlineEditHost.classList.add('hidden');
-            inlineEditHost.innerHTML = '';
+            closeInlineEditHost({ restoreFocus: true });
           });
 
           leftActions.appendChild(saveBtn);
@@ -5498,8 +5600,7 @@
 
               if (updateRes && updateRes.ok) {
                 if (isCompanionEdit) {
-                  inlineEditHost.classList.add('hidden');
-                  inlineEditHost.innerHTML = '';
+                  closeInlineEditHost();
                   showCardFeedback('✓ Yearly reminder copy updated.', false);
                   return;
                 }
@@ -5516,8 +5617,7 @@
                     return (a.daysUntil || 0) - (b.daysUntil || 0);
                   });
                 }
-                inlineEditHost.classList.add('hidden');
-                inlineEditHost.innerHTML = '';
+                closeInlineEditHost();
                 syncToolbarBadge(currentSettings);
                 renderCelebrationsPage();
 
@@ -5592,10 +5692,14 @@
           return item;
         }
 
-        openInlineEditFromHeader = function () {
+        openInlineEditFromHeader = function (triggerBtn) {
           var liveItem = resolveLiveCelebrationItem();
           if (!liveItem || liveItem.isReadOnly) return;
-          renderInlineEditPanel(liveItem, { isCompanionCopy: false, openDeleteConfirm: false });
+          renderInlineEditPanel(liveItem, {
+            isCompanionCopy: false,
+            openDeleteConfirm: false,
+            triggerBtn: triggerBtn || null,
+          });
         };
 
         function renderCardCalendarActions() {
@@ -5680,7 +5784,7 @@
                       isReadOnly: false,
                       recurringEventId: null,
                     }),
-                    { isCompanionCopy: true, openDeleteConfirm: false }
+                    { isCompanionCopy: true, openDeleteConfirm: false, triggerBtn: editCopyBtn }
                   );
                 });
                 roCopyActions.appendChild(editCopyBtn);
@@ -5895,7 +5999,11 @@
           footerEditBtn.setAttribute('aria-label', 'Edit ' + dismissTitle);
           footerEditBtn.addEventListener('click', function (e) {
             e.stopPropagation();
-            renderInlineEditPanel(item, { isCompanionCopy: false, openDeleteConfirm: false });
+            renderInlineEditPanel(item, {
+              isCompanionCopy: false,
+              openDeleteConfirm: false,
+              triggerBtn: footerEditBtn,
+            });
           });
 
           var footerDeleteBtn = document.createElement('button');
@@ -7789,6 +7897,9 @@
         boundKeydownDocument = document;
         document.addEventListener('keydown', function (e) {
           if (e && e.key === 'Escape') {
+            if (e.defaultPrevented) {
+              return;
+            }
             var activeDrawer = document.getElementById('settingsDrawer');
             if (activeDrawer && !activeDrawer.classList.contains('hidden')) {
               if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -7801,6 +7912,43 @@
               var filterBtn = document.getElementById('filterDrawerToggleBtn');
               if (filterBtn && typeof filterBtn.focus === 'function') {
                 filterBtn.focus();
+              }
+              return;
+            }
+            if (
+              activeInlineEditController &&
+              activeInlineEditController.host &&
+              !activeInlineEditController.host.classList.contains('hidden') &&
+              activeInlineEditController.host.isConnected !== false
+            ) {
+              var openDeleteConfirm =
+                typeof activeInlineEditController.host.querySelector === 'function'
+                  ? activeInlineEditController.host.querySelector('.inline-delete-confirm')
+                  : null;
+              if (openDeleteConfirm && !openDeleteConfirm.classList.contains('hidden')) {
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+                openDeleteConfirm.classList.add('hidden');
+                var inlineDeleteBtn =
+                  activeInlineEditController.host.querySelector('.btn-inline-delete');
+                if (inlineDeleteBtn && typeof inlineDeleteBtn.focus === 'function') {
+                  inlineDeleteBtn.focus();
+                }
+                return;
+              }
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              activeInlineEditController.close({ restoreFocus: true });
+              return;
+            }
+            var quickAddSlot = document.getElementById('quickAddActiveSlot');
+            if (
+              isQuickAddPanelOpen ||
+              (quickAddSlot && !quickAddSlot.classList.contains('hidden'))
+            ) {
+              if (typeof e.preventDefault === 'function') e.preventDefault();
+              setQuickAddPanelOpen(false);
+              var quickAddToggleBtn = document.getElementById('toggleQuickAddBtn');
+              if (quickAddToggleBtn && typeof quickAddToggleBtn.focus === 'function') {
+                quickAddToggleBtn.focus();
               }
             }
           }
@@ -9514,9 +9662,19 @@
         previewPanel.classList.add('hidden');
         listEl.innerHTML = '';
         if (clearBtn) clearBtn.textContent = 'Clear';
+        var skippedOnlyCount =
+          parsed && typeof parsed.skippedNoDateCount === 'number' && parsed.skippedNoDateCount > 0
+            ? parsed.skippedNoDateCount
+            : 0;
         setCreatorFeedback(
           'importFeedback',
-          'No celebration rows found in that file. Try a CSV with Name and Date columns or an .ics calendar export.',
+          skippedOnlyCount > 0
+            ? 'Found ' +
+                skippedOnlyCount +
+                ' contact' +
+                (skippedOnlyCount === 1 ? '' : 's') +
+                ', but none had a birthday or anniversary date.'
+            : 'No celebration rows found in that file. Try a Google Contacts CSV, vCard (.vcf), or .ics calendar export.',
           'error'
         );
         return;
@@ -9547,15 +9705,31 @@
           suffixSpan.textContent = ' — review and retry';
           summaryEl.appendChild(suffixSpan);
         } else {
-          summaryEl.textContent =
-            parsed.validCount +
-            ' ready · ' +
-            parsed.duplicateCount +
-            ' duplicate' +
-            (parsed.duplicateCount === 1 ? '' : 's') +
-            ' · ' +
-            parsed.invalidCount +
-            ' invalid';
+          var skippedNoDateCount =
+            typeof parsed.skippedNoDateCount === 'number' && parsed.skippedNoDateCount > 0
+              ? parsed.skippedNoDateCount
+              : 0;
+          if (skippedNoDateCount > 0) {
+            var summaryParts = [
+              parsed.validCount + ' ready',
+              parsed.duplicateCount + ' duplicate' + (parsed.duplicateCount === 1 ? '' : 's'),
+            ];
+            if (parsed.invalidCount > 0) {
+              summaryParts.push(parsed.invalidCount + ' invalid');
+            }
+            summaryParts.push(skippedNoDateCount + ' skipped (no birthday)');
+            summaryEl.textContent = summaryParts.join(' · ');
+          } else {
+            summaryEl.textContent =
+              parsed.validCount +
+              ' ready · ' +
+              parsed.duplicateCount +
+              ' duplicate' +
+              (parsed.duplicateCount === 1 ? '' : 's') +
+              ' · ' +
+              parsed.invalidCount +
+              ' invalid';
+          }
         }
       }
 
@@ -10095,6 +10269,20 @@
             return;
           }
           if (typeof fileInput.click === 'function') fileInput.click();
+        });
+      }
+
+      var emptyImportContactsBtn = document.getElementById('emptyImportContactsBtn');
+      if (emptyImportContactsBtn && !emptyImportContactsBtn.dataset.importSwitchBound) {
+        emptyImportContactsBtn.dataset.importSwitchBound = 'true';
+        emptyImportContactsBtn.addEventListener('click', function () {
+          setActiveCreatorTab('import');
+          var targetFocus =
+            document.getElementById('importDropZone') ||
+            document.getElementById('importSelectFileBtn');
+          if (targetFocus && typeof targetFocus.focus === 'function') {
+            targetFocus.focus();
+          }
         });
       }
 

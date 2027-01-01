@@ -20,6 +20,16 @@ const POPUP_HTML_PATH = path.join(ROOT_DIR, 'extension', 'popup', 'popup.html');
 const EXPECTED_SKUS = ['B07', 'B08', 'B11', 'B19-4387'];
 const CALENDAR_FLOWERS_EXPECTED_SKUS = ['B07', 'B08', 'B11', 'C23-4886'];
 const AFFILIATE_ID = '2026097209';
+const CATALOG_PATH = path.join(ROOT_DIR, 'shared', 'catalog.json');
+const CATALOG_DATA = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8')) as Record<
+  string,
+  Array<{ id: string; price: number }>
+>;
+const CATALOG_SKU_SET = new Set(
+  Object.values(CATALOG_DATA)
+    .filter((entries) => Array.isArray(entries))
+    .flatMap((entries) => entries.map((product) => product.id))
+);
 
 function decodeHtmlAttr(val: string): string {
   return val.replace(/&amp;/g, '&');
@@ -149,6 +159,7 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
     expect(getAttr(giftingAnchor!, 'href')).toBe(browseHref);
     expect(getAttr(giftingAnchor!, 'target')).toBe('_blank');
     expect(getAttr(giftingAnchor!, 'rel')).toBe('noopener noreferrer sponsored');
+    expect(getAttr(giftingAnchor!, 'data-cta-location')).toBe('quiz_result_browse');
 
     ['B07', 'B08', 'B11'].forEach((sku, idx) => {
       const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=web_quiz__result__slot${idx + 1}`;
@@ -156,36 +167,46 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
       expect(match).toBeDefined();
       expect(getAttr(match!, 'target')).toBe('_blank');
       expect(getAttr(match!, 'rel')).toBe('noopener noreferrer sponsored');
+      expect(getAttr(match!, 'data-cta-location')).toBe(`quiz_result_slot${idx + 1}`);
       expect(getAttr(match!, 'aria-label')).toMatch(
         /^Order on FloristOne: .+ \(opens in a new tab\)$/i
       );
     });
 
+    expect(resultsSection).toContain('id="result-gifting-delivery-note"');
+    expect(resultsSection).toMatch(/US\s+(?:and|&amp;)\s+Canada/i);
+    expect(resultsSection).toMatch(/non-floral|international/i);
     expect(resultsSection).toMatch(/affiliate link/i);
     expect(resultsSection).toMatch(/FTC 16 CFR Part 255/i);
     expect(resultsSection).toMatch(/commission/i);
   });
 
-  it('links all four curated bouquet cards and browse-all CTA on the remaining three SEO intent hubs', () => {
+  it('links differentiated curated bouquet cards and browse-all CTA on the remaining three SEO intent hubs using verified catalog SKUs', () => {
     const seoHubConfigs = [
       {
         relPath: 'google-calendar-birthday-reminders/index.html',
         prefix: 'web_birthday_reminders',
         browseId: 'birthday-reminders-bouquets-browse-all-cta',
+        expectedSkus: ['F1-120', 'B21-4968', 'T106-1A', 'E8-4810'],
       },
       {
         relPath: 'how-to-never-forget-birthdays/index.html',
         prefix: 'web_never_forget',
         browseId: 'never-forget-bouquets-browse-all-cta',
+        expectedSkus: ['F1-119', 'B21-4969', 'B20-4970', 'T21-1A'],
       },
       {
         relPath: 'yearly-vs-calendar-reminders-and-florists/index.html',
         prefix: 'web_comparison',
         browseId: 'comparison-bouquets-browse-all-cta',
+        expectedSkus: ['F1-120', 'FAA-103', 'FAA-129', 'C13-5166'],
       },
     ];
 
+    const skuLineups = new Set<string>([CALENDAR_FLOWERS_EXPECTED_SKUS.join(',')]);
+
     for (const cfg of seoHubConfigs) {
+      skuLineups.add(cfg.expectedSkus.join(','));
       const html = fs.readFileSync(path.join(DOCS_DIR, cfg.relPath), 'utf8');
       const bouquetsIdx = html.indexOf('id="curated-bouquets"');
       const faqIdx = html.indexOf('id="faq"');
@@ -199,7 +220,8 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
       const section = sectionMatch![1];
       const anchors = extractAnchorTags(section);
 
-      CALENDAR_FLOWERS_EXPECTED_SKUS.forEach((sku, idx) => {
+      cfg.expectedSkus.forEach((sku, idx) => {
+        expect(CATALOG_SKU_SET.has(sku)).toBe(true);
         const expectedHref = `https://www.floristone.com/cart.cfm?dcode=${sku}&source_id=aff&affiliateid=${AFFILIATE_ID}&sub_id=${cfg.prefix}__featured__slot${idx + 1}`;
         const match = anchors.find((tag) => getAttr(tag, 'href') === expectedHref);
         expect(match).toBeDefined();
@@ -218,13 +240,17 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
       expect(getAttr(browseAnchor!, 'rel')).toBe('noopener noreferrer sponsored');
       expect(section).toContain('FTC 16 CFR Part 255');
     }
+
+    // All four SEO intent hubs must present distinct curated SKU lineups
+    expect(skuLineups.size).toBe(4);
   });
 
-  it('enforces HTTPS, affiliate attribution, non-empty sub_id, target="_blank", and sponsored rel on every floristone.com anchor across docs/', () => {
+  it('enforces HTTPS, affiliate attribution, non-empty sub_id, unique data-cta-location, target="_blank", and sponsored rel on every floristone.com anchor across docs/', () => {
     const htmlFiles = collectFilesRecursive(DOCS_DIR, ['.html']);
     expect(htmlFiles.length).toBeGreaterThan(0);
 
     let totalFloristAnchors = 0;
+    const seenCtaLocations = new Set<string>();
 
     for (const filePath of htmlFiles) {
       const html = fs.readFileSync(filePath, 'utf8');
@@ -253,10 +279,22 @@ describe('Homepage, Calendar Gifting, and Quiz FloristOne affiliate checkout lin
         expect((urlObj.searchParams.get('sub_id') || '').trim().length).toBeGreaterThan(0);
         expect(getAttr(tag, 'target')).toBe('_blank');
         expect(getAttr(tag, 'rel')).toBe('noopener noreferrer sponsored');
+
+        const ctaLocation = getAttr(tag, 'data-cta-location');
+        expect(ctaLocation).toBeTruthy();
+        expect(ctaLocation).not.toBe('page_body');
+        expect(seenCtaLocations.has(ctaLocation!)).toBe(false);
+        seenCtaLocations.add(ctaLocation!);
+
+        const dcode = urlObj.searchParams.get('dcode');
+        if (dcode) {
+          expect(CATALOG_SKU_SET.has(dcode)).toBe(true);
+        }
       }
     }
 
     expect(totalFloristAnchors).toBeGreaterThanOrEqual(29);
+    expect(seenCtaLocations.size).toBe(totalFloristAnchors);
   });
 
   it('has zero legacy subid= occurrences across docs/, CoreEngine bundles, and extension/popup/popup.html', () => {

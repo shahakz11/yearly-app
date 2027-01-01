@@ -154,6 +154,113 @@
   };
 
   const ALLOWED_TIER_KEYS = new Set(['master', 'improviser', 'scrambler', 'amnesiac']);
+  const FLORISTONE_AFFILIATE_ID = '2026097209';
+  const QUIZ_TIER_BOUQUETS = {
+    master: {
+      headline: 'Planning ahead for a milestone? Pick a thoughtful US & Canada delivery.',
+      items: [
+        {
+          sku: 'F1-119',
+          name: 'Happy Anniversary Balloon Bouquet',
+          price: '$79.95',
+          summary: '6 latex & 2 mylar anniversary balloons',
+          image: 'https://cdn.floristone.com/large/fam119_d1.jpg',
+        },
+        {
+          sku: 'B21-4969',
+          name: 'Pure Perfection Bouquet',
+          price: '$94.95',
+          summary: 'Hot pink roses, gerbera daisies & blue iris',
+          image: 'https://cdn.floristone.com/large/B21-4969_d1.jpg',
+        },
+        {
+          sku: 'B19-4387',
+          name: 'The True Romance Rose Bouquet',
+          price: '$99.95',
+          summary: 'Red, pink & fuchsia roses in a glass vase',
+          image: 'https://cdn.floristone.com/large/B19-4387_d1.jpg',
+        },
+      ],
+    },
+    improviser: {
+      headline: 'Need a gift fast? Send a celebratory bouquet delivered across the US & Canada.',
+      items: [
+        {
+          sku: 'F1-120',
+          name: 'Happy Birthday Balloon Bouquet',
+          price: '$79.95',
+          summary: '6 latex & 2 mylar birthday balloons',
+          image: 'https://cdn.floristone.com/large/fam120_d1.jpg',
+        },
+        {
+          sku: 'FAA-103',
+          name: 'Fresh',
+          price: '$84.95',
+          summary: 'Hot pink spray roses & white daisy pompons',
+          image: 'https://cdn.floristone.com/large/FAA-103.jpg',
+        },
+        {
+          sku: 'B07',
+          name: 'Best Day Bouquet',
+          price: '$94.95',
+          summary: 'Sunflowers, hot pink roses & lilies',
+          image: 'https://cdn.floristone.com/large/B07_d1.jpg',
+        },
+      ],
+    },
+    scrambler: {
+      headline: 'Skip the last-minute scramble with ready-to-send US & Canada favorites.',
+      items: [
+        {
+          sku: 'F1-120',
+          name: 'Happy Birthday Balloon Bouquet',
+          price: '$79.95',
+          summary: '6 latex & 2 mylar birthday balloons',
+          image: 'https://cdn.floristone.com/large/fam120_d1.jpg',
+        },
+        {
+          sku: 'B08',
+          name: 'Pink Posh Bouquet',
+          price: '$89.95',
+          summary: 'Hot pink roses, Asiatic lilies & greens',
+          image: 'https://cdn.floristone.com/large/B08_d1.jpg',
+        },
+        {
+          sku: 'C23-4886',
+          name: 'French Garden',
+          price: '$89.95',
+          summary: 'Lush green indoor plants in a woven basket',
+          image: 'https://cdn.floristone.com/large/C23-4886_d1.jpg',
+        },
+      ],
+    },
+    amnesiac: {
+      headline: 'Have a date coming up soon? Start with an easy crowd-pleaser.',
+      items: [
+        {
+          sku: 'F1-120',
+          name: 'Happy Birthday Balloon Bouquet',
+          price: '$79.95',
+          summary: '6 latex & 2 mylar birthday balloons',
+          image: 'https://cdn.floristone.com/large/fam120_d1.jpg',
+        },
+        {
+          sku: 'FAA-129',
+          name: 'Lively Flower Arrangement',
+          price: '$84.95',
+          summary: 'Peach Asiatic lilies & white alstroemeria',
+          image: 'https://cdn.floristone.com/large/FAA-129.jpg',
+        },
+        {
+          sku: 'B11',
+          name: 'High Style Bouquet',
+          price: '$99.95',
+          summary: 'Red roses, Stargazer & Peruvian lilies',
+          image: 'https://cdn.floristone.com/large/B11_d1.jpg',
+        },
+      ],
+    },
+  };
   const QUIZ_CANONICAL_URL = 'https://yearly.click/quiz/';
   const CHROME_STORE_URL =
     'https://chromewebstore.google.com/detail/yearly/lhifmijfheppabhbjphipdeafeklnpnn';
@@ -759,6 +866,9 @@
       currentCalculatedScore = 0;
       currentTierKey = null;
       currentTierData = null;
+      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.setContext === 'function') {
+        window.YearlyAnalytics.setContext({ quiz_tier: null, score: null });
+      }
       currentQuestionIndex = 0;
       userAnswers.length = 0;
       renderQuestion();
@@ -803,6 +913,9 @@
       currentCalculatedScore = 0;
       currentTierKey = null;
       currentTierData = null;
+      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.setContext === 'function') {
+        window.YearlyAnalytics.setContext({ quiz_tier: null, score: null });
+      }
       currentQuestionIndex = 0;
       userAnswers.length = 0;
       transitionToScreen(screenIntro, introHeading, true);
@@ -1084,6 +1197,17 @@
       // Sync device-aware CTAs and mobile handoff links for this score & tier
       applyDeviceAwareCtas();
       updateHandoffActions(scorePercent, tier);
+
+      // Update shared analytics context so delegated FloristOne outbound clicks include quiz_tier & score
+      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.setContext === 'function') {
+        window.YearlyAnalytics.setContext({
+          quiz_tier: tierKey,
+          score: scorePercent,
+        });
+      }
+
+      // Personalize FloristOne bouquet strip & delivery guidance for tier and Question 5 answer
+      renderPersonalizedGiftingOffers(tierKey, userAnswers[4]);
 
       document.getElementById('metric-panic').textContent = tier.panicMetric;
       document.getElementById('metric-gift').textContent = tier.giftMetric;
@@ -1379,18 +1503,99 @@
       shareCopyFallbackInput.addEventListener('click', () => shareCopyFallbackInput.select());
     }
 
-    const resultGiftingCta = document.getElementById('result-gifting-cta');
-    if (resultGiftingCta) {
-      resultGiftingCta.addEventListener('click', () => {
-        trackQuizEvent('quiz_affiliate_click', {
-          event_category: 'affiliate',
-          event_label: 'floristone_quiz_result',
-          affiliate_partner: 'floristone',
-          quiz_tier: currentTierKey || 'unknown',
-          score: currentCalculatedScore,
-          transport_type: 'beacon',
-        });
+    function renderPersonalizedGiftingOffers(tierKey, q5OptionIndex) {
+      const strip = document.getElementById('result-gifting-bouquet-strip');
+      if (!strip) {
+        return;
+      }
+      const config = QUIZ_TIER_BOUQUETS[tierKey] || QUIZ_TIER_BOUQUETS.improviser;
+      const headlineEl = document.getElementById('result-gifting-headline');
+      const deliveryNoteEl = document.getElementById('result-gifting-delivery-note');
+
+      if (headlineEl) {
+        headlineEl.textContent =
+          q5OptionIndex === 3
+            ? 'Skip the last-minute gift scramble — start with a $79.95 balloon bouquet or fresh flowers.'
+            : config.headline;
+      }
+      if (deliveryNoteEl) {
+        deliveryNoteEl.textContent =
+          q5OptionIndex === 3
+            ? 'FloristOne delivers hand-arranged flowers and balloons across the US and Canada. Prefer a non-floral or international gift? Set an early Yearly calendar reminder so you have time to pick a local favorite.'
+            : 'FloristOne delivers hand-arranged flowers and balloons across the US and Canada. Shopping internationally or prefer a non-floral gift? Use Yearly calendar reminders to plan local gifts ahead of time.';
+      }
+
+      strip.textContent = '';
+      config.items.forEach((item, idx) => {
+        const slotNum = idx + 1;
+        const article = document.createElement('article');
+        article.className =
+          'bg-slate-800/60 border border-white/10 rounded-2xl p-3.5 flex flex-col justify-between gap-3';
+
+        const topWrap = document.createElement('div');
+        topWrap.className = 'flex flex-col gap-2.5';
+
+        const imgBox = document.createElement('div');
+        imgBox.className = 'relative aspect-square w-full overflow-hidden rounded-xl bg-slate-900';
+
+        const img = document.createElement('img');
+        img.src = item.image;
+        img.alt = item.name;
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.width = 451;
+        img.height = 514;
+        img.className = 'w-full h-full object-cover';
+
+        const priceBadge = document.createElement('span');
+        priceBadge.className =
+          'absolute top-2 right-2 bg-white text-slate-900 font-bold text-xs px-2.5 py-0.5 rounded-full shadow-sm';
+        priceBadge.textContent = item.price;
+
+        imgBox.appendChild(img);
+        imgBox.appendChild(priceBadge);
+
+        const textWrap = document.createElement('div');
+        const titleEl = document.createElement('h3');
+        titleEl.className = 'text-sm sm:text-base font-bold text-white leading-snug';
+        titleEl.textContent = item.name;
+
+        const descEl = document.createElement('p');
+        descEl.className = 'text-xs text-slate-300 mt-0.5';
+        descEl.textContent = item.summary;
+
+        textWrap.appendChild(titleEl);
+        textWrap.appendChild(descEl);
+
+        topWrap.appendChild(imgBox);
+        topWrap.appendChild(textWrap);
+
+        const link = document.createElement('a');
+        link.href = `https://www.floristone.com/cart.cfm?dcode=${encodeURIComponent(item.sku)}&source_id=aff&affiliateid=${FLORISTONE_AFFILIATE_ID}&sub_id=web_quiz__result__slot${slotNum}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer sponsored';
+        link.setAttribute('data-cta-location', `quiz_result_slot${slotNum}`);
+        link.setAttribute('aria-label', `Order on FloristOne: ${item.name} (opens in a new tab)`);
+        link.className =
+          'inline-flex w-full items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-semibold px-3 py-2.5 rounded-xl whitespace-nowrap transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900';
+
+        const ctaLabel = document.createElement('span');
+        ctaLabel.textContent = 'Order on FloristOne';
+        const arrow = document.createElement('span');
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '→';
+
+        link.appendChild(ctaLabel);
+        link.appendChild(arrow);
+
+        article.appendChild(topWrap);
+        article.appendChild(link);
+        strip.appendChild(article);
       });
+
+      if (window.YearlyAnalytics && typeof window.YearlyAnalytics.decorateLinks === 'function') {
+        window.YearlyAnalytics.decorateLinks();
+      }
     }
 
     // Track & handle mobile send-to-desktop handoff actions

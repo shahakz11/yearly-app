@@ -5072,6 +5072,25 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       popup.setActiveCreatorTab('quick-add');
       expect(dom.quickPanel.classList.contains('hidden')).toBe(false);
 
+      // Skipped no-birthday contacts appear cleanly in the preview summary without invalid errors
+      const vcfText = [
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'FN:Alice Smith',
+        'BDAY:1990-07-22',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:No Birthday Contact',
+        'END:VCARD',
+      ].join('\r\n');
+      const vcfParsed = popup.handleImportFileContent('contacts.vcf', vcfText);
+      expect(vcfParsed.format).toBe('vcard');
+      expect(vcfParsed.validCount).toBe(1);
+      expect(vcfParsed.skippedNoDateCount).toBe(1);
+      expect(dom.importPreviewSummary.textContent).toContain('1 ready');
+      expect(dom.importPreviewSummary.textContent).toContain('1 skipped (no birthday)');
+
       createSpy.mockRestore();
     });
 
@@ -7445,6 +7464,71 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       dom.importDropZone.dispatchEvent(new MockEvent('click'));
       expect(importClickSpy).toHaveBeenCalledTimes(2);
       expect(env.openedUrls).toHaveLength(0);
+    });
+  });
+
+  describe('Popup Delivery Details & Checkout Copy Bar', () => {
+    it('renders Delivery Details editor and Checkout Copy Bar inside celebration card and copies saved phone and address', async () => {
+      const futureDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+      await storage.saveCachedCelebrations([
+        {
+          id: 'evt-popup-copy-sarah',
+          calendarId: 'primary',
+          title: "Sarah's Birthday",
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          date: futureDate,
+          daysUntil: 4,
+        },
+      ]);
+      await storage.saveRecipientProfile('Sarah', {
+        tone: 'warm',
+        relationship: 'friend',
+        deliveryZip: '90210',
+        shippingAddress: {
+          street: '100 Sunset Blvd',
+          city: 'Beverly Hills',
+          state: 'CA',
+          postalCode: '90210',
+        },
+        recipientPhone: '310-555-0188',
+      });
+
+      const copied: string[] = [];
+      (global as any).navigator = {
+        ...(global as any).navigator,
+        clipboard: {
+          writeText: jest.fn(async (txt: string) => {
+            copied.push(txt);
+          }),
+        },
+      };
+
+      await popup.init();
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const card = listEl.querySelector('.celebration-card') as any;
+      expect(card).toBeTruthy();
+      expandCard(card);
+
+      const deliverySection = card.querySelector('.popup-delivery-section');
+      expect(deliverySection).toBeTruthy();
+
+      const copyBar = card.querySelector('.popup-checkout-copy-bar');
+      expect(copyBar).toBeTruthy();
+
+      const copyAddressBtn = copyBar.querySelector('[data-copy-field="address"]') as any;
+      const copyPhoneBtn = copyBar.querySelector('[data-copy-field="phone"]') as any;
+      expect(copyAddressBtn.disabled).toBe(false);
+      expect(copyPhoneBtn.disabled).toBe(false);
+
+      copyAddressBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(copied[0]).toBe('100 Sunset Blvd\nBeverly Hills, CA 90210');
+
+      copyPhoneBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(copied[1]).toBe('310-555-0188');
     });
   });
 });

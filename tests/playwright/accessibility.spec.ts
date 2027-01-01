@@ -860,20 +860,46 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
   });
 
   test('SEO guide pages pass WCAG 2.2 AA and expose compliant FloristOne bouquet CTA labels', async () => {
-    const seoGuidePages = [
-      'send-flowers-from-google-calendar/index.html',
-      'google-calendar-birthday-reminders/index.html',
-      'how-to-never-forget-birthdays/index.html',
-      'yearly-vs-calendar-reminders-and-florists/index.html',
-    ];
-    const expectedGuideLabels = [
-      'Order on FloristOne: Best Day Bouquet (opens in a new tab)',
-      'Order on FloristOne: Pink Posh Bouquet (opens in a new tab)',
-      'Order on FloristOne: High Style Bouquet (opens in a new tab)',
-      'Order on FloristOne: French Garden (opens in a new tab)',
+    const seoGuidePages: Array<{ path: string; expectedLabels: string[] }> = [
+      {
+        path: 'send-flowers-from-google-calendar/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Best Day Bouquet (opens in a new tab)',
+          'Order on FloristOne: Pink Posh Bouquet (opens in a new tab)',
+          'Order on FloristOne: High Style Bouquet (opens in a new tab)',
+          'Order on FloristOne: French Garden (opens in a new tab)',
+        ],
+      },
+      {
+        path: 'google-calendar-birthday-reminders/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Happy Birthday Balloon Bouquet (opens in a new tab)',
+          'Order on FloristOne: The Bright Lights Bouquet (opens in a new tab)',
+          'Order on FloristOne: Emerald Garden Basket (opens in a new tab)',
+          'Order on FloristOne: The Graceful Grandeur Rose Bouquet (opens in a new tab)',
+        ],
+      },
+      {
+        path: 'how-to-never-forget-birthdays/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Happy Anniversary Balloon Bouquet (opens in a new tab)',
+          'Order on FloristOne: Pure Perfection Bouquet (opens in a new tab)',
+          'Order on FloristOne: The Tranquil Bouquet (opens in a new tab)',
+          'Order on FloristOne: Dazzling Day Bouquet (opens in a new tab)',
+        ],
+      },
+      {
+        path: 'yearly-vs-calendar-reminders-and-florists/index.html',
+        expectedLabels: [
+          'Order on FloristOne: Happy Birthday Balloon Bouquet (opens in a new tab)',
+          'Order on FloristOne: Fresh (opens in a new tab)',
+          'Order on FloristOne: Lively Flower Arrangement (opens in a new tab)',
+          'Order on FloristOne: The Blushing Beauty Bouquet (opens in a new tab)',
+        ],
+      },
     ];
 
-    for (const guidePath of seoGuidePages) {
+    for (const { path: guidePath, expectedLabels } of seoGuidePages) {
       const guidePage = await context.newPage();
       try {
         await guidePage.goto(`http://127.0.0.1:${docsPort}/${guidePath}`, {
@@ -887,7 +913,7 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
         const actualLabels = await guidePage
           .locator('a[href*="floristone.com/cart.cfm"]')
           .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-        expect(actualLabels).toEqual(expectedGuideLabels);
+        expect(actualLabels).toEqual(expectedLabels);
 
         await expectZeroWcagViolations(guidePage, `docs/${guidePath}`);
       } finally {
@@ -941,11 +967,10 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
       const quizBouquetLabels = await quizPage
         .locator('#result-gifting-bouquet-strip a[href*="floristone.com/cart.cfm"]')
         .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-      expect(quizBouquetLabels).toEqual([
-        'Order on FloristOne: Best Day Bouquet (opens in a new tab)',
-        'Order on FloristOne: Pink Posh Bouquet (opens in a new tab)',
-        'Order on FloristOne: High Style Bouquet (opens in a new tab)',
-      ]);
+      expect(quizBouquetLabels).toHaveLength(3);
+      for (const label of quizBouquetLabels) {
+        expect(label).toMatch(/^Order on FloristOne: .+ \(opens in a new tab\)$/);
+      }
 
       await expectZeroWcagViolations(quizPage, 'docs/quiz/index.html (results screen)');
     } finally {

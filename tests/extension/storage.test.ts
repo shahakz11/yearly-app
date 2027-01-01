@@ -6687,4 +6687,73 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect((cachedById.get('evt-cred-url') as any).htmlLink).toBeNull();
     });
   });
+
+  describe('Recipient shipping details & two-way deliveryZip sync', () => {
+    it('normalizes shippingAddress and recipientPhone, truncates long fields, strips control chars, and syncs postalCode <-> deliveryZip', async () => {
+      const longStreet = '123 ' + 'Main '.repeat(30) + '\x00\x07St';
+      const saved = await storage.saveRecipientProfile('Sarah', {
+        tone: 'warm',
+        shippingAddress: {
+          street: longStreet,
+          unit: '  Apt 4B\n\r  ',
+          city: 'Austin',
+          state: 'TX',
+          postalCode: '78701',
+        },
+        recipientPhone: '  (512) 555-0199\u0007  ',
+      });
+
+      expect(saved.shippingAddress).toBeDefined();
+      expect(saved.shippingAddress.street.length).toBeLessThanOrEqual(
+        storage.MAX_SHIPPING_STREET_LENGTH
+      );
+      expect(saved.shippingAddress.street).not.toContain('\u0000');
+      expect(saved.shippingAddress.street).not.toContain('\u0007');
+      expect(saved.shippingAddress.unit).toBe('Apt 4B');
+      expect(saved.shippingAddress.city).toBe('Austin');
+      expect(saved.shippingAddress.state).toBe('TX');
+      expect(saved.shippingAddress.postalCode).toBe('78701');
+      expect(saved.deliveryZip).toBe('78701');
+      expect(saved.recipientPhone).toBe('(512) 555-0199');
+
+      // Reload from storage and verify persistence
+      const loaded = await storage.getRecipientProfile('Sarah');
+      expect(loaded.deliveryZip).toBe('78701');
+      expect(loaded.shippingAddress).toEqual(saved.shippingAddress);
+      expect(loaded.recipientPhone).toBe('(512) 555-0199');
+
+      // Updating deliveryZip directly keeps shippingAddress.postalCode synchronized
+      const updated = await storage.saveRecipientProfile('Sarah', {
+        deliveryZip: '10001',
+      });
+      expect(updated.deliveryZip).toBe('10001');
+      expect(updated.shippingAddress.postalCode).toBe('10001');
+      expect(updated.shippingAddress.city).toBe('Austin');
+      expect(updated.recipientPhone).toBe('(512) 555-0199');
+    });
+
+    it('preserves backward compatibility with legacy deliveryZip-only profiles and omits empty shipping objects', async () => {
+      const legacy = await storage.saveRecipientProfile('Legacy Friend', {
+        deliveryZip: '94107',
+        shippingAddress: { street: '   ', unit: '', city: '', state: '', postalCode: '' },
+        recipientPhone: '   ',
+      });
+
+      expect(legacy.deliveryZip).toBe('94107');
+      expect(legacy.shippingAddress).toBeUndefined();
+      expect(legacy.recipientPhone).toBeUndefined();
+
+      // Clearing shipping fields removes them cleanly without leaving empty objects
+      await storage.saveRecipientProfile('Legacy Friend', {
+        shippingAddress: { street: '500 Oak Ave', city: 'SF', state: 'CA', postalCode: '94107' },
+        recipientPhone: '415-555-0100',
+      });
+      const cleared = await storage.saveRecipientProfile('Legacy Friend', {
+        shippingAddress: { street: '', unit: '', city: '', state: '', postalCode: '' },
+        recipientPhone: '',
+      });
+      expect(cleared.shippingAddress).toBeUndefined();
+      expect(cleared.recipientPhone).toBeUndefined();
+    });
+  });
 });

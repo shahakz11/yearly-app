@@ -27,7 +27,7 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(indexHtml).not.toMatch(/panic-risk/i);
   });
 
-  test('tracks GA4 beacon events for #desktop-quiz-band-cta and #result-gifting-cta without altering FloristOne affiliate params', () => {
+  test('tracks GA4 beacon events for #desktop-quiz-band-cta and uses unified YearlyAnalytics context for quiz FloristOne links without duplicate quiz_affiliate_click', () => {
     expect(indexHtml).toContain("document.getElementById('desktop-quiz-band-cta')");
     expect(indexHtml).toContain("window.YearlyAnalytics.trackEvent('desktop_quiz_band_click'");
     expect(indexHtml).toContain("cta_location: 'desktop_quiz_band'");
@@ -36,10 +36,20 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(quizHtml).toContain(
       'href="https://www.floristone.com/index.cfm?source_id=aff&amp;affiliateid=2026097209&amp;sub_id=web_quiz__result__browse"'
     );
-    expect(quizJs).toContain("document.getElementById('result-gifting-cta')");
-    expect(quizJs).toContain("trackQuizEvent('quiz_affiliate_click'");
-    expect(quizJs).toContain("affiliate_partner: 'floristone'");
-    expect(quizJs).toContain("transport_type: 'beacon'");
+    expect(quizHtml).toContain('data-cta-location="quiz_result_browse"');
+    expect(quizHtml).toContain('id="result-gifting-delivery-note"');
+
+    // Unified affiliate tracking via YearlyAnalytics.setContext (no duplicate quiz_affiliate_click)
+    expect(quizJs).not.toContain('quiz_affiliate_click');
+    expect(quizJs).toMatch(
+      /window\.YearlyAnalytics\.setContext\(\{\s*quiz_tier:\s*tierKey,\s*score:\s*scorePercent,?\s*\}\)/
+    );
+    expect(quizJs).toContain('window.YearlyAnalytics.setContext({ quiz_tier: null, score: null })');
+    expect(quizJs).toContain('QUIZ_TIER_BOUQUETS');
+    expect(quizJs).toContain('renderPersonalizedGiftingOffers');
+    expect(quizJs).toContain("sku: 'F1-120'");
+    expect(quizJs).toContain("sku: 'F1-119'");
+    expect(quizJs).toContain("price: '$79.95'");
   });
 
   test('decorates mobile handoff and share channel URLs with distinct utm_content parameters', () => {
@@ -144,6 +154,7 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
         .replace(/&mdash;/gi, '—')
         .replace(/[\u2018\u2019]/g, "'")
         .replace(/\s+/g, ' ')
+        .replace(/\s+([,.:;?!])/g, '$1')
         .trim();
 
     const overviewMatch = quizHtml.match(
@@ -179,30 +190,42 @@ describe('Milestone Memory Quiz honest copy, state integrity, and accessibility 
     expect(jsonLdMatch).toBeTruthy();
     const parsedGraph = JSON.parse(jsonLdMatch?.[1] || '{}') as {
       '@graph'?: Array<{
-        '@type'?: string;
-        hasPart?: Array<{
+        '@type'?: string | string[];
+        '@id'?: string;
+        about?: { '@id'?: string };
+        itemListElement?: Array<unknown>;
+        mainEntity?: Array<{
           '@type'?: string;
           name?: string;
-          text?: string;
-          acceptedAnswer?: { text?: string };
-          suggestedAnswer?: Array<{ text?: string }>;
+          acceptedAnswer?: { '@type'?: string; text?: string };
         }>;
       }>;
     };
-    const quizNode = parsedGraph['@graph']?.find((node) => node['@type'] === 'Quiz');
-    expect(quizNode?.hasPart).toHaveLength(6);
+    const graphNodes = parsedGraph['@graph'] || [];
+    expect(
+      graphNodes.some(
+        (node) =>
+          node['@type'] === 'Quiz' ||
+          (Array.isArray(node['@type']) && node['@type'].includes('Quiz'))
+      )
+    ).toBe(false);
 
-    canonicalQuestions.forEach((q, idx) => {
-      const schemaQuestion = quizNode?.hasPart?.[idx];
-      expect(schemaQuestion?.['@type']).toBe('Question');
-      expect(schemaQuestion?.name).toBe(q.title);
-      expect(schemaQuestion?.text).toBe(q.title);
-      const schemaAnswers = [
-        schemaQuestion?.acceptedAnswer?.text,
-        ...(schemaQuestion?.suggestedAnswer?.map((a) => a.text) || []),
-      ];
-      expect(schemaAnswers).toEqual(q.options.map((o) => o.text));
-    });
+    const webPageNode = graphNodes.find((node) => node['@type'] === 'WebPage');
+    expect(webPageNode?.about).toEqual({ '@id': 'https://yearly.click/#app' });
+
+    const breadcrumbNode = graphNodes.find((node) => node['@type'] === 'BreadcrumbList');
+    expect(breadcrumbNode?.itemListElement?.length).toBeGreaterThanOrEqual(2);
+
+    const faqNode = graphNodes.find(
+      (node) => node['@type'] === 'FAQPage' && node['@id'] === 'https://yearly.click/quiz/#faq'
+    );
+    expect(faqNode?.mainEntity).toHaveLength(3);
+    for (const faqItem of faqNode?.mainEntity || []) {
+      expect(faqItem['@type']).toBe('Question');
+      expect(faqItem.acceptedAnswer?.['@type']).toBe('Answer');
+      expect(overviewText).toContain(normalizeText(faqItem.name || ''));
+      expect(overviewText).toContain(normalizeText(faqItem.acceptedAnswer?.text || ''));
+    }
 
     expect(quizJs).toContain("const quizOverview = document.getElementById('quiz-overview');");
     expect(quizJs).toMatch(

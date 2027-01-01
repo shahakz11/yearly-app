@@ -880,6 +880,50 @@
     return host === 'floristone.com' || host.slice(-15) === '.floristone.com';
   }
 
+  var MAX_SUB_ID_LENGTH = 100;
+  var MAX_SUB_ID_TOKEN_LENGTH = 24;
+
+  function sanitizeSubIdToken(value) {
+    if (!value) {
+      return '';
+    }
+    return String(value)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^[_-]+|[_-]+$/g, '')
+      .slice(0, MAX_SUB_ID_TOKEN_LENGTH)
+      .replace(/[_-]+$/g, '');
+  }
+
+  function buildFloristOneSubId(baseSubId, attribution) {
+    var cleanBase = String(baseSubId || '').trim();
+    if (!cleanBase) {
+      return '';
+    }
+    var parts = [];
+    var sourceToken = sanitizeSubIdToken(attribution && attribution.utm_source);
+    var campaignToken = sanitizeSubIdToken(attribution && attribution.utm_campaign);
+    if (sourceToken) {
+      parts.push('src_' + sourceToken);
+    }
+    if (campaignToken) {
+      parts.push('cmp_' + campaignToken);
+    }
+    if (parts.length === 0) {
+      return cleanBase;
+    }
+    var suffix = '__' + parts.join('__');
+    var remaining = MAX_SUB_ID_LENGTH - cleanBase.length;
+    if (remaining <= 2) {
+      return cleanBase;
+    }
+    if (suffix.length > remaining) {
+      suffix = suffix.slice(0, remaining).replace(/[_-]+$/g, '');
+    }
+    return suffix.length > 2 ? cleanBase + suffix : cleanBase;
+  }
+
   function decorateAnchor(anchor, attribution) {
     if (!anchor || !anchor.getAttribute) {
       return;
@@ -936,6 +980,19 @@
       }
       if (changedStore) {
         anchor.setAttribute('href', urlObj.toString());
+      }
+    } else if (isFloristOneUrl(urlObj)) {
+      var existingSubId = urlObj.searchParams.get('sub_id');
+      if (existingSubId) {
+        var baseSubId = anchor.getAttribute('data-base-sub-id') || existingSubId;
+        if (!anchor.getAttribute('data-base-sub-id')) {
+          anchor.setAttribute('data-base-sub-id', baseSubId);
+        }
+        var nextSubId = buildFloristOneSubId(baseSubId, attribution);
+        if (nextSubId && nextSubId !== existingSubId) {
+          urlObj.searchParams.set('sub_id', nextSubId);
+          anchor.setAttribute('href', urlObj.toString());
+        }
       }
     }
   }
