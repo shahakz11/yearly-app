@@ -1848,8 +1848,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     });
 
     const OrigMutationObserver = (global as any).MutationObserver;
-    const observeSpy = jest.fn((_target: any, _options: any) => {
-      events.push('observe');
+    const observeSpy = jest.fn((_target: any, options: any) => {
+      if (options && options.childList) {
+        events.push('observe');
+      }
     });
     (global as any).MutationObserver = class TrackingMutationObserver extends OrigMutationObserver {
       observe(target: any, options: any) {
@@ -1861,7 +1863,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     try {
       const observer = content.initCalendarObserver(env.document.body);
       expect(observer).not.toBeNull();
-      expect(observeSpy).toHaveBeenCalledTimes(1);
+      const childListObserveCalls = observeSpy.mock.calls.filter(
+        (call) => call[1] && call[1].childList
+      );
+      expect(childListObserveCalls).toHaveLength(1);
       expect(classifySpy).toHaveBeenCalledTimes(4);
       // All 4 startup classifications happen BEFORE observe() attaches
       expect(events).toEqual(['classify', 'classify', 'classify', 'classify', 'observe']);
@@ -2129,14 +2134,15 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       env.document.body.appendChild(firstMain);
 
       content.initCalendarObserver();
-      expect(observedTargets.length).toBe(2);
-      expect(observedTargets[0].target).toBe(firstMain);
-      expect(observedTargets[0].options).toEqual({ childList: true, subtree: true });
+      const childListObserved = observedTargets.filter((t) => t.options && t.options.childList);
+      expect(childListObserved.length).toBe(2);
+      expect(childListObserved[0].target).toBe(firstMain);
+      expect(childListObserved[0].options).toEqual({ childList: true, subtree: true });
       // Subtree body watcher detects [role="main"] and ancestor replacement
-      expect(observedTargets[1].target).toBe(env.document.body);
-      expect(observedTargets[1].options).toEqual({ childList: true, subtree: true });
+      expect(childListObserved[1].target).toBe(env.document.body);
+      expect(childListObserved[1].options).toEqual({ childList: true, subtree: true });
 
-      const parentWatcher = observedTargets[1].instance;
+      const parentWatcher = childListObserved[1].instance;
       expect(env.chrome.storage._localMap.autogifter_cached_celebrations).toHaveLength(1);
       expect(env.chrome.storage._localMap.autogifter_cached_celebrations[0].recipientName).toBe(
         'Sarah'
@@ -4493,9 +4499,10 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
 
       try {
         content.initCalendarObserver();
-        expect(observedTargets).toHaveLength(1);
-        expect(observedTargets[0].target).toBe(env.document.body);
-        const bodyObserver = observedTargets[0].instance;
+        const initialChildList = observedTargets.filter((t) => t.options && t.options.childList);
+        expect(initialChildList).toHaveLength(1);
+        expect(initialChildList[0].target).toBe(env.document.body);
+        const bodyObserver = initialChildList[0].instance;
 
         // Mount an empty [role="main"] (no celebration or event chips inside)
         observedTargets.length = 0;
@@ -4513,10 +4520,11 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         ]);
 
         // Must immediately upgrade primary observer to emptyMain + attach body subtree watcher
-        expect(observedTargets).toHaveLength(2);
-        expect(observedTargets[0].target).toBe(emptyMain);
-        expect(observedTargets[1].target).toBe(env.document.body);
-        expect(observedTargets[1].options).toEqual({ childList: true, subtree: true });
+        const upgradedChildList = observedTargets.filter((t) => t.options && t.options.childList);
+        expect(upgradedChildList).toHaveLength(2);
+        expect(upgradedChildList[0].target).toBe(emptyMain);
+        expect(upgradedChildList[1].target).toBe(env.document.body);
+        expect(upgradedChildList[1].options).toEqual({ childList: true, subtree: true });
       } finally {
         (global as any).MutationObserver = OrigMutationObserver;
       }
@@ -4544,9 +4552,12 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         env.document.body.appendChild(outerWrapper);
 
         content.initCalendarObserver();
-        expect(observedTargets).toHaveLength(2);
-        expect(observedTargets[0].target).toBe(firstMain);
-        const containerWatcher = observedTargets[1].instance;
+        const initialAncestorChildList = observedTargets.filter(
+          (t) => t.options && t.options.childList
+        );
+        expect(initialAncestorChildList).toHaveLength(2);
+        expect(initialAncestorChildList[0].target).toBe(firstMain);
+        const containerWatcher = initialAncestorChildList[1].instance;
 
         // Busy-view non-removal mutation inside connected [role="main"] should exit immediately without re-querying [role="main"]
         const querySpy = jest.spyOn(env.document, 'querySelector');
@@ -4704,6 +4715,121 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
         (global as any).ResizeObserver = origResizeObserver;
         delete (global as any).AutoGifterTelemetry;
         errSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('Live Calendar DOM theme MutationObserver', () => {
+    it('watches class, style, and data-theme on documentElement, body, and [role="main"] with subtree:false and updates tracked badges and open modal on rAF', () => {
+      const origMutationObserver = (global as any).MutationObserver;
+      const origRaf = env.window.requestAnimationFrame;
+      const origCancelRaf = env.window.cancelAnimationFrame;
+      const origGetComputedStyle = env.window.getComputedStyle;
+
+      const observedInstances: Array<{
+        callback: (mutations: any[]) => void;
+        calls: Array<{ target: any; options: any }>;
+        disconnected: boolean;
+      }> = [];
+      const rafCallbacks: Array<() => void> = [];
+      const cancelledRafIds: number[] = [];
+
+      class RecordingMutationObserver {
+        public calls: Array<{ target: any; options: any }> = [];
+        public disconnected = false;
+        public callback: (mutations: any[]) => void;
+
+        constructor(cb: (mutations: any[]) => void) {
+          this.callback = cb;
+          observedInstances.push(this);
+        }
+
+        observe(target: any, options: any) {
+          this.calls.push({ target, options });
+        }
+
+        disconnect() {
+          this.disconnected = true;
+        }
+      }
+
+      let currentBg = 'rgb(255, 255, 255)';
+
+      try {
+        (global as any).MutationObserver = RecordingMutationObserver;
+        env.window.requestAnimationFrame = jest.fn((cb: () => void) => {
+          rafCallbacks.push(cb);
+          return rafCallbacks.length;
+        });
+        env.window.cancelAnimationFrame = jest.fn((id: number) => {
+          cancelledRafIds.push(id);
+        });
+        env.window.getComputedStyle = jest.fn(() => ({ backgroundColor: currentBg })) as any;
+
+        const { birthdayChip } = createCalendarGrid();
+        content.initCalendarObserver();
+
+        const badge = getSiblingBadge(birthdayChip);
+        expect(badge).not.toBeNull();
+        expect(badge!.getAttribute('data-yearly-theme')).toBe('light');
+
+        // Open modal while light
+        content.openGiftModal({
+          eventId: 'evt-sarah-101',
+          recipientName: 'Sarah',
+          celebrationType: 'birthday',
+          eventDate: '2026-10-02',
+          region: 'US',
+        });
+        const host = getModalHost();
+        expect(host?.getAttribute('data-theme')).toBe('light');
+
+        // Find the bounded attribute-only theme observer
+        const themeObs = observedInstances.find((inst) =>
+          inst.calls.some((c) => c.options && c.options.attributes === true)
+        );
+        expect(themeObs).toBeDefined();
+        expect(themeObs!.calls.length).toBeGreaterThanOrEqual(2);
+        for (const call of themeObs!.calls) {
+          expect(call.options).toEqual({
+            attributes: true,
+            attributeFilter: ['class', 'style', 'data-theme'],
+            subtree: false,
+          });
+        }
+        const observedTargets = themeObs!.calls.map((c) => c.target);
+        expect(observedTargets).toContain(env.document.body);
+        expect(observedTargets).toContain(env.document.querySelector('[role="main"]'));
+
+        // Simulate live Calendar DOM dark-mode switch without window resize
+        currentBg = 'rgb(19, 19, 20)';
+        themeObs!.callback([
+          { type: 'attributes', attributeName: 'style', target: env.document.body },
+        ]);
+        themeObs!.callback([
+          { type: 'attributes', attributeName: 'class', target: env.document.body },
+        ]);
+
+        // Debounced to a single rAF frame
+        expect(rafCallbacks).toHaveLength(1);
+        rafCallbacks.shift()!();
+
+        expect(badge!.getAttribute('data-yearly-theme')).toBe('dark');
+        expect(host?.getAttribute('data-theme')).toBe('dark');
+
+        // Re-initializing observers disconnects the old theme observer and cancels pending rAF
+        themeObs!.callback([
+          { type: 'attributes', attributeName: 'data-theme', target: env.document.body },
+        ]);
+        expect(rafCallbacks).toHaveLength(1);
+        content.initCalendarObserver();
+        expect(themeObs!.disconnected).toBe(true);
+        expect(cancelledRafIds.length).toBeGreaterThanOrEqual(1);
+      } finally {
+        (global as any).MutationObserver = origMutationObserver;
+        env.window.requestAnimationFrame = origRaf;
+        env.window.cancelAnimationFrame = origCancelRaf;
+        env.window.getComputedStyle = origGetComputedStyle;
       }
     });
   });

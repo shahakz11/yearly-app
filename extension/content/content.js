@@ -113,6 +113,7 @@
     var currentObserver = null;
     var mainContainerObserver = null;
     var mainResizeObserver = null;
+    var themeMutationObserver = null;
     var observedMainElement = null;
     var debounceTimer = null;
     var cacheRefreshTimer = null;
@@ -132,7 +133,10 @@
     var chipKeyCounter = 0;
     var resizeListenerAttached = false;
     var colorSchemeMediaListenerAttached = false;
+    var pagehideListenerAttached = false;
     var resizeRafScheduled = false;
+    var themeRefreshRafScheduled = false;
+    var themeRefreshRafId = null;
     var BADGE_TARGET_SIZE_PX = 24;
     var BADGE_RIGHT_INSET_PX = 2;
     var BADGE_TALL_CHIP_THRESHOLD_PX = 34;
@@ -2021,6 +2025,65 @@
       return applyThemeToTrackedBadges(resolved);
     }
 
+    function scheduleRefreshTrackedBadgeThemes() {
+      var raf =
+        typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+          ? window.requestAnimationFrame
+          : null;
+      if (!raf) {
+        refreshTrackedBadgeThemes();
+        return;
+      }
+      if (themeRefreshRafScheduled) return;
+      themeRefreshRafScheduled = true;
+      themeRefreshRafId = raf.call(window, function () {
+        themeRefreshRafScheduled = false;
+        themeRefreshRafId = null;
+        refreshTrackedBadgeThemes();
+      });
+    }
+
+    function disconnectThemeObserver() {
+      if (themeMutationObserver) {
+        themeMutationObserver.disconnect();
+        themeMutationObserver = null;
+      }
+      if (
+        themeRefreshRafScheduled &&
+        themeRefreshRafId !== null &&
+        typeof window !== 'undefined' &&
+        typeof window.cancelAnimationFrame === 'function'
+      ) {
+        window.cancelAnimationFrame(themeRefreshRafId);
+      }
+      themeRefreshRafScheduled = false;
+      themeRefreshRafId = null;
+    }
+
+    function disconnectCalendarObservers() {
+      if (currentObserver) {
+        currentObserver.disconnect();
+        currentObserver = null;
+      }
+      if (mainContainerObserver) {
+        mainContainerObserver.disconnect();
+        mainContainerObserver = null;
+      }
+      if (mainResizeObserver) {
+        mainResizeObserver.disconnect();
+        mainResizeObserver = null;
+      }
+      disconnectThemeObserver();
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      if (cacheRefreshTimer) {
+        clearTimeout(cacheRefreshTimer);
+        cacheRefreshTimer = null;
+      }
+    }
+
     function repositionTrackedBadges() {
       pruneOrphanedBadges();
       positionBadgePairsBatched(activeBadgePairs);
@@ -2826,6 +2889,10 @@
         '  --ag-danger-confirm-bg: #b91c1c;',
         '  --ag-danger-confirm-hover: #991b1b;',
         '  --ag-danger-confirm-text: #ffffff;',
+        '  --ag-undo-bg: #1e293b;',
+        '  --ag-undo-border: #334155;',
+        '  --ag-undo-text: #f8fafc;',
+        '  --ag-undo-accent: #fda4af;',
         '}',
         ':host([data-theme="dark"]), .autogifter-modal-backdrop[data-theme="dark"] {',
         '  --ag-modal-bg: #1e2025;',
@@ -2887,6 +2954,10 @@
         '  --ag-danger-confirm-bg: #b91c1c;',
         '  --ag-danger-confirm-hover: #dc2626;',
         '  --ag-danger-confirm-text: #ffffff;',
+        '  --ag-undo-bg: #282a2f;',
+        '  --ag-undo-border: #6e727d;',
+        '  --ag-undo-text: #f1f3f9;',
+        '  --ag-undo-accent: #ffb2b7;',
         '}',
         '@media (prefers-color-scheme: dark) {',
         '  :host(:not([data-theme="light"])), .autogifter-modal-backdrop:not([data-theme="light"]) {',
@@ -2947,6 +3018,10 @@
         '    --ag-danger-confirm-bg: #b91c1c;',
         '    --ag-danger-confirm-hover: #dc2626;',
         '    --ag-danger-confirm-text: #ffffff;',
+        '    --ag-undo-bg: #282a2f;',
+        '    --ag-undo-border: #6e727d;',
+        '    --ag-undo-text: #f1f3f9;',
+        '    --ag-undo-accent: #ffb2b7;',
         '  }',
         '}',
         '*, *::before, *::after { box-sizing: border-box; }',
@@ -2991,7 +3066,7 @@
         '.autogifter-zip-save-btn { padding: 4px 10px; font-size: 11.5px; font-weight: 600; border-radius: 7px; border: 1px solid var(--ag-accent); background: var(--ag-surface-bg); color: var(--ag-accent-text); cursor: pointer; }',
         '.autogifter-zip-save-btn:hover { background: var(--ag-accent); color: var(--ag-cta-text); }',
         '.autogifter-zip-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11.5px; line-height: 1.4; padding: 5px 9px; border-radius: 8px; }',
-        '.autogifter-zip-status.is-supported { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }',
+        '.autogifter-zip-status.is-supported { background: var(--ag-notice-bg); border: 1px solid var(--ag-notice-border); color: var(--ag-notice-text); }',
         '.autogifter-zip-status.is-warning { background: var(--ag-warning-bg); border: 1px solid var(--ag-warning-border); color: var(--ag-warning-text); }',
         '.autogifter-zip-fallback-btn { padding: 3px 9px; border-radius: 9999px; border: 1px solid currentColor; background: transparent; color: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }',
         '.autogifter-floral-facets { margin-bottom: 10px; }',
@@ -3172,8 +3247,8 @@
         '.autogifter-modal-delete-text { margin: 0; font-size: 12px; color: var(--ag-danger-text-strong); font-weight: 500; line-height: 1.4; }',
         '.autogifter-btn-modal-confirm-delete { padding: 5px 10px; border-radius: 7px; border: none; background: var(--ag-danger-confirm-bg); color: var(--ag-danger-confirm-text); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }',
         '.autogifter-btn-modal-confirm-delete:hover:not(:disabled) { background: var(--ag-danger-confirm-hover); }',
-        '.autogifter-modal-undo-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #1e293b; color: #f8fafc; font-size: 12px; }',
-        '.autogifter-btn-modal-undo { background: transparent; border: none; color: #fda4af; font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 6px; }',
+        '.autogifter-modal-undo-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--ag-undo-bg); border: 1px solid var(--ag-undo-border); color: var(--ag-undo-text); font-size: 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }',
+        '.autogifter-btn-modal-undo { background: transparent; border: none; color: var(--ag-undo-accent); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; padding: 2px 6px; }',
         '.autogifter-btn-modal-undo:hover { text-decoration: underline; }',
         /* Footer & Disclosure */
         '.autogifter-modal-footer { flex-shrink: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ag-border); text-align: center; }',
@@ -6092,26 +6167,7 @@
     }
 
     function initCalendarObserver(targetNode) {
-      if (currentObserver) {
-        currentObserver.disconnect();
-        currentObserver = null;
-      }
-      if (mainContainerObserver) {
-        mainContainerObserver.disconnect();
-        mainContainerObserver = null;
-      }
-      if (mainResizeObserver) {
-        mainResizeObserver.disconnect();
-        mainResizeObserver = null;
-      }
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
-        debounceTimer = null;
-      }
-      if (cacheRefreshTimer) {
-        clearTimeout(cacheRefreshTimer);
-        cacheRefreshTimer = null;
-      }
+      disconnectCalendarObservers();
       lastCachedCelebrationsSignature = null;
       hasKnownDatedOAuthCache = false;
 
@@ -6485,6 +6541,43 @@
         } catch (err) {
           captureContentError('colorSchemeListenerInit', err);
         }
+      }
+
+      if (typeof MutationObserver !== 'undefined' && doc) {
+        try {
+          var themeTargets = [];
+          if (doc.documentElement) themeTargets.push(doc.documentElement);
+          if (doc.body && themeTargets.indexOf(doc.body) === -1) themeTargets.push(doc.body);
+          if (observedMainElement && themeTargets.indexOf(observedMainElement) === -1) {
+            themeTargets.push(observedMainElement);
+          }
+
+          if (themeTargets.length > 0) {
+            themeMutationObserver = new MutationObserver(function () {
+              scheduleRefreshTrackedBadgeThemes();
+            });
+            var themeObserveOptions = {
+              attributes: true,
+              attributeFilter: ['class', 'style', 'data-theme'],
+              subtree: false,
+            };
+            for (var t = 0; t < themeTargets.length; t++) {
+              themeMutationObserver.observe(themeTargets[t], themeObserveOptions);
+            }
+          }
+        } catch (err) {
+          captureContentError('themeObserverInit', err);
+          themeMutationObserver = null;
+        }
+      }
+
+      if (
+        !pagehideListenerAttached &&
+        typeof window !== 'undefined' &&
+        typeof window.addEventListener === 'function'
+      ) {
+        pagehideListenerAttached = true;
+        window.addEventListener('pagehide', disconnectCalendarObservers);
       }
 
       return currentObserver;
