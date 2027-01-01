@@ -480,4 +480,82 @@ describe('Calendar DOM Adapter (extension/content/calendarDomAdapter.js)', () =>
       expect(adapter.isNodeConnected(orphan, docWithBodyOnly)).toBe(false);
     });
   });
+
+  describe('decodeCalendarDomEventId', () => {
+    it('decodes standard, URL-safe, and unpadded base64 event IDs for primary, secondary, and Contacts Birthdays calendars', () => {
+      const primaryEncoded = Buffer.from('evtPrimary123 user@gmail.com').toString('base64');
+      expect(adapter.decodeCalendarDomEventId(primaryEncoded)).toEqual({
+        eventId: 'evtPrimary123',
+        calendarId: 'user@gmail.com',
+        rawDomEventId: primaryEncoded,
+      });
+
+      const secondaryEncoded = Buffer.from(
+        'evtSec_20260518 family123@group.calendar.google.com'
+      ).toString('base64');
+      const urlSafeUnpadded = secondaryEncoded
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+      expect(adapter.decodeCalendarDomEventId(urlSafeUnpadded)).toEqual({
+        eventId: 'evtSec_20260518',
+        calendarId: 'family123@group.calendar.google.com',
+        rawDomEventId: urlSafeUnpadded,
+      });
+
+      const contactsEncoded = Buffer.from(
+        'bdayContact99 addressbook#contacts@group.v.calendar.google.com'
+      ).toString('base64');
+      expect(adapter.decodeCalendarDomEventId(contactsEncoded)).toEqual({
+        eventId: 'bdayContact99',
+        calendarId: 'addressbook#contacts@group.v.calendar.google.com',
+        rawDomEventId: contactsEncoded,
+      });
+
+      const primaryLiteral = Buffer.from('evt-1 primary').toString('base64').replace(/=+$/, '');
+      expect(adapter.decodeCalendarDomEventId(primaryLiteral)).toEqual({
+        eventId: 'evt-1',
+        calendarId: 'primary',
+        rawDomEventId: primaryLiteral,
+      });
+    });
+
+    it('falls back safely on plain-text, empty, malformed, or non-pair inputs', () => {
+      expect(adapter.decodeCalendarDomEventId('')).toEqual({
+        eventId: '',
+        calendarId: '',
+        rawDomEventId: '',
+      });
+      expect(adapter.decodeCalendarDomEventId(null)).toEqual({
+        eventId: '',
+        calendarId: '',
+        rawDomEventId: '',
+      });
+      expect(adapter.decodeCalendarDomEventId('evt-sarah-bday')).toEqual({
+        eventId: 'evt-sarah-bday',
+        calendarId: '',
+        rawDomEventId: 'evt-sarah-bday',
+      });
+      // Invalid base64 length (len % 4 === 1)
+      expect(adapter.decodeCalendarDomEventId('abcde')).toEqual({
+        eventId: 'abcde',
+        calendarId: '',
+        rawDomEventId: 'abcde',
+      });
+      // Valid base64 but single token (no space)
+      const singleToken = Buffer.from('justoneid').toString('base64');
+      expect(adapter.decodeCalendarDomEventId(singleToken)).toEqual({
+        eventId: singleToken,
+        calendarId: '',
+        rawDomEventId: singleToken,
+      });
+      // Valid base64 with short invalid calendarId
+      const badCal = Buffer.from('evt1 x').toString('base64');
+      expect(adapter.decodeCalendarDomEventId(badCal)).toEqual({
+        eventId: badCal,
+        calendarId: '',
+        rawDomEventId: badCal,
+      });
+    });
+  });
 });

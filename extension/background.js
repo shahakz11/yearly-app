@@ -1399,6 +1399,30 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
         return true;
       }
 
+      if (action === 'RESOLVE_CELEBRATION_EVENT') {
+        (async function () {
+          try {
+            var storage = typeof AutoGifterStorage !== 'undefined' ? AutoGifterStorage : null;
+            if (!storage || typeof storage.resolveCelebrationEvent !== 'function') {
+              sendResponse({ ok: false, error: 'Storage service unavailable.' });
+              return;
+            }
+            var res = await storage.resolveCelebrationEvent(
+              {
+                eventId: message.eventId || (message.event && message.event.id) || '',
+                calendarId:
+                  message.calendarId || (message.event && message.event.calendarId) || 'primary',
+              },
+              { interactive: message.interactive === true }
+            );
+            sendResponse(res);
+          } catch (err) {
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        })();
+        return true;
+      }
+
       if (
         action === 'UPDATE_CELEBRATION_EVENT' ||
         action === 'DELETE_CELEBRATION_EVENT' ||
