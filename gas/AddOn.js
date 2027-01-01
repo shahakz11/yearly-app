@@ -15808,6 +15808,7 @@ function onUndoMarkSent(e) {
       query: params.query || '',
       statusFilter: params.statusFilter || 'all',
       userProps: undoSentUserProps,
+      scriptProps: undoSentScriptProps,
     });
     return CardService.newActionResponseBuilder()
       .setNotification(
@@ -15857,10 +15858,14 @@ function getNextGasGiftStatus(status) {
   return GAS_GIFT_STATUS_ORDER[(idx + 1) % GAS_GIFT_STATUS_ORDER.length];
 }
 
-function buildGasGiftReorderUrl(entry, core) {
+function buildGasGiftReorderUrl(entry, core, options) {
+  var opts = options && typeof options === 'object' ? options : {};
   var resolvedCore =
     core || _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
-  var affiliateId = getConfiguredFloristAffiliateId(resolvedCore);
+  var affiliateId =
+    typeof opts.affiliateId === 'string' && opts.affiliateId.trim()
+      ? opts.affiliateId.trim()
+      : getConfiguredFloristAffiliateId(resolvedCore, opts.userProps, opts.scriptProps);
   var occasion =
     String((entry && entry.celebrationType) || 'general')
       .trim()
@@ -15943,7 +15948,11 @@ function buildGiftTrackerCard(options) {
     statusFilter = 'all';
   }
 
-  var allItems = readAllGasGiftHistory(opts.userProps);
+  var userProps =
+    opts.userProps && typeof opts.userProps === 'object'
+      ? opts.userProps
+      : readUserPropertiesBulk();
+  var allItems = readAllGasGiftHistory(userProps);
   var counts = {
     all: allItems.length,
     ordered: 0,
@@ -16039,6 +16048,7 @@ function buildGiftTrackerCard(options) {
         .setWrapText(true)
     );
   } else {
+    var affiliateId = getConfiguredFloristAffiliateId(core, userProps, opts.scriptProps);
     filtered.forEach(function (entry) {
       var recipientLabel = entry.recipientName || 'Friend';
       var giftDetail = entry.giftName || entry.brand || entry.celebrationType || 'Gift sent';
@@ -16052,7 +16062,7 @@ function buildGiftTrackerCard(options) {
           ? normalizeOpenLinkUrl(validTrackingUrl)
           : '';
       var noteText = String(entry.thankYouNote || '').trim();
-      var reorderUrl = buildGasGiftReorderUrl(entry, core);
+      var reorderUrl = buildGasGiftReorderUrl(entry, core, { affiliateId: affiliateId });
 
       var subParts = [];
       subParts.push('Status: ' + statusLabel);
