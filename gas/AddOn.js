@@ -981,18 +981,29 @@ function writeCachedAccessibleCalendars(calendars, persistToUserProps) {
       ) {
         var trimmed = compact.slice();
         var propPayload = serialized;
-        while (trimmed.length > 1 && propPayload.length > MAX_CACHED_CALENDARS_PROP_BYTES) {
+        while (
+          trimmed.length > 1 &&
+          getUtf8ByteLength(propPayload) > MAX_CACHED_CALENDARS_PROP_BYTES
+        ) {
           trimmed.pop();
           propPayload = JSON.stringify(trimmed);
         }
-        if (propPayload.length <= MAX_CACHED_CALENDARS_PROP_BYTES) {
+        if (getUtf8ByteLength(propPayload) <= MAX_CACHED_CALENDARS_PROP_BYTES) {
           PropertiesService.getUserProperties().setProperty(
             CACHED_CALENDAR_LIST_PROP_KEY,
             propPayload
           );
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      logAddOnWarn(
+        'AddOn:writeCachedAccessibleCalendars',
+        '[Auto-Gifter] Note persisting cached calendar list: ' +
+          (err && err.message ? err.message : err),
+        {},
+        err
+      );
+    }
   }
 }
 
@@ -1753,6 +1764,7 @@ function saveUserReminderSettings(reminders) {
 }
 
 var RECIPIENT_REMINDERS_PROP_KEY = 'autogifter_recipient_reminders';
+var MAX_RECIPIENT_REMINDERS_PROP_BYTES = 7500;
 
 function normalizeRecipientReminderKey(name) {
   var core = _core || (typeof AutoGifterCore !== 'undefined' ? AutoGifterCore : null);
@@ -1816,6 +1828,13 @@ function getUserRecipientReminderOverrides(userPropsMap) {
     if (isAuthorizationError(err)) {
       throw err;
     }
+    logAddOnWarn(
+      'AddOn:getUserRecipientReminderOverrides',
+      '[Auto-Gifter] Note loading recipient reminder overrides: ' +
+        (err && err.message ? err.message : err),
+      {},
+      err
+    );
   }
   return out;
 }
@@ -1831,21 +1850,63 @@ function saveRecipientReminderDays(recipientName, reminderDays) {
   var key = normalizeRecipientReminderKey(recipientName);
   if (!key) return null;
   var sanitized = sanitizeRecipientReminderDays(reminderDays);
-  var overrides = getUserRecipientReminderOverrides();
-  if (sanitized) {
-    overrides[key] = sanitized;
-  } else {
-    delete overrides[key];
+  var lock = acquireUserLock(2000);
+  if (lock === false) {
+    logAddOnWarn(
+      'AddOn:saveRecipientReminderDays',
+      '[Auto-Gifter] saveRecipientReminderDays deferred: another execution holds the user lock.',
+      { skippedDueToLock: true }
+    );
+    return null;
   }
   try {
-    if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
-      PropertiesService.getUserProperties().setProperty(
-        RECIPIENT_REMINDERS_PROP_KEY,
-        JSON.stringify(overrides)
-      );
+    var overrides = getUserRecipientReminderOverrides();
+    if (sanitized) {
+      delete overrides[key];
+      overrides[key] = sanitized;
+    } else {
+      delete overrides[key];
     }
-  } catch (_) {}
-  return sanitized ? sanitized.slice() : null;
+    var serialized = JSON.stringify(overrides);
+    while (getUtf8ByteLength(serialized) > MAX_RECIPIENT_REMINDERS_PROP_BYTES) {
+      var overrideKeys = Object.keys(overrides);
+      var evictKey = null;
+      for (var i = 0; i < overrideKeys.length; i++) {
+        if (overrideKeys[i] !== key) {
+          evictKey = overrideKeys[i];
+          break;
+        }
+      }
+      if (!evictKey) break;
+      delete overrides[evictKey];
+      serialized = JSON.stringify(overrides);
+    }
+    if (getUtf8ByteLength(serialized) > MAX_RECIPIENT_REMINDERS_PROP_BYTES) {
+      logAddOnWarn(
+        'AddOn:saveRecipientReminderDays',
+        '[Auto-Gifter] Recipient reminder override payload exceeds byte limit after eviction.',
+        { byteLength: getUtf8ByteLength(serialized), maxBytes: MAX_RECIPIENT_REMINDERS_PROP_BYTES }
+      );
+      return null;
+    }
+    try {
+      if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
+        PropertiesService.getUserProperties().setProperty(RECIPIENT_REMINDERS_PROP_KEY, serialized);
+      }
+    } catch (err) {
+      logAddOnWarn(
+        'AddOn:saveRecipientReminderDays',
+        '[Auto-Gifter] Note saving recipient reminder overrides: ' +
+          (err && err.message ? err.message : err),
+        { keyCount: Object.keys(overrides).length, byteLength: getUtf8ByteLength(serialized) },
+        err
+      );
+      return null;
+    }
+    return sanitized ? sanitized.slice() : null;
+  } finally {
+    releaseUserLock(lock);
+  }
 }
 
 function resolveEffectiveReminderDays(recipientName, fallbackReminders, userPropsMap) {
@@ -2835,7 +2896,22 @@ function saveIgnoredEvents(list) {
   try {
     var obs = getObservability();
     if (obs && typeof obs.writeBoundedUserRingBuffer === 'function') {
-      obs.writeBoundedUserRingBuffer(IGNORED_EVENTS_PROP_KEY, entries, MAX_IGNORED_EVENTS_PROP);
+      var persisted = obs.writeBoundedUserRingBuffer(
+        IGNORED_EVENTS_PROP_KEY,
+        entries,
+        MAX_IGNORED_EVENTS_PROP
+      );
+      if (
+        !persisted &&
+        typeof PropertiesService !== 'undefined' &&
+        PropertiesService.getUserProperties
+      ) {
+        logAddOnWarn(
+          'AddOn:saveIgnoredEvents',
+          '[Auto-Gifter] Failed to persist ignored events ring buffer.',
+          { entryCount: entries.length }
+        );
+      }
       return;
     }
     if (typeof PropertiesService !== 'undefined' && PropertiesService.getUserProperties) {
@@ -2846,7 +2922,14 @@ function saveIgnoredEvents(list) {
       }
       PropertiesService.getUserProperties().setProperty(IGNORED_EVENTS_PROP_KEY, serialized);
     }
-  } catch (_) {}
+  } catch (err) {
+    logAddOnWarn(
+      'AddOn:saveIgnoredEvents',
+      '[Auto-Gifter] Note saving ignored events: ' + (err && err.message ? err.message : err),
+      { entryCount: entries.length },
+      err
+    );
+  }
 }
 
 /**
@@ -12979,7 +13062,14 @@ function getGasRecipientProfilesMap(preloadedUserProps) {
     var parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     return parsed;
-  } catch (_) {
+  } catch (err) {
+    logAddOnWarn(
+      'AddOn:getGasRecipientProfilesMap',
+      '[Auto-Gifter] Note loading recipient profiles map: ' +
+        (err && err.message ? err.message : err),
+      {},
+      err
+    );
     return {};
   }
 }
