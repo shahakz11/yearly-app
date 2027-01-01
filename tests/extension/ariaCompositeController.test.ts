@@ -276,5 +276,199 @@ describe('Shared ARIA Composite Controller (extension/shared/ariaCompositeContro
       dispatchKey(tabs[1], 'ArrowLeft');
       expect(onSelect).not.toHaveBeenCalled();
     });
+
+    it('auto-generates unique ids when idPrefix is omitted and resolves panels via getPanel, dataset map, and aria-controls', () => {
+      // 1. Auto IDs + dataset map
+      const { tablist, tabs, panels } = createTabList(['Alpha', 'Beta'], false);
+      const panelMap = { alpha: panels[0], beta: panels[1] };
+
+      const ctrl = AriaCompositeController.createCompositeController({
+        container: tablist,
+        mode: 'tablist',
+        items: tabs,
+        panels: panelMap,
+      });
+
+      expect(tabs[0].id).toMatch(/^ag-tab-\d+$/);
+      expect(panels[0].id).toMatch(/^ag-tabpanel-\d+$/);
+      expect(tabs[0].getAttribute('aria-controls')).toBe(panels[0].id);
+      expect(panels[1].getAttribute('aria-labelledby')).toBe(tabs[1].id);
+
+      // Dynamic wirePanels(nextPanels) update
+      const altPanel0 = doc.createElement('div');
+      const altPanel1 = doc.createElement('div');
+      ctrl.wirePanels([altPanel0, altPanel1]);
+      expect(altPanel0.getAttribute('role')).toBe('tabpanel');
+      expect(tabs[0].getAttribute('aria-controls')).toBe(altPanel0.id);
+
+      // 2. getPanel callback
+      const { tablist: tl2, tabs: tabs2, panels: panels2 } = createTabList(['One', 'Two'], false);
+      AriaCompositeController.createCompositeController({
+        container: tl2,
+        mode: 'tablist',
+        items: tabs2,
+        getPanel: (_tab: any, idx: number) => panels2[idx],
+      });
+      expect(panels2[0].getAttribute('aria-labelledby')).toBe(tabs2[0].id);
+
+      // 3. aria-controls resolution via document.getElementById and getRootNode().getElementById
+      const tl3 = doc.createElement('div');
+      const tabDoc = doc.createElement('button');
+      tabDoc.setAttribute('aria-controls', 'doc-panel-id');
+      const panelDoc = doc.createElement('div');
+      panelDoc.id = 'doc-panel-id';
+      doc.body.appendChild(panelDoc);
+
+      const tabRoot = doc.createElement('button');
+      tabRoot.setAttribute('aria-controls', 'shadow-panel-id');
+      const shadowPanel = doc.createElement('div');
+      shadowPanel.id = 'shadow-panel-id';
+      (tabRoot as any).getRootNode = () => ({
+        getElementById: (id: string) => (id === 'shadow-panel-id' ? shadowPanel : null),
+      });
+
+      tl3.appendChild(tabDoc);
+      tl3.appendChild(tabRoot);
+      doc.body.appendChild(tl3);
+
+      AriaCompositeController.createCompositeController({
+        container: tl3,
+        mode: 'tablist',
+        items: [tabDoc, tabRoot],
+      });
+      expect(panelDoc.getAttribute('role')).toBe('tabpanel');
+      expect(panelDoc.getAttribute('aria-labelledby')).toBe(tabDoc.id);
+      expect(shadowPanel.getAttribute('role')).toBe('tabpanel');
+      expect(shadowPanel.getAttribute('aria-labelledby')).toBe(tabRoot.id);
+    });
+  });
+
+  describe('edge cases and defensive branches', () => {
+    it('returns null when container is missing and destroys prior controller on re-init', () => {
+      expect(AriaCompositeController.createCompositeController(null)).toBeNull();
+      expect(AriaCompositeController.createCompositeController({})).toBeNull();
+
+      const { group, items } = createRadioGroup(['X', 'Y'], 0);
+      const firstSelect = jest.fn();
+      const secondSelect = jest.fn();
+
+      AriaCompositeController.createCompositeController({
+        container: group,
+        mode: 'radiogroup',
+        itemSelector: '.radio-item',
+        onSelect: firstSelect,
+      });
+
+      AriaCompositeController.createCompositeController({
+        container: group,
+        mode: 'radiogroup',
+        itemSelector: '.radio-item',
+        onSelect: secondSelect,
+      });
+
+      items[1].click();
+      expect(firstSelect).not.toHaveBeenCalled();
+      expect(secondSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it('assigns missing container/item roles, ariaLabel, and supports items function, array-like, and default role query', () => {
+      const container = doc.createElement('div');
+      const b0 = doc.createElement('button');
+      const b1 = doc.createElement('button');
+      container.appendChild(b0);
+      container.appendChild(b1);
+      doc.body.appendChild(container);
+
+      // items as function returning array-like (non-Array)
+      const arrayLike = { 0: b0, 1: b1, length: 2 };
+      const ctrl = AriaCompositeController.createCompositeController({
+        container,
+        mode: 'radiogroup',
+        ariaLabel: 'Gift Amount',
+        activeClass: '',
+        items: () => arrayLike,
+      });
+
+      expect(container.getAttribute('role')).toBe('radiogroup');
+      expect(container.getAttribute('aria-label')).toBe('Gift Amount');
+      expect(b0.getAttribute('role')).toBe('radio');
+      expect(b1.getAttribute('role')).toBe('radio');
+      expect(ctrl.getItems()).toEqual([b0, b1]);
+
+      // Default role query fallback when neither items nor itemSelector is given
+      const ctrl2 = AriaCompositeController.createCompositeController({
+        container,
+        mode: 'radiogroup',
+      });
+      expect(ctrl2.getItems()).toEqual([b0, b1]);
+    });
+
+    it('handles hidden/disabled states, custom isDisabled, getActiveItem, numeric select, nested target bubbling, and container keydown', () => {
+      const container = doc.createElement('div');
+      const b0 = doc.createElement('button');
+      b0.className = 'radio-item hidden';
+      const b1 = doc.createElement('button');
+      b1.className = 'radio-item active';
+      const b1Span = doc.createElement('span');
+      b1Span.textContent = 'Nested';
+      b1.appendChild(b1Span);
+      const b2 = doc.createElement('button');
+      b2.className = 'radio-item';
+      b2.setAttribute('disabled', '');
+      const b3 = doc.createElement('button');
+      b3.className = 'radio-item';
+      (b3 as any).hidden = true;
+      const b4 = doc.createElement('button');
+      b4.className = 'radio-item';
+      container.appendChild(b0);
+      container.appendChild(b1);
+      container.appendChild(b2);
+      container.appendChild(b3);
+      container.appendChild(b4);
+      doc.body.appendChild(container);
+
+      const onSelect = jest.fn();
+      const ctrl = AriaCompositeController.createCompositeController({
+        container,
+        mode: 'radiogroup',
+        itemSelector: '.radio-item',
+        onSelect,
+      });
+
+      // Active falls back to .active class (b1) when no aria-checked="true" is set
+      expect(b1.getAttribute('aria-checked')).toBe('true');
+      expect(ctrl.getEnabledItems()).toEqual([b1, b4]);
+
+      // Click on nested span inside b1 resolves parent item b1
+      b1Span.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      expect(onSelect).toHaveBeenCalledWith(b1, 1, { trigger: 'click', key: null });
+
+      // Keydown directly on container falls back to active item (b1 -> b4)
+      dispatchKey(container, 'ArrowRight');
+      expect(doc.activeElement).toBe(b4);
+
+      // Programmatic select by index, out-of-range, and disabled item
+      expect(ctrl.select(1)).toBe(b1);
+      expect(ctrl.select(99)).toBeNull();
+      expect(ctrl.select(b0)).toBeNull();
+      expect(ctrl.select(doc.createElement('div'))).toBeNull();
+
+      // Syncing a disabled item falls back focusable tabindex="0" to first enabled item (b1)
+      ctrl.sync(b0);
+      expect(b1.getAttribute('tabindex')).toBe('0');
+      expect(b0.getAttribute('tabindex')).toBe('-1');
+
+      // Custom isDisabled + getActiveItem + all-disabled guard
+      const ctrlCustom = AriaCompositeController.createCompositeController({
+        container,
+        mode: 'radiogroup',
+        itemSelector: '.radio-item',
+        isDisabled: () => true,
+        getActiveItem: (list: any[]) => list[4],
+      });
+      expect(ctrlCustom.getEnabledItems()).toEqual([]);
+      dispatchKey(container, 'ArrowRight');
+      expect(b4.getAttribute('aria-checked')).toBe('true');
+    });
   });
 });

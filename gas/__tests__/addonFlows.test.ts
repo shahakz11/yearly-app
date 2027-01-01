@@ -489,6 +489,139 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
     }
   });
 
+  it('renders CardService.newDatePicker and quick-shift buttons in GAS floristSection and updates delivery_date on every order button via onSelectDeliveryDate and onShiftDeliveryDate', () => {
+    const core = require('../CoreEngine.js');
+    jest.useFakeTimers();
+    // Thu, May 14, 2026 at 10:00 AM UTC
+    jest.setSystemTime(new Date('2026-05-14T15:00:00.000Z'));
+    try {
+      const evtId = 'evt_gas_sunday_shift';
+      const sundayEvent = {
+        id: evtId,
+        summary: "Sarah's Birthday",
+        start: { date: '2026-05-17' },
+        end: { date: '2026-05-18' },
+      };
+      (global as any).Calendar.Events.insert(sundayEvent, 'primary');
+
+      const classification = core.classifyEvent(sundayEvent.summary);
+      const card = AddOn.buildCelebrationCard(
+        sundayEvent,
+        classification,
+        core,
+        'primary',
+        evtId,
+        'en-US'
+      );
+
+      const floristSection = card.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      expect(floristSection).toBeDefined();
+
+      // DatePicker is rendered and pre-filled with shifted Saturday (2026-05-16)
+      const datePicker = floristSection.widgets.find((w: any) => w.type === 'DatePicker');
+      expect(datePicker).toBeDefined();
+      expect(datePicker.fieldName).toBe('deliveryDate');
+      expect(datePicker.valueInMsSinceEpoch).toBe(Date.UTC(2026, 4, 16));
+      expect(datePicker.onChangeAction.functionName).toBe('onSelectDeliveryDate');
+
+      // Quick-shift button set offers Saturday and Monday
+      const shiftBtnSet = floristSection.widgets.find(
+        (w: any) =>
+          w.type === 'ButtonSet' &&
+          w.buttons.some((b: any) => b.onClickAction?.functionName === 'onShiftDeliveryDate')
+      );
+      expect(shiftBtnSet).toBeDefined();
+      expect(shiftBtnSet.buttons.map((b: any) => b.onClickAction.parameters.deliveryDate)).toEqual([
+        '2026-05-16',
+        '2026-05-18',
+      ]);
+
+      // All order buttons default to shifted Saturday instead of Sunday
+      const initialOrderButtons = floristSection.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(initialOrderButtons.length).toBeGreaterThan(0);
+      initialOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-16');
+      });
+
+      // Clicking Monday quick-shift button re-renders floristSection with delivery_date=2026-05-18
+      const mondayBtn = shiftBtnSet.buttons[1];
+      const shiftRes = AddOn.onShiftDeliveryDate({
+        parameters: mondayBtn.onClickAction.parameters,
+      });
+      const shiftedCard = shiftRes.navigation.updateCard;
+      const shiftedFlorist = shiftedCard.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      const shiftedOrderButtons = shiftedFlorist.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(shiftedOrderButtons.length).toBeGreaterThan(0);
+      shiftedOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-18');
+      });
+
+      // Picking a date in DatePicker via commonEventObject.formInputs re-renders with delivery_date=2026-05-19
+      const pickRes = AddOn.onSelectDeliveryDate({
+        parameters: datePicker.onChangeAction.parameters,
+        commonEventObject: {
+          formInputs: {
+            deliveryDate: {
+              dateInput: { msSinceEpoch: Date.UTC(2026, 4, 19) },
+            },
+          },
+        },
+      });
+      const pickedCard = pickRes.navigation.updateCard;
+      const pickedFlorist = pickedCard.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      const pickedOrderButtons = pickedFlorist.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(pickedOrderButtons.length).toBeGreaterThan(0);
+      pickedOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-19');
+      });
+
+      // Overdue celebration never emits past delivery_date on FloristOne order buttons
+      const overdueEvent = {
+        id: 'evt_gas_overdue',
+        summary: "Alex's Birthday",
+        start: { date: '2026-05-13' },
+        end: { date: '2026-05-14' },
+      };
+      const overdueCard = AddOn.buildCelebrationCard(
+        overdueEvent,
+        core.classifyEvent(overdueEvent.summary),
+        core,
+        'primary',
+        'evt_gas_overdue',
+        'en-US'
+      );
+      const overdueFlorist = overdueCard.sections.find((s: any) =>
+        String(s.header || '').includes('FloristOne')
+      );
+      const overdueOrderButtons = overdueFlorist.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((w: any) => w.buttons)
+        .filter((b: any) => String(b.openLink?.url || '').includes('floristone.com/cart.cfm'));
+      expect(overdueOrderButtons.length).toBeGreaterThan(0);
+      overdueOrderButtons.forEach((btn: any) => {
+        expect(btn.openLink.url).not.toContain('delivery_date=2026-05-13');
+        expect(btn.openLink.url).toContain('delivery_date=2026-05-14');
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('onCalendarEventOpen renders Reminders Active with configured days for already-enriched events without patching', () => {
     AddOn.onSaveAddonSettings({
       formInputs: { reminders: ['14', '3'] },
@@ -1350,8 +1483,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       (s: any) => s.header && s.header.includes('FloristOne')
     );
     expect(floristSection).toBeDefined();
-    const firstOrderBtn = floristSection.widgets.find((w: any) => w.type === 'ButtonSet')
-      .buttons[0];
+    const firstOrderBtn = floristSection.widgets.find(
+      (w: any) => w.type === 'ButtonSet' && w.buttons.some((b: any) => b.openLink)
+    ).buttons[0];
     expect(firstOrderBtn.openLink.url).toContain('zip=10001');
 
     // 2. Apply unsupported UK postal code -> shows warning + digital gift card fallback
@@ -1386,7 +1520,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       (s: any) => s.header && s.header.includes('FloristOne')
     );
     expect(ukFloristSection).toBeDefined();
-    const ukOrderBtn = ukFloristSection.widgets.find((w: any) => w.type === 'ButtonSet').buttons[0];
+    const ukOrderBtn = ukFloristSection.widgets.find(
+      (w: any) => w.type === 'ButtonSet' && w.buttons.some((b: any) => b.openLink)
+    ).buttons[0];
     expect(ukOrderBtn.openLink.url).not.toContain('zip=');
 
     // 3. Clear floral filters resets active facets

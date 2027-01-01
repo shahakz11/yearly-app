@@ -350,10 +350,11 @@ export class MockDecoratedText {
 }
 
 export class MockDatePicker {
-  private fieldName = '';
-  private title = '';
-  private valueInMsSinceEpoch: number | null = null;
-  private onChangeAction: any = null;
+  type = 'DatePicker';
+  fieldName = '';
+  title = '';
+  valueInMsSinceEpoch: number | null = null;
+  onChangeAction: any = null;
 
   setFieldName(name: string) {
     this.fieldName = name;

@@ -633,6 +633,12 @@ export function setupMockEnvironment(): {
       create: (name: string, alarmInfo: any) => {
         alarmsMap[name] = { name, ...alarmInfo };
       },
+      clear: (name: string, cb?: (...args: any[]) => any) => {
+        const existed = Object.prototype.hasOwnProperty.call(alarmsMap, name);
+        delete alarmsMap[name];
+        if (cb) cb(existed);
+        return Promise.resolve(existed);
+      },
       get: (name: string, cb: (...args: any[]) => any) => {
         if (cb) cb(alarmsMap[name] || undefined);
         return Promise.resolve(alarmsMap[name] || undefined);
@@ -644,6 +650,61 @@ export function setupMockEnvironment(): {
         },
         _trigger: (alarm: any) => {
           mockChrome.alarms.onAlarm._listeners.forEach((fn: (...args: any[]) => any) => fn(alarm));
+        },
+      },
+    },
+    permissions: {
+      _grantedPermissions: new Set<string>(),
+      _requestResult: true,
+      contains: (perms: { permissions?: string[] }, cb?: (...args: any[]) => any) => {
+        const requested = (perms && perms.permissions) || [];
+        const hasAll = requested.every((p) => mockChrome.permissions._grantedPermissions.has(p));
+        if (cb) cb(hasAll);
+        return Promise.resolve(hasAll);
+      },
+      request: (perms: { permissions?: string[] }, cb?: (...args: any[]) => any) => {
+        const granted = Boolean(mockChrome.permissions._requestResult);
+        if (granted && perms && Array.isArray(perms.permissions)) {
+          perms.permissions.forEach((p) => mockChrome.permissions._grantedPermissions.add(p));
+        }
+        if (cb) cb(granted);
+        return Promise.resolve(granted);
+      },
+    },
+    notifications: {
+      _created: [] as Array<{ id: string; options: any }>,
+      _cleared: [] as string[],
+      create: (id: string, options: any, cb?: (...args: any[]) => any) => {
+        const notifId = id || 'notif_' + (mockChrome.notifications._created.length + 1);
+        mockChrome.notifications._created.push({ id: notifId, options });
+        if (cb) cb(notifId);
+        return Promise.resolve(notifId);
+      },
+      clear: (id: string, cb?: (...args: any[]) => any) => {
+        mockChrome.notifications._cleared.push(id);
+        if (cb) cb(true);
+        return Promise.resolve(true);
+      },
+      onClicked: {
+        _listeners: [] as Array<(...args: any[]) => any>,
+        addListener: (fn: (...args: any[]) => any) => {
+          mockChrome.notifications.onClicked._listeners.push(fn);
+        },
+        _trigger: (notificationId: string) => {
+          mockChrome.notifications.onClicked._listeners.forEach((fn: (...args: any[]) => any) =>
+            fn(notificationId)
+          );
+        },
+      },
+      onButtonClicked: {
+        _listeners: [] as Array<(...args: any[]) => any>,
+        addListener: (fn: (...args: any[]) => any) => {
+          mockChrome.notifications.onButtonClicked._listeners.push(fn);
+        },
+        _trigger: (notificationId: string, buttonIndex: number) => {
+          mockChrome.notifications.onButtonClicked._listeners.forEach(
+            (fn: (...args: any[]) => any) => fn(notificationId, buttonIndex)
+          );
         },
       },
     },
