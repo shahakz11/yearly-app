@@ -944,8 +944,10 @@ describe('GAS single-version deploy, stale deployment archival, and CI path filt
       const deployYml = fs.readFileSync(deployYmlPath, 'utf8');
 
       expect(deployYml).toContain('gas_changed: ${{ steps.gas-changes.outputs.changed }}');
+      expect(deployYml).toContain('bash scripts/detect-deploy-changes.sh');
+      expect(deployYml).toContain('--mode "schedule"');
       expect(deployYml).toContain(
-        'git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- gas/ shared/CoreEngine.js shared/piiRedactor.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js'
+        'gas/ shared/CoreEngine.js shared/piiRedactor.js .clasp.json .clasp.json.example scripts/sync-core-engine.js scripts/deploy-gas.js scripts/archive-stale-gas-deployments.js'
       );
       expect(deployYml).toContain(
         "(github.event_name == 'workflow_dispatch' || needs.verify-gas-bundle.outputs.gas_changed == 'true')"

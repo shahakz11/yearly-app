@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 
 const DEPLOY_YML_PATH = path.resolve(__dirname, '..', '.github', 'workflows', 'deploy.yml');
+const DETECT_SCRIPT_PATH = path.resolve(__dirname, '..', 'scripts', 'detect-deploy-changes.sh');
 
 function extractStepRunScript(yamlText: string, stepName: string): string {
   const lines = yamlText.split(/\r?\n/);
@@ -64,8 +65,11 @@ describe('.github/workflows/deploy.yml extension path filter & CWS review-lock g
       expect(deployYml).toContain(
         'extension_changed: ${{ steps.extension-changes.outputs.changed }}'
       );
-      expect(deployYml).toContain(
-        'git diff --name-only "${BEFORE_SHA}" "${AFTER_SHA}" -- extension/ shared/CoreEngine.js shared/piiRedactor.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml'
+      const detectScript = extractStepRunScript(deployYml, 'Detect Chrome extension path changes');
+      expect(detectScript).toContain('bash scripts/detect-deploy-changes.sh');
+      expect(detectScript).toContain('--mode "push"');
+      expect(detectScript).toContain(
+        'extension/ shared/CoreEngine.js shared/piiRedactor.js shared/tokens.css shared/tokens.json scripts/sync-core-engine.js scripts/sync-design-tokens.mjs scripts/package-extension.mjs .github/workflows/deploy.yml'
       );
     });
 
@@ -225,7 +229,11 @@ describe('.github/workflows/deploy.yml extension path filter & CWS review-lock g
     function runDetect(beforeSha: string, afterSha: string): { status: number; changed: string } {
       const ghOutput = path.join(tmpRepo, 'github-output.txt');
       fs.writeFileSync(ghOutput, '');
-      const res = spawnSync('bash', ['-c', detectScript], {
+      const resolvedDetectScript = detectScript.replace(
+        'scripts/detect-deploy-changes.sh',
+        `'${DETECT_SCRIPT_PATH}'`
+      );
+      const res = spawnSync('bash', ['-c', resolvedDetectScript], {
         cwd: tmpRepo,
         env: {
           ...process.env,
