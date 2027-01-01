@@ -8013,4 +8013,197 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       expect(dom.tagGroupWrap.classList.contains('hidden')).toBe(false);
     });
   });
+
+  describe('Region-aware Sent Gifts History reorder routing and live region toggling', () => {
+    function mountSentHistoryDom() {
+      const container = env.document.getElementById('celebrationsContainer');
+      const section = env.document.createElement('section');
+      section.id = 'sentHistorySection';
+      section.className = 'sent-history-section hidden';
+
+      const toggle = env.document.createElement('button');
+      toggle.id = 'sentHistoryToggle';
+      toggle.setAttribute('aria-expanded', 'false');
+
+      const title = env.document.createElement('span');
+      title.id = 'sentHistoryTitle';
+      title.textContent = 'Sent Gifts History (0)';
+
+      const chevron = env.document.createElement('span');
+      chevron.id = 'sentHistoryChevron';
+      chevron.textContent = '▾';
+
+      toggle.appendChild(title);
+      toggle.appendChild(chevron);
+
+      const list = env.document.createElement('div');
+      list.id = 'sentHistoryList';
+      list.className = 'sent-history-list hidden';
+
+      section.appendChild(toggle);
+      section.appendChild(list);
+      container!.appendChild(section);
+
+      return { section, toggle, title, list };
+    }
+
+    it('suppresses FloristOne links and labels in International mode, routes digital gift cards to active global partners, and updates live on region toggle', async () => {
+      const { toggle, list } = mountSentHistoryDom();
+      core.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'aff-gc-global',
+      });
+
+      try {
+        await storage.saveSettings({
+          defaultTone: 'warm',
+          reminders: [7, 3],
+          recipientRegion: 'GLOBAL',
+        });
+        await new Promise<void>((resolve) => {
+          env.chrome.storage.local.set(
+            {
+              [storage.GIFT_HISTORY_KEY]: [
+                {
+                  id: 'gift-maya-egift',
+                  eventId: 'gift-maya-egift',
+                  recipientName: 'Maya Chen',
+                  celebrationType: 'birthday',
+                  eventDate: '2026-01-12',
+                  year: 2026,
+                  giftName: 'Starbucks eGift',
+                  brand: 'Digital Gift',
+                  status: 'delivered',
+                  timestamp: '2026-01-12T10:00:00.000Z',
+                },
+                {
+                  id: 'gift-liam-floral',
+                  eventId: 'gift-liam-floral',
+                  recipientName: 'Liam Carter',
+                  celebrationType: 'birthday',
+                  eventDate: '2026-12-18',
+                  year: 2026,
+                  giftName: 'Birthday Bouquet',
+                  brand: 'FloristOne',
+                  giftCode: 'T152-1A',
+                  status: 'ordered',
+                  timestamp: '2026-12-18T10:00:00.000Z',
+                },
+                {
+                  id: 'gift-sara-custom',
+                  eventId: 'gift-sara-custom',
+                  recipientName: 'Sara Kim',
+                  celebrationType: 'anniversary',
+                  eventDate: '2026-05-04',
+                  year: 2026,
+                  giftName: 'Custom eGift',
+                  brand: 'Digital Gift',
+                  reorderUrl: 'https://gifts.example.com/reorder/42',
+                  status: 'delivered',
+                  timestamp: '2026-05-04T10:00:00.000Z',
+                },
+              ],
+            },
+            () => resolve()
+          );
+        });
+
+        await popup.init();
+        toggle.dispatchEvent(new MockEvent('click'));
+
+        // International mode: zero FloristOne links or labels
+        const allLinksIntl = list.querySelectorAll('.gift-tracker-send-again-btn') as any[];
+        for (const link of allLinksIntl) {
+          expect(String(link.href || '')).not.toContain('floristone.com');
+        }
+        expect(list.textContent).not.toContain('FloristOne');
+
+        // Floral entry omits Send Again and hides FloristOne brand label
+        const liamCard = list.querySelector('[data-gift-key="gift-liam-floral"]')!;
+        expect(liamCard.querySelector('.gift-tracker-send-again-btn')).toBeNull();
+        expect(liamCard.querySelector('.gift-tracker-subtitle')?.textContent).toBe(
+          'Birthday Bouquet'
+        );
+
+        // Digital gift card entry routes to active global partner HTTPS URL
+        const mayaCard = list.querySelector('[data-gift-key="gift-maya-egift"]')!;
+        const mayaLink = mayaCard.querySelector('.gift-tracker-send-again-btn') as any;
+        expect(mayaLink).toBeTruthy();
+        expect(mayaLink.href).toMatch(/^https:\/\//);
+        expect(mayaLink.href).toContain('giftcards.com');
+        expect(mayaLink.href).not.toContain('floristone.com');
+
+        // Stored non-FloristOne HTTPS reorderUrl is preserved
+        const saraCard = list.querySelector('[data-gift-key="gift-sara-custom"]')!;
+        const saraLink = saraCard.querySelector('.gift-tracker-send-again-btn') as any;
+        expect(saraLink?.href).toBe('https://gifts.example.com/reorder/42');
+
+        // Toggle to US & Canada: Sent Gifts History updates immediately without reloading
+        popup.setRegion('US', { persist: false });
+        const liamCardUs = list.querySelector('[data-gift-key="gift-liam-floral"]')!;
+        const liamLinkUs = liamCardUs.querySelector('.gift-tracker-send-again-btn') as any;
+        expect(liamLinkUs).toBeTruthy();
+        expect(liamLinkUs.href).toContain('https://www.floristone.com/cart.cfm');
+        expect(liamLinkUs.href).toContain('dcode=T152-1A');
+        expect(liamLinkUs.href).toContain('affiliateid=2026097209');
+        expect(liamLinkUs.href).toContain('ext_popup__birthday__reorder');
+
+        // Toggle back to International: FloristOne link disappears immediately
+        popup.setRegion('GLOBAL', { persist: false });
+        const liamCardIntlAgain = list.querySelector('[data-gift-key="gift-liam-floral"]')!;
+        expect(liamCardIntlAgain.querySelector('.gift-tracker-send-again-btn')).toBeNull();
+        expect(list.textContent).not.toContain('FloristOne');
+      } finally {
+        core.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: '',
+        });
+      }
+    });
+
+    it('omits Send Again cleanly in International mode for a digital gift card entry when no global partner URL is configured', async () => {
+      const { toggle, list } = mountSentHistoryDom();
+      core.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: '',
+        AMAZON_ASSOCIATES_TAG: '',
+        IMPACT_PARTNER_ID: '',
+        CJ_PUBLISHER_ID: '',
+        TARGET_IMPACT_PARTNER_ID: '',
+        GOODY_PARTNER_ID: '',
+      });
+
+      await storage.saveSettings({
+        defaultTone: 'warm',
+        reminders: [7, 3],
+        recipientRegion: 'GLOBAL',
+      });
+      await new Promise<void>((resolve) => {
+        env.chrome.storage.local.set(
+          {
+            [storage.GIFT_HISTORY_KEY]: [
+              {
+                id: 'gift-starbucks-unconfigured',
+                eventId: 'gift-starbucks-unconfigured',
+                recipientName: 'Maya Chen',
+                celebrationType: 'birthday',
+                eventDate: '2026-01-12',
+                year: 2026,
+                giftName: 'Starbucks eGift',
+                brand: 'Digital Gift',
+                status: 'delivered',
+                timestamp: '2026-01-12T10:00:00.000Z',
+              },
+            ],
+          },
+          () => resolve()
+        );
+      });
+
+      await popup.init();
+      toggle.dispatchEvent(new MockEvent('click'));
+
+      const card = list.querySelector('[data-gift-key="gift-starbucks-unconfigured"]')!;
+      expect(card).toBeTruthy();
+      expect(card.querySelector('.gift-tracker-send-again-btn')).toBeNull();
+      expect(list.textContent).not.toContain('FloristOne');
+    });
+  });
 });

@@ -1584,6 +1584,7 @@
       }
       updateRegionToggleButtons();
       renderCelebrationsPage();
+      renderSentGiftsHistory(loadedGiftHistory);
     }
 
     function getActiveBudgetFilter() {
@@ -2291,8 +2292,146 @@
       return raw.charAt(0).toUpperCase() + raw.slice(1);
     }
 
+    function isPopupNorthAmericaRegion(core) {
+      var region = getActiveRegion();
+      return core && typeof core.isNorthAmericaRegion === 'function'
+        ? core.isNorthAmericaRegion(region)
+        : region === 'US' || region === 'CA';
+    }
+
+    function isFloristOneUrl(url) {
+      return /floristone\.com/i.test(String(url || ''));
+    }
+
+    function isUsFloralBrandLabel(value) {
+      return /florist\s*one/i.test(String(value || ''));
+    }
+
+    function isFloristGiftCode(code) {
+      return /^(?:[BCTE]\d+|(?:F1|FAA)-[A-Z0-9]+)/i.test(String(code || '').trim());
+    }
+
+    function isDigitalGiftHistoryEntry(entry, core) {
+      if (!entry || typeof entry !== 'object') return false;
+      var category = String(entry.category || entry.giftType || '')
+        .trim()
+        .toLowerCase();
+      if (category === 'digital_gift_card' || category === 'gift_card') return true;
+      if (category === 'flowers' || category === 'floral') return false;
+
+      var giftCode = String(entry.giftCode || '').trim();
+      if (giftCode && isFloristGiftCode(giftCode)) return false;
+
+      var storedReorder = String(entry.reorderUrl || '').trim();
+      if (storedReorder && isFloristOneUrl(storedReorder)) return false;
+
+      var candidates = [entry.partnerId, entry.brand, entry.giftName, giftCode].filter(Boolean);
+      if (core && typeof core.getPartnerById === 'function') {
+        for (var i = 0; i < candidates.length; i += 1) {
+          var matched = core.getPartnerById(candidates[i]);
+          if (matched && matched.category === 'digital_gift_card') return true;
+          if (matched && matched.category === 'flowers') return false;
+        }
+      }
+
+      var combined = [entry.giftName || '', entry.brand || '', entry.partnerId || ''].join(' ');
+      if (
+        /\b(e-?gift|gift\s*card|digital\s*gift|giftcards\.com|starbucks|amazon|doordash|target)\b/i.test(
+          combined
+        )
+      ) {
+        return true;
+      }
+
+      if (isUsFloralBrandLabel(combined)) return false;
+      if (
+        /\b(bouquet|roses?|lilies|tulips?|orchids?|flowers?|floral|vase|arrangement|blossoms?|sunflowers?)\b/i.test(
+          combined
+        )
+      ) {
+        return false;
+      }
+
+      return false;
+    }
+
+    function resolveGlobalDigitalGiftPartnerUrl(entry, core, region, occasion, requireGlobal) {
+      if (!core || typeof core.buildPartnerUrl !== 'function') return '';
+      var activePartners =
+        typeof core.getActivePartners === 'function'
+          ? core.getActivePartners({ category: 'digital_gift_card', region: region })
+          : [];
+      if (!Array.isArray(activePartners) || activePartners.length === 0) return '';
+
+      var eligiblePartners = requireGlobal
+        ? activePartners.filter(function (p) {
+            return Boolean(
+              p &&
+              (p.isGlobal ||
+                (Array.isArray(p.supportedRegions) && p.supportedRegions.indexOf('GLOBAL') !== -1))
+            );
+          })
+        : activePartners;
+      if (eligiblePartners.length === 0) return '';
+
+      var searchText = [
+        entry && entry.partnerId,
+        entry && entry.giftCode,
+        entry && entry.brand,
+        entry && entry.giftName,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      var preferred = null;
+      if (searchText) {
+        for (var i = 0; i < eligiblePartners.length; i += 1) {
+          var partner = eligiblePartners[i];
+          var tokens = [partner.id, partner.name]
+            .concat(Array.isArray(partner.aliases) ? partner.aliases : [])
+            .filter(Boolean);
+          for (var j = 0; j < tokens.length; j += 1) {
+            var token = String(tokens[j]).toLowerCase();
+            if (token && searchText.indexOf(token) !== -1) {
+              preferred = partner;
+              break;
+            }
+          }
+          if (preferred) break;
+        }
+      }
+
+      var orderedPartners = preferred
+        ? [preferred].concat(
+            eligiblePartners.filter(function (p) {
+              return p.id !== preferred.id;
+            })
+          )
+        : eligiblePartners;
+
+      for (var k = 0; k < orderedPartners.length; k += 1) {
+        var candidateUrl = sanitizePopupHttpsUrl(
+          core.buildPartnerUrl(orderedPartners[k].id, {
+            surface: 'ext_popup',
+            occasion: occasion,
+            slot: 'reorder',
+          }),
+          512
+        );
+        if (candidateUrl && !isFloristOneUrl(candidateUrl)) {
+          return candidateUrl;
+        }
+      }
+
+      return '';
+    }
+
     function buildGiftReorderUrl(entry) {
       var core = getCoreEngine();
+      var region = getActiveRegion();
+      var isNorthAmerica = isPopupNorthAmericaRegion(core);
+      var isDigitalGift = isDigitalGiftHistoryEntry(entry, core);
       var occasion =
         String((entry && entry.celebrationType) || 'general')
           .trim()
@@ -2305,23 +2444,44 @@
 
       var safeStoredReorder = sanitizePopupHttpsUrl(entry && entry.reorderUrl, 200);
       if (safeStoredReorder) {
-        if (
-          /floristone\.com/i.test(safeStoredReorder) &&
-          core &&
-          typeof core.buildFloristCartUrl === 'function'
-        ) {
-          var attributed = sanitizePopupHttpsUrl(
-            core.buildFloristCartUrl(safeStoredReorder, {
-              affiliateId: affiliateId,
-              surface: 'ext_popup',
-              occasion: occasion,
-              slot: 'reorder',
-            }),
-            512
-          );
-          if (attributed) return attributed;
+        if (isFloristOneUrl(safeStoredReorder)) {
+          if (!isNorthAmerica) {
+            return '';
+          }
+          if (core && typeof core.buildFloristCartUrl === 'function') {
+            var attributed = sanitizePopupHttpsUrl(
+              core.buildFloristCartUrl(safeStoredReorder, {
+                affiliateId: affiliateId,
+                surface: 'ext_popup',
+                occasion: occasion,
+                slot: 'reorder',
+              }),
+              512
+            );
+            if (attributed) return attributed;
+          }
+          return safeStoredReorder;
         }
         return safeStoredReorder;
+      }
+
+      if (!isNorthAmerica) {
+        if (!isDigitalGift) {
+          return '';
+        }
+        return resolveGlobalDigitalGiftPartnerUrl(entry, core, region, occasion, true);
+      }
+
+      if (isDigitalGift) {
+        var partnerReorderUrl = resolveGlobalDigitalGiftPartnerUrl(
+          entry,
+          core,
+          region,
+          occasion,
+          false
+        );
+        if (partnerReorderUrl) return partnerReorderUrl;
+        return '';
       }
 
       var giftCode = entry && entry.giftCode ? String(entry.giftCode).trim() : '';
@@ -2591,11 +2751,17 @@
 
         var giftSubtitle = document.createElement('p');
         giftSubtitle.className = 'gift-tracker-subtitle';
-        var giftLabel = entry.giftName || 'Gift';
-        var brandLabel = entry.brand || '';
+        var historyIsNorthAmerica = isPopupNorthAmericaRegion(getCoreEngine());
+        var rawGiftLabel = String(entry.giftName || '').trim();
+        var rawBrandLabel = String(entry.brand || '').trim();
+        var safeGiftLabel =
+          !historyIsNorthAmerica && isUsFloralBrandLabel(rawGiftLabel) ? '' : rawGiftLabel;
+        var safeBrandLabel =
+          !historyIsNorthAmerica && isUsFloralBrandLabel(rawBrandLabel) ? '' : rawBrandLabel;
+        var giftLabel = safeGiftLabel || 'Gift';
         giftSubtitle.textContent =
-          brandLabel && giftLabel.toLowerCase().indexOf(brandLabel.toLowerCase()) === -1
-            ? giftLabel + ' · ' + brandLabel
+          safeBrandLabel && giftLabel.toLowerCase().indexOf(safeBrandLabel.toLowerCase()) === -1
+            ? giftLabel + ' · ' + safeBrandLabel
             : giftLabel;
         titleCol.appendChild(giftSubtitle);
         topRow.appendChild(titleCol);
@@ -2816,13 +2982,16 @@
         var leftActions = document.createElement('div');
         leftActions.className = 'gift-tracker-footer-left';
 
-        var sendAgainLink = document.createElement('a');
-        sendAgainLink.className = 'gift-tracker-send-again-btn';
-        sendAgainLink.href = buildGiftReorderUrl(entry);
-        sendAgainLink.target = '_blank';
-        sendAgainLink.rel = 'noopener noreferrer';
-        sendAgainLink.textContent = 'Send Again';
-        leftActions.appendChild(sendAgainLink);
+        var reorderUrl = buildGiftReorderUrl(entry);
+        if (reorderUrl) {
+          var sendAgainLink = document.createElement('a');
+          sendAgainLink.className = 'gift-tracker-send-again-btn';
+          sendAgainLink.href = reorderUrl;
+          sendAgainLink.target = '_blank';
+          sendAgainLink.rel = 'noopener noreferrer';
+          sendAgainLink.textContent = 'Send Again';
+          leftActions.appendChild(sendAgainLink);
+        }
 
         if (!noteText && !isEditingNote) {
           var addNoteBtn = document.createElement('button');
@@ -6335,26 +6504,47 @@
           markSentBtn.textContent = 'Saving...';
           try {
             var storage = getStorage();
-            var defaultGiftItem = bestsellers && bestsellers.length > 0 ? bestsellers[0] : null;
-            var defaultGiftName =
-              defaultGiftItem && defaultGiftItem.name ? defaultGiftItem.name : 'FloristOne Gift';
+            var markIsNorthAmerica = isPopupNorthAmericaRegion(core);
+            var defaultGiftItem =
+              markIsNorthAmerica && bestsellers && bestsellers.length > 0 ? bestsellers[0] : null;
+            var defaultDigitalCard =
+              !markIsNorthAmerica && unifiedGiftCards && unifiedGiftCards.length > 0
+                ? unifiedGiftCards[0]
+                : null;
+            var defaultGiftName = markIsNorthAmerica
+              ? defaultGiftItem && defaultGiftItem.name
+                ? defaultGiftItem.name
+                : 'FloristOne Gift'
+              : defaultDigitalCard && defaultDigitalCard.name
+                ? defaultDigitalCard.name
+                : 'Digital Gift';
+            var defaultBrand = markIsNorthAmerica
+              ? 'FloristOne'
+              : defaultDigitalCard && defaultDigitalCard.name
+                ? defaultDigitalCard.name
+                : 'Digital Gift';
             var defaultGiftCode =
-              defaultGiftItem && defaultGiftItem.id ? String(defaultGiftItem.id) : '';
-            var defaultReorderUrl =
-              defaultGiftCode && core && typeof core.getFloristOneCartUrl === 'function'
+              markIsNorthAmerica && defaultGiftItem && defaultGiftItem.id
+                ? String(defaultGiftItem.id)
+                : '';
+            var defaultReorderUrl = markIsNorthAmerica
+              ? defaultGiftCode && core && typeof core.getFloristOneCartUrl === 'function'
                 ? core.getFloristOneCartUrl(defaultGiftCode, {
                     affiliateId: affiliateId,
                     surface: 'ext_popup',
                     occasion: celebrationType,
                     slot: 'reorder',
                   })
+                : ''
+              : defaultDigitalCard
+                ? buildPopupGiftCardUrl(defaultDigitalCard, selectedAmount)
                 : '';
             var markRes = null;
             if (storage && typeof storage.markCelebrationSent === 'function') {
               markRes = await storage.markCelebrationSent(item, {
                 interactive: false,
                 giftName: defaultGiftName,
-                brand: 'FloristOne',
+                brand: defaultBrand,
                 giftCode: defaultGiftCode,
                 reorderUrl: defaultReorderUrl,
               });
@@ -6366,7 +6556,7 @@
                 celebrationType: celebrationType,
                 eventDate: eventDate,
                 giftName: defaultGiftName,
-                brand: 'FloristOne',
+                brand: defaultBrand,
                 giftCode: defaultGiftCode,
                 reorderUrl: defaultReorderUrl,
               });
@@ -6378,7 +6568,7 @@
               recipientName: recipientName,
               eventDate: eventDate,
               giftName: defaultGiftName,
-              brand: 'FloristOne',
+              brand: defaultBrand,
               status: 'sent',
             };
             invalidateCelebrationLookupCache();
@@ -9574,6 +9764,7 @@
       } else {
         activeRegion = null;
       }
+      renderSentGiftsHistory(loadedGiftHistory);
       var disclosureEl = document.querySelector('.disclosure-text');
       if (
         disclosureEl &&

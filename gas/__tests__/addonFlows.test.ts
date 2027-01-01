@@ -3317,20 +3317,18 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         'travel',
       ]);
 
-      // Unfiltered sync renders all 3 celebrations plus the Filter Celebrations section with Relationship & Tag dropdowns
+      // Unfiltered sync renders all 3 celebrations plus Relationship & Tag dropdowns in the unified filter toolbar
       const initialResp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '365' } });
       const initialCard = initialResp.navigation.pushCard;
       const listSection = initialCard.sections[1];
       expect(listSection.widgets).toHaveLength(3);
 
-      const filterSection = initialCard.sections.find(
-        (s: any) => s.header === 'Filter Celebrations'
-      );
-      expect(filterSection).toBeDefined();
-      const relSelect = filterSection.widgets.find(
+      const toolbarSection = initialCard.sections[0];
+      expect(toolbarSection).toBeDefined();
+      const relSelect = toolbarSection.widgets.find(
         (w: any) => w.fieldName === 'celebrationRelationshipFilter'
       );
-      const tagSelect = filterSection.widgets.find(
+      const tagSelect = toolbarSection.widgets.find(
         (w: any) => w.fieldName === 'celebrationTagFilter'
       );
       expect(relSelect).toBeDefined();
@@ -3342,11 +3340,9 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
         'travel',
       ]);
 
-      // Filter by relationship=family AND tag=coffee -> matches Daniel Vance only
-      const filteredResp = AddOn.onSyncAllCelebrations({
+      // Filter via cached onFilterSyncResults by relationship=family AND tag=coffee -> matches Daniel Vance only
+      const filteredResp = AddOn.onFilterSyncResults({
         parameters: {
-          isContinuation: 'true',
-          isPagination: 'true',
           syncWindowDays: '365',
           pageOffset: '0',
         },
@@ -3361,21 +3357,790 @@ describe('Google Workspace Add-on Manual QA Flows A1–A8 (Shipped GAS Modules)'
       expect(filteredCard.sections[1].widgets).toHaveLength(1);
       expect(filteredCard.sections[1].widgets[0].text).toContain('Daniel Vance');
 
-      // Clear Filters button is rendered when filters are active and resets the list back to all 3
-      const filteredFilterSec = filteredCard.sections.find(
-        (s: any) => s.header === 'Filter Celebrations'
+      // Search via #tag query also indexes saved recipient profile tags
+      const tagSearchResp = AddOn.onFilterSyncResults({
+        commonEventObject: {
+          formInputs: {
+            syncSearchQuery: { stringInputs: { value: ['#travel'] } },
+          },
+        },
+      });
+      expect(tagSearchResp.navigation.updateCard.sections[1].widgets).toHaveLength(1);
+      expect(tagSearchResp.navigation.updateCard.sections[1].widgets[0].text).toContain(
+        'Elena Vance'
       );
-      const clearBtn = filteredFilterSec.widgets
-        .filter((w: any) => w.type === 'ButtonSet')
-        .flatMap((bs: any) => bs.buttons)
-        .find((b: any) => b.text === 'Clear Filters');
-      expect(clearBtn).toBeDefined();
-      expect(clearBtn.onClickAction.parameters.clearCelebrationFilters).toBe('true');
+
+      // Reset button restores all 3 celebrations
+      const resetResp = AddOn.onResetSyncFilters({});
+      expect(resetResp.navigation.updateCard.sections[1].widgets).toHaveLength(3);
+
+      // onSyncAllCelebrations pagination also honors relationship/tag filters and clearCelebrationFilters
+      const pagedFilteredResp = AddOn.onSyncAllCelebrations({
+        parameters: {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: '365',
+          pageOffset: '0',
+          celebrationRelationshipFilter: 'family',
+          celebrationTagFilter: 'coffee',
+        },
+      });
+      expect(pagedFilteredResp.navigation.updateCard.sections[1].widgets).toHaveLength(1);
+      expect(pagedFilteredResp.navigation.updateCard.sections[1].widgets[0].text).toContain(
+        'Daniel Vance'
+      );
 
       const clearedResp = AddOn.onSyncAllCelebrations({
-        parameters: clearBtn.onClickAction.parameters,
+        parameters: {
+          isContinuation: 'true',
+          isPagination: 'true',
+          syncWindowDays: '365',
+          pageOffset: '0',
+          clearCelebrationFilters: 'true',
+        },
       });
       expect(clearedResp.navigation.updateCard.sections[1].widgets).toHaveLength(3);
+    });
+  });
+
+  describe('Add-on Error Recovery, Sync Pagination & Gift Tracker Cancel Stack', () => {
+    it('onCalendarHomepage renders structured error recovery card with Retry and Support & FAQ buttons and guards minimal mocks', () => {
+      const origNewCardBuilder = (global as any).CardService.newCardBuilder;
+      let calls = 0;
+      (global as any).CardService.newCardBuilder = () => {
+        calls += 1;
+        if (calls === 1) {
+          throw new Error('Service invoked too many times: timeout');
+        }
+        return origNewCardBuilder();
+      };
+
+      try {
+        const card = AddOn.onCalendarHomepage({});
+        expect(card.type).toBe('Card');
+        expect(card.header.subtitle).toBe('Calendar Assistant');
+        expect(card.sections).toHaveLength(1);
+        expect(card.sections[0].header).toBe('Calendar Assistant Unavailable');
+
+        const statusWidget = card.sections[0].widgets[0];
+        expect(statusWidget.type).toBe('DecoratedText');
+        expect(statusWidget.text).toBe(
+          'Google Calendar took too long to respond. Please wait a moment and tap Retry.'
+        );
+        expect(statusWidget.text).not.toContain('Yearly is ready');
+        expect(statusWidget.bottomLabel).toContain('Your calendar events are safe.');
+        expect(statusWidget.wrapText).toBe(true);
+
+        const btnSet = card.sections[0].widgets.find((w: any) => w.type === 'ButtonSet');
+        expect(btnSet).toBeDefined();
+        expect(btnSet.buttons).toHaveLength(2);
+
+        const retryBtn = btnSet.buttons.find((b: any) => b.text === 'Retry');
+        expect(retryBtn).toBeDefined();
+        expect(retryBtn.style).toBe('FILLED');
+        expect(retryBtn.onClickAction.functionName).toBe('onBackToHome');
+
+        const supportBtn = btnSet.buttons.find((b: any) => b.text === 'Support & FAQ');
+        expect(supportBtn).toBeDefined();
+        expect(supportBtn.style).toBe('OUTLINED');
+        expect(supportBtn.openLink.url).toBe('https://yearly.click/support.html');
+        expect(supportBtn.openLink.openAs).toBe('FULL_SIZE');
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+      }
+
+      // Minimal CardService mock without setTextButtonStyle still builds cleanly
+      const origNewTextButton = (global as any).CardService.newTextButton;
+      let calls2 = 0;
+      (global as any).CardService.newCardBuilder = () => {
+        calls2 += 1;
+        if (calls2 === 1) {
+          throw new Error('Synthetic transient failure');
+        }
+        return origNewCardBuilder();
+      };
+      (global as any).CardService.newTextButton = () => {
+        const btn = origNewTextButton();
+        (btn as any).setTextButtonStyle = undefined;
+        return btn;
+      };
+      try {
+        const minimalCard = AddOn.onCalendarHomepage({});
+        expect(minimalCard.type).toBe('Card');
+        expect(minimalCard.sections[0].header).toBe('Calendar Assistant Unavailable');
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        (global as any).CardService.newTextButton = origNewTextButton;
+      }
+    });
+
+    it('onSyncAllCelebrations logs non-auth errors, returns an ActionResponse notification, releases user lock, and preserves auth error routing', () => {
+      const tryLockSpy = jest.fn(() => true);
+      const releaseLockSpy = jest.fn();
+      const origLockService = (global as any).LockService;
+      (global as any).LockService = {
+        getUserLock: () => ({
+          tryLock: tryLockSpy,
+          releaseLock: releaseLockSpy,
+        }),
+      };
+
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      const origNewCardBuilder = (global as any).CardService.newCardBuilder;
+      (global as any).CardService.newCardBuilder = () => {
+        throw new Error('Service invoked too many times: rate limit');
+      };
+
+      try {
+        const resp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+        expect(resp.type).toBe('ActionResponse');
+        expect(resp.notification).toBeDefined();
+        expect(resp.notification.text).toContain(
+          'Google Calendar took too long to respond. Please wait a moment and tap Retry.'
+        );
+        expect(tryLockSpy).toHaveBeenCalled();
+        expect(releaseLockSpy).toHaveBeenCalledTimes(tryLockSpy.mock.calls.length);
+        expect(errorSpy).toHaveBeenCalled();
+
+        // Authorization errors must still route to handleAuthorizationError and release lock
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        tryLockSpy.mockClear();
+        releaseLockSpy.mockClear();
+        const listSpy = jest
+          .spyOn(MockCalendarAdvancedService.Events, 'list')
+          .mockImplementation(() => {
+            throw new Error('Authorization is required to perform that action.');
+          });
+        const origNewAuthException = (global as any).CardService.newAuthorizationException;
+        (global as any).CardService.newAuthorizationException = undefined;
+        try {
+          const authResp = AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+          expect(authResp.type).toBe('ActionResponse');
+          const reauthCard = authResp.navigation.updateCard;
+          expect(reauthCard).toBeDefined();
+          expect(reauthCard.header.subtitle).toBe('Authorization Required');
+          expect(tryLockSpy).toHaveBeenCalled();
+          expect(releaseLockSpy).toHaveBeenCalledTimes(tryLockSpy.mock.calls.length);
+        } finally {
+          listSpy.mockRestore();
+          (global as any).CardService.newAuthorizationException = origNewAuthException;
+        }
+      } finally {
+        (global as any).CardService.newCardBuilder = origNewCardBuilder;
+        errorSpy.mockRestore();
+        (global as any).LockService = origLockService;
+      }
+    });
+
+    it('onSyncAllCelebrations shows Active Celebrations headline on Page 2 during pagination while keeping read-only scan headline intact', () => {
+      const now = new Date();
+      for (let i = 1; i <= 30; i++) {
+        const d = new Date(now.getTime() + (i + 1) * 24 * 60 * 60 * 1000);
+        const dateStr = d.toISOString().slice(0, 10);
+        MockCalendarAdvancedService.addEvent('primary', {
+          id: `evt_page_${i}`,
+          summary: `Friend ${i}'s Birthday`,
+          description: '',
+          start: { date: dateStr },
+          end: { date: dateStr },
+        });
+      }
+
+      // Enable auto-enrich on sync
+      AddOn.saveAutoEnrichOnSyncEnabled(true);
+
+      // Page 1 enriches up to 10 celebrations
+      const page1Resp = AddOn.onSyncAllCelebrations({
+        parameters: { syncWindowDays: '365' },
+      });
+      const page1Card = page1Resp.navigation.pushCard || page1Resp.navigation.updateCard;
+      expect(page1Card.sections[0].widgets[0].text).toBe('<b>10 Celebrations Enriched</b>');
+
+      // Find the Next pagination button and invoke Page 2
+      const listSection1 = page1Card.sections[1];
+      const pageBtnSet = listSection1.widgets.find((w: any) => w.type === 'ButtonSet');
+      const nextBtn = pageBtnSet.buttons.find((b: any) => b.text === 'Next');
+      expect(nextBtn).toBeDefined();
+      expect(nextBtn.onClickAction.parameters.isPagination).toBe('true');
+
+      const page2Resp = AddOn.onSyncAllCelebrations({
+        parameters: nextBtn.onClickAction.parameters,
+      });
+      expect(page2Resp.navigation.updateCard).toBeDefined();
+      expect(page2Resp.navigation.pushCard).toBeNull();
+
+      const page2Card = page2Resp.navigation.updateCard;
+      const page2Summary = page2Card.sections[0].widgets[0];
+      expect(page2Summary.text).toBe('<b>10 Active Celebrations</b>');
+      expect(page2Summary.text).not.toContain('0 Celebrations Enriched');
+      expect(page2Summary.bottomLabel).toContain('Active: 10');
+      expect(page2Summary.bottomLabel).toContain('Found: 30');
+      expect(page2Summary.bottomLabel).toContain('Pending: 20');
+      expect(page2Summary.bottomLabel).not.toContain('Newly enriched: 0');
+
+      // Read-only scan keeps its existing headline even during pagination
+      AddOn.saveAutoEnrichOnSyncEnabled(false);
+      const readOnlyPage2Resp = AddOn.onSyncAllCelebrations({
+        parameters: nextBtn.onClickAction.parameters,
+      });
+      const readOnlyPage2Card = readOnlyPage2Resp.navigation.updateCard;
+      expect(readOnlyPage2Card.sections[0].widgets[0].text).toBe(
+        '<b>30 Celebrations Found (Read-Only)</b>'
+      );
+    });
+
+    it('Gift Tracker Cancel button replaces edit card in place via updateCard while Home open still pushes onto stack', () => {
+      MockPropertiesService.getUserProperties().setProperty(
+        'AUTOGIFTER_GIFT_HISTORY',
+        JSON.stringify([
+          {
+            timestamp: '2026-04-01T10:00:00.000Z',
+            eventId: 'evt_cancel_1',
+            calendarId: 'primary',
+            recipientName: 'Priya Sharma',
+            celebrationType: 'birthday',
+            eventDate: '2026-04-12',
+            year: 2026,
+            giftName: 'Spring Tulips',
+            brand: 'FloristOne',
+            status: 'ordered',
+          },
+        ])
+      );
+
+      // 1. Opening Gift Tracker from Home pushes onto the navigation stack
+      const openFromHomeResp = AddOn.onOpenGiftTracker({});
+      expect(openFromHomeResp.navigation.pushCard).toBeDefined();
+      expect(openFromHomeResp.navigation.updateCard).toBeNull();
+
+      // 2. Opening Gift Tracker Editor replaces the tracker card in place via updateCard
+      const editResp = AddOn.onOpenGiftTrackerEditor({
+        parameters: {
+          eventId: 'evt_cancel_1',
+          recipientName: 'Priya Sharma',
+          eventDate: '2026-04-12',
+          timestamp: '2026-04-01T10:00:00.000Z',
+          query: 'Priya',
+          statusFilter: 'ordered',
+        },
+      });
+      expect(editResp.navigation.updateCard).toBeDefined();
+      expect(editResp.navigation.pushCard).toBeNull();
+
+      const editCard = editResp.navigation.updateCard;
+      const editButtons = editCard.sections
+        .flatMap((s: any) => s.widgets)
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons);
+      const cancelBtn = editButtons.find((b: any) => b.text === 'Cancel');
+      expect(cancelBtn).toBeDefined();
+      expect(cancelBtn.onClickAction.functionName).toBe('onOpenGiftTracker');
+      expect(cancelBtn.onClickAction.parameters.replaceCard).toBe('true');
+      expect(cancelBtn.onClickAction.parameters.query).toBe('Priya');
+      expect(cancelBtn.onClickAction.parameters.statusFilter).toBe('ordered');
+
+      // 3. Clicking Cancel replaces the edit card in place (updateCard) without duplicating on the stack
+      const cancelResp = AddOn.onOpenGiftTracker({
+        parameters: cancelBtn.onClickAction.parameters,
+      });
+      expect(cancelResp.navigation.updateCard).toBeDefined();
+      expect(cancelResp.navigation.pushCard).toBeNull();
+      expect(cancelResp.navigation.updateCard.header.subtitle).toBe('Gift Tracker (1)');
+    });
+  });
+
+  describe('CardService Triage, Cached Filter/Search, Snooze, Per-Recipient Lead Times, Sharded Storage & JSON Backup', () => {
+    const formatLocalIsoDate = (offsetDays: number) => {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() + offsetDays);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    const getAllWidgets = (card: any): any[] =>
+      (card?.sections || []).flatMap((s: any) => s.widgets || []);
+
+    const getAllText = (card: any): string =>
+      (card?.sections || [])
+        .map((s: any) => {
+          const header = s.header || '';
+          const widgetTexts = (s.widgets || []).map((w: any) =>
+            [w.topLabel, w.text, w.bottomLabel, w.title, w.value].filter(Boolean).join(' ')
+          );
+          return [header, ...widgetTexts].join(' ');
+        })
+        .join('\n');
+
+    it('groups synced celebrations into Overdue (Past 7 Days with Belated Xd), Today, Upcoming, and Snoozed buckets', () => {
+      const overdueDate = formatLocalIsoDate(-2);
+      const todayDate = formatLocalIsoDate(0);
+      const upcomingDate = formatLocalIsoDate(5);
+      const snoozedDate = formatLocalIsoDate(8);
+
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_overdue',
+        summary: "Elena's Birthday",
+        start: { date: overdueDate },
+        end: { date: formatLocalIsoDate(-1) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_today',
+        summary: "Marcus's Anniversary",
+        start: { date: todayDate },
+        end: { date: formatLocalIsoDate(1) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_upcoming',
+        summary: "Priya's Birthday",
+        start: { date: upcomingDate },
+        end: { date: formatLocalIsoDate(6) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_triage_snoozed',
+        summary: "Liam's Birthday",
+        start: { date: snoozedDate },
+        end: { date: formatLocalIsoDate(9) },
+      });
+
+      AddOn.snoozeGasEvent({
+        calendarId: 'primary',
+        eventId: 'evt_triage_snoozed',
+        preset: 'next_week',
+        recipientName: 'Liam',
+        date: snoozedDate,
+      });
+
+      const resp = AddOn.onSyncAllCelebrations({ parameters: { windowDays: '30' } });
+      const card = resp.navigation.pushCard;
+      expect(card.type).toBe('Card');
+
+      const sectionHeaders = card.sections.map((s: any) => s.header || '');
+      const overdueIdx = sectionHeaders.findIndex((h: string) => h.includes('Overdue'));
+      const foundIdx = sectionHeaders.findIndex((h: string) => h.includes('Celebrations Found'));
+      const snoozedIdx = sectionHeaders.findIndex((h: string) => h.includes('Snoozed'));
+
+      expect(overdueIdx).toBeGreaterThan(0);
+      expect(foundIdx).toBeGreaterThan(overdueIdx);
+      expect(snoozedIdx).toBeGreaterThan(foundIdx);
+
+      const overdueText = (card.sections[overdueIdx].widgets || [])
+        .map((w: any) => [w.topLabel, w.text, w.bottomLabel].filter(Boolean).join(' '))
+        .join(' ');
+      expect(overdueText).toContain('Elena');
+      expect(overdueText).toContain('Belated (2d)');
+
+      const foundText = (card.sections[foundIdx].widgets || [])
+        .map((w: any) => [w.topLabel, w.text, w.bottomLabel].filter(Boolean).join(' '))
+        .join(' ');
+      // Today (Marcus) is pinned before Upcoming (Priya)
+      expect(foundText.indexOf('Marcus')).toBeGreaterThanOrEqual(0);
+      expect(foundText.indexOf('Priya')).toBeGreaterThan(foundText.indexOf('Marcus'));
+
+      const snoozedText = (card.sections[snoozedIdx].widgets || [])
+        .map((w: any) => [w.topLabel, w.text, w.bottomLabel].filter(Boolean).join(' '))
+        .join(' ');
+      expect(snoozedText).toContain('Liam');
+      expect(snoozedText).toContain('Snoozed until');
+    });
+
+    it('filters, searches, resets, and paginates from CacheService.getUserCache() with zero Calendar.Events.list calls', () => {
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_cache_overdue',
+        summary: "Sarah's Birthday",
+        start: { date: formatLocalIsoDate(-3) },
+        end: { date: formatLocalIsoDate(-2) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_cache_anniv',
+        summary: "Jordan's Anniversary",
+        start: { date: formatLocalIsoDate(4) },
+        end: { date: formatLocalIsoDate(5) },
+      });
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_cache_bday',
+        summary: "Devon's Birthday",
+        start: { date: formatLocalIsoDate(10) },
+        end: { date: formatLocalIsoDate(11) },
+      });
+
+      const listSpy = jest.spyOn((global as any).Calendar.Events, 'list');
+      try {
+        AddOn.onSyncAllCelebrations({ parameters: { syncWindowDays: '30' } });
+        expect(listSpy).toHaveBeenCalled();
+        listSpy.mockClear();
+
+        // 1. Search by recipient name
+        const searchResp = AddOn.onFilterSyncResults({
+          commonEventObject: {
+            formInputs: {
+              syncSearchQuery: { stringInputs: { value: ['Jordan'] } },
+              syncStatusFilter: { stringInputs: { value: ['all'] } },
+              syncOccasionFilter: { stringInputs: { value: ['all'] } },
+            },
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const searchCardText = getAllText(searchResp.navigation.updateCard);
+        expect(searchCardText).toContain('Jordan');
+        expect(searchCardText).not.toContain('Sarah');
+
+        // 2. Filter by Status = Overdue
+        const overdueResp = AddOn.onFilterSyncResults({
+          commonEventObject: {
+            formInputs: {
+              syncSearchQuery: { stringInputs: { value: [''] } },
+              syncStatusFilter: { stringInputs: { value: ['overdue'] } },
+              syncOccasionFilter: { stringInputs: { value: ['all'] } },
+            },
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const overdueCardText = getAllText(overdueResp.navigation.updateCard);
+        expect(overdueCardText).toContain('Sarah');
+        expect(overdueCardText).toContain('Belated (3d)');
+        expect(overdueCardText).not.toContain('Jordan');
+
+        // 3. Filter by Occasion = Anniversary
+        const annivResp = AddOn.onFilterSyncResults({
+          commonEventObject: {
+            formInputs: {
+              syncSearchQuery: { stringInputs: { value: [''] } },
+              syncStatusFilter: { stringInputs: { value: ['all'] } },
+              syncOccasionFilter: { stringInputs: { value: ['anniversary'] } },
+            },
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const annivCardText = getAllText(annivResp.navigation.updateCard);
+        expect(annivCardText).toContain('Jordan');
+        expect(annivCardText).not.toContain('Devon');
+
+        // 4. Reset filters
+        const resetResp = AddOn.onResetSyncFilters({ parameters: {} });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        const resetCardText = getAllText(resetResp.navigation.updateCard);
+        expect(resetCardText).toContain('Sarah');
+        expect(resetCardText).toContain('Jordan');
+        expect(resetCardText).toContain('Devon');
+
+        // 5. Pagination from cache
+        const pageResp = AddOn.onSyncAllCelebrations({
+          parameters: {
+            isPagination: 'true',
+            isContinuation: 'true',
+            pageOffset: '0',
+            syncWindowDays: '30',
+          },
+        });
+        expect(listSpy).toHaveBeenCalledTimes(0);
+        expect(pageResp.navigation.updateCard).toBeDefined();
+      } finally {
+        listSpy.mockRestore();
+      }
+    });
+
+    it('supports snooze presets, custom DatePicker snooze, automatic expiry cleanup, and Unsnooze', () => {
+      const futureDate = formatLocalIsoDate(15);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_snooze_flow',
+        summary: "Nadia's Birthday",
+        start: { date: futureDate },
+        end: { date: formatLocalIsoDate(16) },
+      });
+
+      // Initially not snoozed -> Celebration card shows presets + custom DatePicker
+      const initialCard = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_snooze_flow' },
+      });
+      const initialWidgets = getAllWidgets(initialCard);
+      const hasDatePicker = initialWidgets.some(
+        (w: any) => w.type === 'DatePicker' && w.fieldName === 'snoozeCustomDate'
+      );
+      expect(hasDatePicker).toBe(true);
+
+      // Snooze with 'three_days_before' preset
+      const presetResp = AddOn.onSnoozeCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_snooze_flow',
+          recipientName: 'Nadia',
+          eventDate: futureDate,
+          preset: 'three_days_before',
+          sourceView: 'celebration',
+        },
+      });
+      expect(presetResp.notification.text).toContain('Snoozed');
+      const snoozedCardText = getAllText(presetResp.navigation.updateCard);
+      expect(snoozedCardText).toContain('Snoozed until');
+
+      const storedMap = AddOn.getGasSnoozedEvents({ readOnly: true });
+      const key = AddOn.getGasSnoozeEventKey({ calendarId: 'primary', eventId: 'evt_snooze_flow' });
+      expect(storedMap[key]).toBeDefined();
+      expect(storedMap[key].preset).toBe('three_days_before');
+      expect(storedMap[key].recipientName).toBe('Nadia');
+
+      // Snooze with custom DatePicker (msSinceEpoch)
+      const customWakeMs = Date.now() + 5 * 86400000;
+      const customResp = AddOn.onSnoozeCelebration({
+        commonEventObject: {
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_snooze_flow',
+            recipientName: 'Nadia',
+            eventDate: futureDate,
+            preset: 'custom',
+            sourceView: 'celebration',
+          },
+          formInputs: {
+            snoozeCustomDate: {
+              dateInput: { msSinceEpoch: customWakeMs },
+            },
+          },
+        },
+      });
+      expect(customResp.notification.text).toContain('Snoozed');
+      const customMap = AddOn.getGasSnoozedEvents({ readOnly: true });
+      expect(customMap[key].preset).toBe('custom');
+
+      // Unsnooze removes record
+      const unsnoozeResp = AddOn.onUnsnoozeCelebration({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_snooze_flow',
+          recipientName: 'Nadia',
+          sourceView: 'celebration',
+        },
+      });
+      expect(unsnoozeResp.notification.text).toContain('Unsnoozed');
+      expect(AddOn.getGasSnoozedEvents({ readOnly: true })[key]).toBeUndefined();
+
+      // Automatic expiry cleanup removes expired snooze records from UserProperties
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty(
+        AddOn.SNOOZED_EVENTS_PROP_KEY,
+        JSON.stringify({
+          'primary::evt_expired': {
+            eventKey: 'primary::evt_expired',
+            wakeAt: new Date(Date.now() - 3600000).toISOString(),
+            preset: 'tomorrow',
+            recipientName: 'Old',
+            date: formatLocalIsoDate(-1),
+          },
+          'primary::evt_active': {
+            eventKey: 'primary::evt_active',
+            wakeAt: new Date(Date.now() + 3 * 86400000).toISOString(),
+            preset: 'tomorrow',
+            recipientName: 'Active',
+            date: futureDate,
+          },
+        })
+      );
+      const cleanedMap = AddOn.getGasSnoozedEvents();
+      expect(cleanedMap['primary::evt_expired']).toBeUndefined();
+      expect(cleanedMap['primary::evt_active']).toBeDefined();
+      const persistedAfterCleanup = JSON.parse(
+        userProps.getProperty(AddOn.SNOOZED_EVENTS_PROP_KEY) || '{}'
+      );
+      expect(persistedAfterCleanup['primary::evt_expired']).toBeUndefined();
+    });
+
+    it('wires per-recipient reminder lead times into buildCelebrationCard, onSaveRecipientProfile, and enrichCalendarEvent', () => {
+      const eventDate = formatLocalIsoDate(20);
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_leadtime_maya',
+        summary: "Maya's Birthday",
+        start: { date: eventDate },
+        end: { date: formatLocalIsoDate(21) },
+      });
+
+      const card = AddOn.onCalendarEventOpen({
+        calendar: { calendarId: 'primary', id: 'evt_leadtime_maya' },
+      });
+      const leadTimeWidget = getAllWidgets(card).find(
+        (w: any) => w.fieldName === 'recipientReminderDays'
+      );
+      expect(leadTimeWidget).toBeDefined();
+
+      // Save custom per-recipient lead times (14d, 3d) via onSaveRecipientProfile
+      const saveResp = AddOn.onSaveRecipientProfile({
+        commonEventObject: {
+          parameters: {
+            calendarId: 'primary',
+            eventId: 'evt_leadtime_maya',
+            recipientName: 'Maya',
+            celebrationType: 'birthday',
+          },
+          formInputs: {
+            recipientRelationship: { stringInputs: { value: ['family'] } },
+            recipientInterests: { stringInputs: { value: ['pottery, coffee'] } },
+            recipientReminderDays: { stringInputs: { value: ['14', '3'] } },
+          },
+        },
+      });
+      expect(saveResp.notification.text).toContain('Maya');
+      expect(AddOn.getRecipientReminderDays('Maya')).toEqual([14, 3]);
+
+      // Subsequent enrichment applies Maya's [14, 3] lead times instead of global [7, 3]
+      const enrichResp = AddOn.onEnrichCalendarEvent({
+        parameters: {
+          calendarId: 'primary',
+          eventId: 'evt_leadtime_maya',
+          recipientName: 'Maya',
+          celebrationType: 'birthday',
+        },
+      });
+      expect(enrichResp.notification.text).toBeDefined();
+
+      const updatedEvt = MockCalendarAdvancedService.Events.get('primary', 'evt_leadtime_maya');
+      const overrideMinutes = (updatedEvt.reminders?.overrides || []).map((o: any) => o.minutes);
+      expect(overrideMinutes.length).toBe(2);
+      // 14 days * 1440 = 20160 (adjusted by alert hour); ensure both 14d and 3d windows exist
+      expect(Math.max(...overrideMinutes)).toBeGreaterThan(10 * 1440);
+      expect(Math.min(...overrideMinutes)).toBeLessThan(5 * 1440);
+    });
+
+    it('shards recipient profile storage across UserProperties <= 7,500 UTF-8 bytes without evicting profiles and migrates legacy single-key data', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+
+      // Seed legacy single-key payload first
+      const legacyProfiles = {
+        'legacy alice': {
+          name: 'Legacy Alice',
+          relationship: 'friend',
+          notes: 'Loves orchids and herbal tea',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      };
+      userProps.setProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY, JSON.stringify(legacyProfiles));
+      expect(AddOn.getGasRecipientProfilesMap()['legacy alice'].name).toBe('Legacy Alice');
+
+      // Save 45 rich profiles (> 10 KB total) via saveGasRecipientProfile
+      for (let i = 0; i < 45; i++) {
+        AddOn.saveGasRecipientProfile(`Recipient ${i}`, {
+          relationship: 'friend',
+          interests: `photography, espresso, hiking, architecture #${i}`,
+          notes: `Thoughtful gift notes and preferences for recipient number ${i} with extra details to exceed single shard limit.`,
+          deliveryZip: '10001',
+          address: `${100 + i} Madison Ave, New York, NY 10001`,
+          tone: 'warm',
+        });
+      }
+
+      const allProfiles = AddOn.getGasRecipientProfilesMap();
+      // Legacy profile + all 45 new profiles preserved (zero eviction!)
+      expect(allProfiles['legacy alice']).toBeDefined();
+      expect(Object.keys(allProfiles).length).toBe(46);
+      expect(allProfiles['recipient 0']).toBeDefined();
+      expect(allProfiles['recipient 44']).toBeDefined();
+
+      // Verify shard count > 1 and EVERY shard is strictly <= 7,500 UTF-8 bytes
+      const shardCount = Number(
+        userProps.getProperty(AddOn.RECIPIENT_PROFILES_SHARD_COUNT_KEY) || '1'
+      );
+      expect(shardCount).toBeGreaterThan(1);
+
+      const shard0 = userProps.getProperty(AddOn.RECIPIENT_PROFILES_PROP_KEY) || '';
+      expect(Buffer.byteLength(shard0, 'utf8')).toBeLessThanOrEqual(7500);
+      for (let s = 1; s < shardCount; s++) {
+        const shardVal =
+          userProps.getProperty(`${AddOn.RECIPIENT_PROFILES_SHARD_PREFIX}${s}`) || '';
+        expect(shardVal.length).toBeGreaterThan(0);
+        expect(Buffer.byteLength(shardVal, 'utf8')).toBeLessThanOrEqual(7500);
+      }
+    });
+
+    it('exports copyable JSON backup excluding secrets, rejects malformed JSON, and merge-restores without overwriting newer profiles', () => {
+      const userProps = MockPropertiesService.getUserProperties();
+      userProps.setProperty('FLORISTONE_API_KEY', 'super-secret-key-should-not-export');
+      userProps.setProperty('AFFILIATE_API_SECRET', 'secret-token-123');
+
+      AddOn.saveGasRecipientProfile('Claire', {
+        relationship: 'sister',
+        notes: 'Newer local note',
+        updatedAt: '2027-06-01T00:00:00.000Z',
+      });
+      AddOn.saveRecipientReminderDays('Claire', [14, 7]);
+      AddOn.snoozeGasEvent({
+        calendarId: 'primary',
+        eventId: 'evt_backup_1',
+        preset: 'next_week',
+        recipientName: 'Claire',
+        date: formatLocalIsoDate(12),
+      });
+
+      // Open Data & Backup card from Settings
+      const openResp = AddOn.onOpenDataBackupCard({ parameters: {} });
+      const backupCard = openResp.navigation.pushCard;
+      expect(backupCard.header.subtitle).toContain('Data & Backup');
+      const exportInput = getAllWidgets(backupCard).find(
+        (w: any) => w.fieldName === 'backupExportJson'
+      );
+      expect(exportInput).toBeDefined();
+      expect(exportInput.value).not.toContain('super-secret-key');
+      expect(exportInput.value).not.toContain('secret-token-123');
+
+      const parsedExport = JSON.parse(exportInput.value);
+      expect(parsedExport.schemaVersion).toBe(1);
+      expect(parsedExport.data.recipientProfiles.claire).toBeDefined();
+      expect(parsedExport.data.recipientReminderOverrides.claire).toEqual([14, 7]);
+      expect(Object.keys(parsedExport.data.snoozedEvents).length).toBe(1);
+
+      // Malformed JSON is rejected with clear error notification
+      const badResp = AddOn.onRestoreGasBackupJson({
+        commonEventObject: {
+          formInputs: {
+            backupRestoreJson: { stringInputs: { value: ['{not valid json'] } },
+          },
+        },
+      });
+      expect(badResp.notification.text).toContain('Invalid');
+
+      // Merge-restore adds new profile 'Theo' while preserving newer local 'Claire'
+      const restorePayload = {
+        schemaVersion: 1,
+        exportedAt: '2027-01-01T00:00:00.000Z',
+        app: 'yearly-extension',
+        data: {
+          recipientProfiles: {
+            claire: {
+              name: 'Claire',
+              relationship: 'sister',
+              notes: 'Older backup note that must NOT overwrite',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            },
+            theo: {
+              name: 'Theo',
+              relationship: 'brother',
+              notes: 'Restored from backup',
+              updatedAt: '2027-02-01T00:00:00.000Z',
+            },
+          },
+          recipientReminderOverrides: {
+            theo: [7, 1],
+          },
+          settings: {
+            alertHour: 10,
+            reminderChannel: 'email',
+          },
+        },
+      };
+
+      const restoreResp = AddOn.onRestoreGasBackupJson({
+        commonEventObject: {
+          formInputs: {
+            backupRestoreJson: { stringInputs: { value: [JSON.stringify(restorePayload)] } },
+          },
+        },
+      });
+      expect(restoreResp.notification.text).toContain('Restored');
+
+      const mergedProfiles = AddOn.getGasRecipientProfilesMap();
+      expect(mergedProfiles.claire.notes).toBe('Newer local note');
+      expect(mergedProfiles.theo.notes).toBe('Restored from backup');
+      expect(AddOn.getRecipientReminderDays('Theo')).toEqual([7, 1]);
     });
   });
 });
