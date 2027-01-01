@@ -817,6 +817,7 @@
     var cachedCelebrationsRef = null;
     var cachedGiftHistoryRef = loadedGiftHistory;
     var cachedIgnoredEventsRef = null;
+    var cachedIgnoredEventsIndex = null;
     var recipientProfilesVersion = 0;
     var cachedRecipientProfilesRef = loadedRecipientProfiles;
     var cachedRecipientProfilesVersion = -1;
@@ -842,6 +843,7 @@
       cachedCelebrationsRef = loadedCelebrations;
       cachedGiftHistoryRef = loadedGiftHistory;
       cachedIgnoredEventsRef = ignoredEventsList;
+      cachedIgnoredEventsIndex = null;
       cachedRecipientProfilesRef = loadedRecipientProfiles;
       cachedRecipientProfilesVersion = recipientProfilesVersion;
     }
@@ -1533,6 +1535,23 @@
       return Boolean(resolveItemGiftSentRecord(item));
     }
 
+    function getIgnoredEventsIndex(storage) {
+      if (
+        !storage ||
+        typeof storage.buildIgnoredEventsIndex !== 'function' ||
+        typeof storage.isEventIgnoredInIndex !== 'function'
+      ) {
+        return null;
+      }
+      ensureCelebrationCacheFresh();
+      if (cachedIgnoredEventsIndex && cachedIgnoredEventsRef === ignoredEventsList) {
+        return cachedIgnoredEventsIndex;
+      }
+      cachedIgnoredEventsRef = ignoredEventsList;
+      cachedIgnoredEventsIndex = storage.buildIgnoredEventsIndex(ignoredEventsList);
+      return cachedIgnoredEventsIndex;
+    }
+
     function isCelebrationDismissed(item) {
       if (!item) return false;
       if (item.dismissed === true || item.ignored === true) return true;
@@ -1541,6 +1560,20 @@
       try {
         storage = getStorage();
       } catch (_) {}
+      if (
+        storage &&
+        typeof storage.buildIgnoredEventsIndex === 'function' &&
+        typeof storage.isEventIgnoredInIndex === 'function'
+      ) {
+        var index = getIgnoredEventsIndex(storage);
+        return Boolean(
+          storage.isEventIgnoredInIndex(
+            index,
+            item.id,
+            item.rawTitle || item.title || item.summary || ''
+          )
+        );
+      }
       if (storage && typeof storage.isEventIgnored === 'function') {
         return Boolean(storage.isEventIgnored(item, ignoredEventsList));
       }
@@ -8841,6 +8874,7 @@
       } catch (_) {
         ignoredEventsList = [];
       }
+      invalidateCelebrationLookupCache();
       renderDismissedEventsList();
       return ignoredEventsList;
     }
@@ -8889,6 +8923,7 @@
       });
       if (!alreadyTracked) {
         ignoredEventsList.push(optimisticEntry);
+        invalidateCelebrationLookupCache();
       }
 
       renderDismissedEventsList();
@@ -8901,6 +8936,7 @@
           var updated = await storage.ignoreEvent({ id: eventId, title: eventTitle });
           if (Array.isArray(updated)) {
             ignoredEventsList = updated;
+            invalidateCelebrationLookupCache();
             renderDismissedEventsList();
           }
         } catch (_) {}
@@ -8963,6 +8999,7 @@
         if (rec.title && entry.title === rec.title) return false;
         return true;
       });
+      invalidateCelebrationLookupCache();
 
       renderDismissedEventsList();
       syncToolbarBadge(currentSettings);
@@ -8978,6 +9015,7 @@
             });
             if (Array.isArray(updated)) {
               ignoredEventsList = updated;
+              invalidateCelebrationLookupCache();
               renderDismissedEventsList();
             }
             return { ok: true };
@@ -8999,12 +9037,14 @@
           var updated = await storage.restoreIgnoredEvent(entry);
           if (Array.isArray(updated)) {
             ignoredEventsList = updated;
+            invalidateCelebrationLookupCache();
           }
         } catch (_) {}
       } else {
         ignoredEventsList = ignoredEventsList.filter(function (item) {
           return item !== entry;
         });
+        invalidateCelebrationLookupCache();
       }
 
       if (
@@ -13472,6 +13512,7 @@
           if (changes.autogifter_ignored_events) {
             var updatedIgnored = changes.autogifter_ignored_events.newValue;
             ignoredEventsList = Array.isArray(updatedIgnored) ? updatedIgnored : [];
+            invalidateCelebrationLookupCache();
             renderDismissedEventsList();
             try {
               var storage = getStorage();

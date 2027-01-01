@@ -1243,6 +1243,175 @@ describe('Background Service Worker sync locks and alarm error handling (extensi
     expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
   });
 
+  it('uses prebuilt giftHistoryIndex and ignoredEventsIndex in updateToolbarBadge without per-event linear scans', () => {
+    const realStorage = require('../../extension/storage.js');
+    const buildHistorySpy = jest.spyOn(realStorage, 'buildGiftHistoryIndex');
+    const lookupHistorySpy = jest.spyOn(realStorage, 'lookupGiftSentRecordInIndex');
+    const linearHistorySpy = jest.spyOn(realStorage, 'getGiftSentRecord');
+    const buildIgnoredSpy = jest.spyOn(realStorage, 'buildIgnoredEventsIndex');
+    const lookupIgnoredSpy = jest.spyOn(realStorage, 'isEventIgnoredInIndex');
+    const linearIgnoredSpy = jest.spyOn(realStorage, 'isEventIgnored');
+
+    try {
+      const bg = loadBackground();
+      const events = [
+        {
+          id: 'ev-active-1',
+          recipientName: 'Sarah',
+          title: "Sarah's Birthday",
+          daysUntil: 2,
+          date: '2026-12-31',
+        },
+        {
+          id: 'ev-sent-id',
+          recipientName: 'Maya',
+          title: "Maya's Birthday",
+          daysUntil: 3,
+          date: '2026-12-31',
+        },
+        {
+          id: 'ev-sent-name',
+          recipientName: 'Liam',
+          title: "Liam's Birthday",
+          daysUntil: 4,
+          date: '2026-12-31',
+        },
+        {
+          id: 'ev-undone',
+          recipientName: 'Noah',
+          title: "Noah's Birthday",
+          daysUntil: 1,
+          date: '2026-12-31',
+        },
+        {
+          id: 'rec-ign_20261231',
+          recipientName: 'Team',
+          title: 'Standup Birthday',
+          daysUntil: 2,
+          date: '2026-12-31',
+        },
+        {
+          id: 'ev-ign-title',
+          recipientName: 'Office',
+          title: 'Weekly\u200B Team Birthday',
+          daysUntil: 1,
+          date: '2026-12-31',
+        },
+      ];
+      const giftHistory = [
+        { eventId: 'ev-sent-id', recipientName: 'Maya', eventDate: '2026-12-31', year: 2026 },
+        { eventId: '', recipientName: 'Liam', eventDate: '2026-12-31', year: 2026 },
+        {
+          eventId: 'ev-undone',
+          recipientName: 'Noah',
+          eventDate: '2026-12-31',
+          year: 2026,
+          status: 'undone',
+        },
+      ];
+      const ignoredEvents = [
+        { id: 'rec-ign', title: 'Recurring Ignored', normalizedTitle: 'recurring ignored' },
+        { id: '', title: 'Weekly Team Birthday', normalizedTitle: 'weekly team birthday' },
+      ];
+
+      bg.updateToolbarBadge(
+        events,
+        { showBadge: true, remindersMuted: false },
+        {
+          storage: realStorage,
+          giftHistory,
+          ignoredEvents,
+        }
+      );
+
+      // Active events remaining: ev-active-1 and ev-undone => count 2
+      expect(mockChrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: '2' });
+      expect(buildHistorySpy).toHaveBeenCalledTimes(1);
+      expect(buildIgnoredSpy).toHaveBeenCalledTimes(1);
+      expect(lookupHistorySpy).toHaveBeenCalledTimes(6);
+      expect(lookupIgnoredSpy).toHaveBeenCalledTimes(4);
+      expect(linearHistorySpy).toHaveBeenCalledTimes(0);
+      expect(linearIgnoredSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      buildHistorySpy.mockRestore();
+      lookupHistorySpy.mockRestore();
+      linearHistorySpy.mockRestore();
+      buildIgnoredSpy.mockRestore();
+      lookupIgnoredSpy.mockRestore();
+      linearIgnoredSpy.mockRestore();
+    }
+  });
+
+  it('skips redundant getIgnoredEvents read after fetchCalendarEventsViaOAuth and uses filterIgnoredCelebrations on cooldown cache', async () => {
+    const ignoredList = [
+      { id: 'evt-ignored', title: 'Ignored Birthday', normalizedTitle: 'ignored birthday' },
+    ];
+    const filterIgnoredCelebrations = jest.fn((events: any[], list: any[]) =>
+      events.filter((ev) => !list.some((entry) => entry.id === ev.id))
+    );
+    const isEventIgnored = jest.fn((ev: any, list: any[]) =>
+      list.some((entry) => entry.id === ev.id)
+    );
+    const getIgnoredEvents = jest.fn().mockResolvedValue(ignoredList);
+
+    mockStorage.getSettings = jest.fn().mockResolvedValue({ syncWindowDays: 365 });
+    mockStorage.getCelebrationHistory = jest.fn().mockResolvedValue([]);
+    mockStorage.getIgnoredEvents = getIgnoredEvents;
+    mockStorage.filterIgnoredCelebrations = filterIgnoredCelebrations;
+    mockStorage.isEventIgnored = isEventIgnored;
+    mockStorage.fetchCalendarEventsViaOAuth = jest.fn().mockResolvedValue({
+      ok: true,
+      source: 'oauth',
+      ignoredFiltered: true,
+      data: {
+        sync: {
+          source: 'oauth',
+          ignoredFiltered: true,
+          events: [{ id: 'evt-keep', recipientName: 'Sarah', daysUntil: 2 }],
+        },
+      },
+    });
+    localStore['autogifter_cached_celebrations'] = [
+      { id: 'evt-ignored', recipientName: 'Ignored', daysUntil: 1 },
+      { id: 'evt-keep', recipientName: 'Sarah', daysUntil: 2 },
+    ];
+
+    const bg = loadBackground();
+
+    // Live forced OAuth sync should NOT call getIgnoredEvents or filterIgnoredCelebrations again
+    const liveRes = await bg.performBackgroundSync({ force: true, interactive: false });
+    expect(liveRes.ok).toBe(true);
+    expect(liveRes.data.sync.events).toHaveLength(1);
+    expect(liveRes.data.sync.events[0].id).toBe('evt-keep');
+    expect(getIgnoredEvents).toHaveBeenCalledTimes(0);
+    expect(filterIgnoredCelebrations).toHaveBeenCalledTimes(0);
+    expect(isEventIgnored).toHaveBeenCalledTimes(0);
+
+    // Non-forced cooldown cache path should filter via storage.filterIgnoredCelebrations (not linear isEventIgnored)
+    mockChrome.storage.local.get = jest.fn(
+      (keys: string[], cb: (res: Record<string, any>) => void) => {
+        const out: Record<string, any> = {};
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(localStore, k)) out[k] = localStore[k];
+        }
+        cb(out);
+      }
+    );
+    mockStorage.getCachedCelebrationsAsync = jest.fn().mockResolvedValue([
+      { id: 'evt-ignored', recipientName: 'Ignored', daysUntil: 1 },
+      { id: 'evt-keep', recipientName: 'Sarah', daysUntil: 2 },
+    ]);
+    localStore[bg.LAST_SYNC_AT_KEY] = Date.now();
+    const cachedRes = await bg.performBackgroundSync({ force: false, interactive: false });
+    expect(cachedRes.ok).toBe(true);
+    expect(cachedRes.fromCache).toBe(true);
+    expect(cachedRes.data.sync.events).toHaveLength(1);
+    expect(cachedRes.data.sync.events[0].id).toBe('evt-keep');
+    expect(getIgnoredEvents).toHaveBeenCalledTimes(1);
+    expect(filterIgnoredCelebrations).toHaveBeenCalledTimes(1);
+    expect(isEventIgnored).toHaveBeenCalledTimes(0);
+  });
+
   it('writes yearly_sync_status only on stage transitions and coalesces rapid same-stage IPC broadcasts', async () => {
     const syncStatusWrites: any[] = [];
     const origSet = mockChrome.storage.local.set;

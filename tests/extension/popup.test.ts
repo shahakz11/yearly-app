@@ -7363,6 +7363,118 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       }
     });
 
+    it('caches ignoredEventsIndex in isCelebrationDismissed across keystrokes and invalidates on dismiss, restore, and storage changes', async () => {
+      jest.resetModules();
+      core = require('../../extension/core/CoreEngine.js');
+      (global as any).AutoGifterCore = core;
+      storage = require('../../extension/storage.js');
+      (global as any).AutoGifterStorage = storage;
+      popup = require('../../extension/popup/popup.js');
+
+      const dom = mountSearchAndStatusDom();
+      const futureDate = storage.formatLocalDateString(
+        new Date(Date.now() + 5 * 24 * 60 * 60 * 1000)
+      );
+      const celebrations = Array.from({ length: 12 }, (_, i) => ({
+        id: `ign-cache-evt-${i}`,
+        calendarId: 'primary',
+        recipientName: i === 0 ? 'Alice' : i === 1 ? 'Bob' : `Guest ${i}`,
+        rawTitle:
+          i === 0 ? "Alice's Birthday" : i === 1 ? "Bob's Birthday" : `Guest ${i}'s Birthday`,
+        celebrationType: 'birthday',
+        date: futureDate,
+        daysUntil: 5,
+      }));
+      await storage.saveCachedCelebrations(celebrations);
+      await storage.ignoreEvent({ id: 'ign-cache-evt-11', title: "Guest 11's Birthday" });
+
+      const buildIgnoredSpy = jest.spyOn(storage, 'buildIgnoredEventsIndex');
+      const indexedIgnoredSpy = jest.spyOn(storage, 'isEventIgnoredInIndex');
+      const linearIgnoredSpy = jest.spyOn(storage, 'isEventIgnored');
+      const syncSpy = jest
+        .spyOn(storage, 'syncAllCelebrations')
+        .mockResolvedValue({ ok: false, skipped: true } as any);
+      try {
+        await popup.init();
+        const listEl = env.document.getElementById('celebrationsList')!;
+        expect(dom.countSpan.textContent).toBe('11');
+        expect(linearIgnoredSpy).toHaveBeenCalledTimes(0);
+
+        // Searching across multiple keystrokes reuses the cached ignoredEventsIndex
+        buildIgnoredSpy.mockClear();
+        indexedIgnoredSpy.mockClear();
+        linearIgnoredSpy.mockClear();
+        jest.useFakeTimers();
+        try {
+          for (const q of ['a', 'al', 'ali', 'alic', 'alice']) {
+            dom.searchInput.value = q;
+            dom.searchInput.dispatchEvent(new MockEvent('input'));
+            jest.advanceTimersByTime(120);
+          }
+        } finally {
+          jest.useRealTimers();
+        }
+        expect(listEl.children.length).toBe(1);
+        expect(buildIgnoredSpy).toHaveBeenCalledTimes(0);
+        expect(indexedIgnoredSpy.mock.calls.length).toBeGreaterThan(0);
+        expect(linearIgnoredSpy).toHaveBeenCalledTimes(0);
+
+        // Clear search and dismiss Alice -> cached index invalidates and rebuilds cleanly
+        dom.searchInput.value = '';
+        dom.searchInput.dispatchEvent(new MockEvent('input'));
+        buildIgnoredSpy.mockClear();
+        const dismissBtn = listEl.children[0].querySelector('.card-dismiss-btn')!;
+        dismissBtn.dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+        expect(dom.countSpan.textContent).toBe('10');
+        expect(buildIgnoredSpy.mock.calls.length).toBeGreaterThan(0);
+        expect(linearIgnoredSpy).toHaveBeenCalledTimes(0);
+
+        // Restore Alice from Dismissed tab -> cached index invalidates and Alice returns
+        dom.statusChips.dismissed.dispatchEvent(new MockEvent('click'));
+        const restoreButtons = listEl.querySelectorAll('.btn-restore-event');
+        expect(restoreButtons.length).toBeGreaterThanOrEqual(2);
+        restoreButtons[restoreButtons.length - 1].dispatchEvent(new MockEvent('click'));
+        await new Promise((r) => setTimeout(r, 25));
+        dom.statusChips.upcoming.dispatchEvent(new MockEvent('click'));
+        expect(dom.countSpan.textContent).toBe('11');
+        expect(linearIgnoredSpy).toHaveBeenCalledTimes(0);
+
+        // External sync storage change adds Bob to ignored events -> cache invalidates and Bob is hidden
+        expect(env.chrome.storage.onChanged._listeners.length).toBeGreaterThan(0);
+        buildIgnoredSpy.mockClear();
+        env.chrome.storage.onChanged._listeners.forEach((listener: any) =>
+          listener(
+            {
+              autogifter_ignored_events: {
+                newValue: [
+                  {
+                    id: 'ign-cache-evt-11',
+                    title: "Guest 11's Birthday",
+                    normalizedTitle: "guest 11's birthday",
+                  },
+                  {
+                    id: 'ign-cache-evt-1',
+                    title: "Bob's Birthday",
+                    normalizedTitle: "bob's birthday",
+                  },
+                ],
+              },
+            },
+            'sync'
+          )
+        );
+        expect(dom.countSpan.textContent).toBe('10');
+        expect(buildIgnoredSpy.mock.calls.length).toBeGreaterThan(0);
+        expect(linearIgnoredSpy).toHaveBeenCalledTimes(0);
+      } finally {
+        syncSpy.mockRestore();
+        buildIgnoredSpy.mockRestore();
+        indexedIgnoredSpy.mockRestore();
+        linearIgnoredSpy.mockRestore();
+      }
+    });
+
     it('micro-benchmark: 10-character search across C=150 celebrations and H=100 gift-history entries avoids O(C*H) scans and redundant DOM rebuilds', async () => {
       const dom = mountSearchAndStatusDom();
       const futureDate = storage.formatLocalDateString(

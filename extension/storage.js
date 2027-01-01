@@ -1023,8 +1023,14 @@
     function filterIgnoredCelebrations(events, ignoredList) {
       if (!Array.isArray(events) || events.length === 0) return [];
       if (!Array.isArray(ignoredList) || ignoredList.length === 0) return events;
+      var index = buildIgnoredEventsIndex(ignoredList);
+      if (index.isEmpty) return events;
       return events.filter(function (ev) {
-        return !isEventIgnored(ev, ignoredList);
+        if (!ev || typeof ev !== 'object') {
+          return !isEventIgnoredInIndex(index, ev, '');
+        }
+        var evTitle = String(ev.rawTitle || ev.title || ev.summary || '').trim();
+        return !isEventIgnoredInIndex(index, ev.id, evTitle);
       });
     }
 
@@ -6363,6 +6369,7 @@
         return {
           ok: true,
           source: 'oauth',
+          ignoredFiltered: true,
           stale: false,
           error: null,
           lastSyncedAt: syncedAt,
@@ -6390,6 +6397,7 @@
               accountEmail: resolvedAccountEmail,
               events: celebrations,
               source: 'oauth',
+              ignoredFiltered: true,
               fromCache: false,
               stale: false,
               error: null,

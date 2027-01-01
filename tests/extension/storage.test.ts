@@ -5880,6 +5880,26 @@ describe('AutoGifterStorage OAuth recovery, pagination, and PATCH backoff (exten
       expect(storage.isEventIgnoredInIndex(singleIndex, 'single_20260502', 'Birthday')).toBe(false);
     });
 
+    it('filters ignored celebrations via indexed matching for exact IDs, recurring prefixes, and normalized/zero-width titles', () => {
+      const ignoredList = [
+        { id: 'evt-exact-1', title: 'Exact Match', normalizedTitle: 'exact match' },
+        { id: 'rec-base', title: 'Recurring Standup', normalizedTitle: 'recurring standup' },
+        { id: '', title: 'Weekly Team Birthday', normalizedTitle: 'weekly team birthday' },
+      ];
+      const events = [
+        { id: 'evt-exact-1', rawTitle: 'Unrelated Title' },
+        { id: 'rec-base_20260501', rawTitle: 'Another Title' },
+        { id: 'fresh-id-1', rawTitle: '  WEEKLY   team\u200B   Birthday  ' },
+        { id: 'keep-1', rawTitle: "Sarah's Birthday" },
+        { id: 'rec-base2_20260501', rawTitle: "Alex's Birthday" },
+      ];
+
+      const filtered = storage.filterIgnoredCelebrations(events, ignoredList);
+      expect(filtered.map((e: any) => e.id)).toEqual(['keep-1', 'rec-base2_20260501']);
+      expect(storage.filterIgnoredCelebrations(events, [])).toBe(events);
+      expect(storage.filterIgnoredCelebrations([], ignoredList)).toEqual([]);
+    });
+
     it('maintains exact parity between indexed gift-history lookups and legacy getGiftSentRecord (undone, years, accents, missing dates, earliest-order)', () => {
       const history: any[] = [
         {
