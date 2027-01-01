@@ -982,36 +982,41 @@
       updateOptionSelectionUI();
     }
 
-    // Scoped, modifier-safe keyboard shortcuts (1-4 or A-D) on the question screen
-    screenQuestions.addEventListener('keydown', (e) => {
-      if (screenQuestions.classList.contains('hidden')) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const activeTag = document.activeElement ? document.activeElement.tagName : '';
-      if (
-        activeTag === 'TEXTAREA' ||
-        (activeTag === 'INPUT' && document.activeElement.type !== 'radio')
-      ) {
-        return;
-      }
+    // Focus-scoped, modifier-safe keyboard shortcuts (1-4 or A-D) within the options radiogroup
+    if (optionsContainer) {
+      optionsContainer.addEventListener('keydown', (e) => {
+        if (screenQuestions.classList.contains('hidden')) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (!optionsContainer.contains(document.activeElement)) return;
+        if (!(e.target instanceof Node) || !optionsContainer.contains(e.target)) return;
 
-      const key = e.key.toUpperCase();
-      let optionIndex = -1;
-      if (key === '1' || key === 'A') optionIndex = 0;
-      else if (key === '2' || key === 'B') optionIndex = 1;
-      else if (key === '3' || key === 'C') optionIndex = 2;
-      else if (key === '4' || key === 'D') optionIndex = 3;
-
-      if (optionIndex !== -1 && questions[currentQuestionIndex].options[optionIndex]) {
-        e.preventDefault();
-        selectOption(optionIndex);
-        const targetRadio = optionsContainer.querySelector(
-          `input[type="radio"][value="${optionIndex}"]`
-        );
-        if (targetRadio) {
-          targetRadio.focus();
+        const activeTag = document.activeElement ? document.activeElement.tagName : '';
+        if (
+          activeTag === 'TEXTAREA' ||
+          (activeTag === 'INPUT' && document.activeElement.type !== 'radio')
+        ) {
+          return;
         }
-      }
-    });
+
+        const key = e.key.toUpperCase();
+        let optionIndex = -1;
+        if (key === '1' || key === 'A') optionIndex = 0;
+        else if (key === '2' || key === 'B') optionIndex = 1;
+        else if (key === '3' || key === 'C') optionIndex = 2;
+        else if (key === '4' || key === 'D') optionIndex = 3;
+
+        if (optionIndex !== -1 && questions[currentQuestionIndex].options[optionIndex]) {
+          e.preventDefault();
+          selectOption(optionIndex);
+          const targetRadio = optionsContainer.querySelector(
+            `input[type="radio"][value="${optionIndex}"]`
+          );
+          if (targetRadio) {
+            targetRadio.focus();
+          }
+        }
+      });
+    }
 
     // -------------------------------------------------------------
     // Immediate Quiz Completion & Score Calculation

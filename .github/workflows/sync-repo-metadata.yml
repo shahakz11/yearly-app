@@ -139,8 +139,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          SYNC_MODE: ${{ steps.config.outputs.mode }}
         run: |
           set -euo pipefail
+          echo "::warning::Governance GitHub App credentials are not configured (event=${EVENT_NAME}, requested mode=${SYNC_MODE}); running read-only metadata drift audit with github.token. Configure credentials via 'npm run bootstrap:governance' or run the 'gh repo edit' remediation command printed below if drift is detected."
           args=(--mode audit)
           if [[ "${EVENT_NAME}" == "push" ]]; then
             args+=(--warn-on-drift)

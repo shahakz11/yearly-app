@@ -475,6 +475,57 @@ export function formatGhRepoEditCommand(repo, desired) {
   return parts.join(' \\\n');
 }
 
+function resolveDesiredMetadata(result, configPath = DEFAULT_CONFIG_PATH) {
+  if (result.drift?.desired) {
+    return result.drift.desired;
+  }
+  if (configPath && fs.existsSync(configPath)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      const validated = validateMetadata(raw);
+      if (validated.valid) {
+        return validated.normalized;
+      }
+    } catch {
+      // Ignore config read errors here; already reported in result.errors.
+    }
+  }
+  return null;
+}
+
+/**
+ * Format actionable changed-field details and manual `gh repo edit` fallback
+ * instructions for console logs.
+ */
+export function formatDriftConsoleDetails(result, configPath = DEFAULT_CONFIG_PATH) {
+  const lines = [];
+
+  if (result.drift?.hasDrift && !result.applied) {
+    lines.push('Changed fields:');
+    if (result.drift.homepageChanged) {
+      lines.push(
+        `  - homepage: live=${result.drift.live.homepage ?? 'null'} -> desired=${result.drift.desired.homepage}`
+      );
+    }
+    if (result.drift.topicsChanged) {
+      lines.push(
+        `  - topics: live=[${result.drift.live.topics.join(', ') || '(none)'}] -> desired=[${result.drift.desired.topics.join(', ')}]`
+      );
+    }
+  }
+
+  if (result.permissionError || (result.hasDrift && !result.applied)) {
+    const desired = resolveDesiredMetadata(result, configPath);
+    const ghCommand = formatGhRepoEditCommand(result.repo, desired);
+    if (ghCommand) {
+      lines.push('Manual CLI fallback:');
+      lines.push(ghCommand);
+    }
+  }
+
+  return lines.join('\n');
+}
+
 export function writeStepSummary(summaryFile, result, configPath = DEFAULT_CONFIG_PATH) {
   if (!summaryFile) return;
   const lines = ['## GitHub Repository Metadata Sync', ''];
@@ -509,18 +560,7 @@ export function writeStepSummary(summaryFile, result, configPath = DEFAULT_CONFI
   }
 
   if (result.permissionError || (result.hasDrift && !result.applied)) {
-    let desired = result.drift?.desired || null;
-    if (!desired && configPath && fs.existsSync(configPath)) {
-      try {
-        const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        const validated = validateMetadata(raw);
-        if (validated.valid) {
-          desired = validated.normalized;
-        }
-      } catch {
-        // Ignore config read errors here; already reported in result.errors.
-      }
-    }
+    const desired = resolveDesiredMetadata(result, configPath);
     const ghCommand = formatGhRepoEditCommand(result.repo, desired);
     if (ghCommand) {
       lines.push('');
@@ -555,18 +595,31 @@ if (isMain) {
     result.hasDrift &&
     !result.permissionError &&
     !(result.errors && result.errors.length > 0);
+  const driftConsoleDetails = formatDriftConsoleDetails(result, options.configPath);
 
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
   } else if (result.permissionError && options.warnOnPermissionError) {
     console.log(`::warning::${result.errors[0]}`);
+    if (driftConsoleDetails) {
+      console.log(driftConsoleDetails);
+    }
   } else if (isNonBlockingDriftWarning) {
     console.log(`::warning::${result.message}`);
+    if (driftConsoleDetails) {
+      console.log(driftConsoleDetails);
+    }
   } else if (!result.ok) {
     const details = result.errors?.length ? result.errors.join('\n') : result.message;
     console.error(`✗ ${details}`);
+    if (driftConsoleDetails) {
+      console.error(driftConsoleDetails);
+    }
   } else {
     console.log(`✓ ${result.message}`);
+    if (driftConsoleDetails) {
+      console.log(driftConsoleDetails);
+    }
   }
 
   if ((result.permissionError && options.warnOnPermissionError) || isNonBlockingDriftWarning) {
