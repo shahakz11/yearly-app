@@ -42,195 +42,15 @@
       runtimePartnerCredentials = {};
     }
 
+    // prettier-ignore
     var PARTNER_REGISTRY = [
-      {
-        id: 'giftcards_com',
-        aliases: ['giftcards', 'universal_egift'],
-        name: 'Giftcards.com eGift',
-        category: 'digital_gift_card',
-        subcategory: 'Multi-Brand eGift',
-        tagline: 'Instant digital gift cards for 200+ top brands worldwide',
-        logoEmoji: '🎁',
-        primaryColor: '#0F766E',
-        network: 'giftcards_com',
-        affiliateIdEnvKey: 'GIFTCARDS_COM_AFFILIATE_ID',
-        defaultAffiliateId: '',
-        verified: false,
-        active: false,
-        supportsAddresslessLink: false,
-        supportsRecipientChoice: false,
-        supportedAmounts: [15, 25, 50, 100],
-        defaultAmount: 25,
-        minPrice: 15,
-        supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'EU', 'AU'],
-        isGlobal: true,
-        regionLabel: 'Global Digital Delivery',
-        unsupported: false,
-        affiliateUrlTemplate:
-          'https://www.giftcards.com/?amount={amount}&partnerId={affiliateId}&subId={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
-      },
-      {
-        id: 'amazon_egift',
-        aliases: ['amazon'],
-        name: 'Amazon eGift Card',
-        category: 'digital_gift_card',
-        subcategory: 'Everything & Global',
-        tagline: 'Instant email delivery for millions of items',
-        logoEmoji: '📦',
-        primaryColor: '#FF9900',
-        network: 'amazon_associates',
-        affiliateIdEnvKey: 'AMAZON_ASSOCIATES_TAG',
-        defaultAffiliateId: '',
-        verified: false,
-        active: false,
-        supportsAddresslessLink: false,
-        supportsRecipientChoice: false,
-        supportedAmounts: [15, 25, 50, 100],
-        defaultAmount: 25,
-        minPrice: 15,
-        supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'DE', 'FR', 'JP', 'AU'],
-        isGlobal: true,
-        regionLabel: 'Global Digital Delivery',
-        unsupported: false,
-        directUrlTemplate: 'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}',
-        affiliateUrlTemplate:
-          'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}&tag={affiliateId}&ascsubtag={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
-      },
-      {
-        id: 'starbucks_egift',
-        aliases: ['starbucks'],
-        name: 'Starbucks eGift',
-        category: 'digital_gift_card',
-        subcategory: 'Coffee & Treats',
-        tagline: 'Treat them to their favorite coffee or pastry instantly',
-        logoEmoji: '☕',
-        primaryColor: '#006241',
-        network: 'impact',
-        affiliateIdEnvKey: 'IMPACT_PARTNER_ID',
-        defaultAffiliateId: '',
-        verified: false,
-        active: false,
-        supportsAddresslessLink: false,
-        supportsRecipientChoice: false,
-        supportedAmounts: [15, 25, 50, 100],
-        defaultAmount: 15,
-        minPrice: 15,
-        supportedRegions: ['GLOBAL', 'US', 'CA', 'GB', 'EU'],
-        isGlobal: true,
-        regionLabel: 'Global Digital Delivery',
-        unsupported: true,
-        unsupportedReason: 'Pending verified affiliate network deep-link template',
-        directUrlTemplate: 'https://www.starbucks.com/gift?amount={amount}',
-        affiliateUrlTemplate: '',
-      },
-      {
-        id: 'doordash_egift',
-        aliases: ['doordash'],
-        name: 'DoorDash eGift',
-        category: 'digital_gift_card',
-        subcategory: 'Food Delivery',
-        tagline: 'Dinner on you from thousands of local restaurants',
-        logoEmoji: '🍔',
-        primaryColor: '#FF3008',
-        network: 'cj_affiliate',
-        affiliateIdEnvKey: 'CJ_PUBLISHER_ID',
-        defaultAffiliateId: '',
-        verified: false,
-        active: false,
-        supportsAddresslessLink: false,
-        supportsRecipientChoice: false,
-        supportedAmounts: [15, 25, 50, 100],
-        defaultAmount: 25,
-        minPrice: 15,
-        supportedRegions: ['US', 'CA', 'AU'],
-        isGlobal: false,
-        regionLabel: 'US, CA & AU Digital',
-        unsupported: true,
-        unsupportedReason: 'Pending verified affiliate network deep-link template',
-        directUrlTemplate: 'https://www.doordash.com/gift-cards/?amount={amount}',
-        affiliateUrlTemplate: '',
-      },
-      {
-        id: 'target_egift',
-        aliases: ['target'],
-        name: 'Target eGift',
-        category: 'digital_gift_card',
-        subcategory: 'Retail & Home',
-        tagline: 'Pending verified affiliate network onboarding',
-        logoEmoji: '🎯',
-        primaryColor: '#CC0000',
-        network: 'impact',
-        affiliateIdEnvKey: 'TARGET_IMPACT_PARTNER_ID',
-        defaultAffiliateId: '',
-        verified: false,
-        active: false,
-        supportsAddresslessLink: false,
-        supportsRecipientChoice: false,
-        supportedAmounts: [15, 25, 50, 100],
-        defaultAmount: 25,
-        minPrice: 15,
-        supportedRegions: ['US'],
-        isGlobal: false,
-        regionLabel: 'US Only',
-        unsupported: true,
-        unsupportedReason: 'Pending verified affiliate network deep-link template',
-        directUrlTemplate: 'https://www.target.com/c/gift-cards/-/N-5xsxu?amount={amount}',
-        affiliateUrlTemplate: '',
-      },
-      {
-        id: 'goody',
-        aliases: ['addressless', 'gift_link', 'goody_gift'],
-        name: 'Goody Gift Link',
-        category: 'addressless_gift',
-        subcategory: 'No Address Needed',
-        tagline: 'Recipient enters their own address and can swap their gift',
-        logoEmoji: '🎁',
-        primaryColor: '#E11D48',
-        network: 'goody',
-        affiliateIdEnvKey: 'GOODY_PARTNER_ID',
-        defaultAffiliateId: '',
-        verified: false,
-        active: false,
-        supportsAddresslessLink: true,
-        supportsRecipientChoice: true,
-        supportedAmounts: [25, 50, 75, 100],
-        defaultAmount: 50,
-        minPrice: 25,
-        supportedRegions: ['GLOBAL', 'US', 'CA'],
-        isGlobal: true,
-        regionLabel: 'No Address Needed',
-        unsupported: false,
-        affiliateUrlTemplate:
-          'https://www.ongoody.com/?amount={amount}&occasion={occasion}&partner={affiliateId}&sub_id={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}',
-      },
-      {
-        id: 'floristone',
-        aliases: ['flowers', 'florist'],
-        name: 'FloristOne Flowers',
-        category: 'flowers',
-        subcategory: 'Hand-Delivered Bouquets',
-        tagline: 'Same-day local florist delivery across the US & Canada',
-        logoEmoji: '💐',
-        primaryColor: '#E11D48',
-        network: 'floristone',
-        affiliateIdEnvKey: 'FLORISTONE_AFFILIATE_ID',
-        defaultAffiliateId: FLORIST_ONE_AFFILIATE_ID,
-        verified: true,
-        active: true,
-        supportsAddresslessLink: false,
-        supportsRecipientChoice: false,
-        supportedAmounts: [79.95, 89.95, 99.95, 114.95],
-        defaultAmount: 79.95,
-        minPrice: 79.95,
-        supportedRegions: ['US', 'CA'],
-        isGlobal: false,
-        regionLabel: 'US & Canada Delivery',
-        unsupported: false,
-        affiliateUrlTemplate:
-          'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
-        browseUrlTemplate:
-          'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&sub_id={subId}',
-      },
+      {id:'giftcards_com',aliases:['giftcards','universal_egift'],name:'Giftcards.com eGift',category:'digital_gift_card',subcategory:'Multi-Brand eGift',tagline:'Instant digital gift cards for 200+ top brands worldwide',logoEmoji:'🎁',primaryColor:'#0F766E',network:'giftcards_com',affiliateIdEnvKey:'GIFTCARDS_COM_AFFILIATE_ID',defaultAffiliateId:'',verified:false,active:false,supportsAddresslessLink:false,supportsRecipientChoice:false,supportedAmounts:[15,25,50,100],defaultAmount:25,minPrice:15,supportedRegions:['GLOBAL','US','CA','GB','EU','AU'],isGlobal:true,regionLabel:'Global Digital Delivery',unsupported:false,affiliateUrlTemplate:'https://www.giftcards.com/?amount={amount}&partnerId={affiliateId}&subId={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}'},
+      {id:'amazon_egift',aliases:['amazon'],name:'Amazon eGift Card',category:'digital_gift_card',subcategory:'Everything & Global',tagline:'Instant email delivery for millions of items',logoEmoji:'📦',primaryColor:'#FF9900',network:'amazon_associates',affiliateIdEnvKey:'AMAZON_ASSOCIATES_TAG',defaultAffiliateId:'',verified:false,active:false,supportsAddresslessLink:false,supportsRecipientChoice:false,supportedAmounts:[15,25,50,100],defaultAmount:25,minPrice:15,supportedRegions:['GLOBAL','US','CA','GB','DE','FR','JP','AU'],isGlobal:true,regionLabel:'Global Digital Delivery',unsupported:false,directUrlTemplate:'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}',affiliateUrlTemplate:'https://www.amazon.com/dp/B07PCMWTSG?amount={amount}&tag={affiliateId}&ascsubtag={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}'},
+      {id:'starbucks_egift',aliases:['starbucks'],name:'Starbucks eGift',category:'digital_gift_card',subcategory:'Coffee & Treats',tagline:'Treat them to their favorite coffee or pastry instantly',logoEmoji:'☕',primaryColor:'#006241',network:'impact',affiliateIdEnvKey:'IMPACT_PARTNER_ID',defaultAffiliateId:'',verified:false,active:false,supportsAddresslessLink:false,supportsRecipientChoice:false,supportedAmounts:[15,25,50,100],defaultAmount:15,minPrice:15,supportedRegions:['GLOBAL','US','CA','GB','EU'],isGlobal:true,regionLabel:'Global Digital Delivery',unsupported:true,unsupportedReason:'Pending verified affiliate network deep-link template',directUrlTemplate:'https://www.starbucks.com/gift?amount={amount}',affiliateUrlTemplate:''},
+      {id:'doordash_egift',aliases:['doordash'],name:'DoorDash eGift',category:'digital_gift_card',subcategory:'Food Delivery',tagline:'Dinner on you from thousands of local restaurants',logoEmoji:'🍔',primaryColor:'#FF3008',network:'cj_affiliate',affiliateIdEnvKey:'CJ_PUBLISHER_ID',defaultAffiliateId:'',verified:false,active:false,supportsAddresslessLink:false,supportsRecipientChoice:false,supportedAmounts:[15,25,50,100],defaultAmount:25,minPrice:15,supportedRegions:['US','CA','AU'],isGlobal:false,regionLabel:'US, CA & AU Digital',unsupported:true,unsupportedReason:'Pending verified affiliate network deep-link template',directUrlTemplate:'https://www.doordash.com/gift-cards/?amount={amount}',affiliateUrlTemplate:''},
+      {id:'target_egift',aliases:['target'],name:'Target eGift',category:'digital_gift_card',subcategory:'Retail & Home',tagline:'Pending verified affiliate network onboarding',logoEmoji:'🎯',primaryColor:'#CC0000',network:'impact',affiliateIdEnvKey:'TARGET_IMPACT_PARTNER_ID',defaultAffiliateId:'',verified:false,active:false,supportsAddresslessLink:false,supportsRecipientChoice:false,supportedAmounts:[15,25,50,100],defaultAmount:25,minPrice:15,supportedRegions:['US'],isGlobal:false,regionLabel:'US Only',unsupported:true,unsupportedReason:'Pending verified affiliate network deep-link template',directUrlTemplate:'https://www.target.com/c/gift-cards/-/N-5xsxu?amount={amount}',affiliateUrlTemplate:''},
+      {id:'goody',aliases:['addressless','gift_link','goody_gift'],name:'Goody Gift Link',category:'addressless_gift',subcategory:'No Address Needed',tagline:'Recipient enters their own address and can swap their gift',logoEmoji:'🎁',primaryColor:'#E11D48',network:'goody',affiliateIdEnvKey:'GOODY_PARTNER_ID',defaultAffiliateId:'',verified:false,active:false,supportsAddresslessLink:true,supportsRecipientChoice:true,supportedAmounts:[25,50,75,100],defaultAmount:50,minPrice:25,supportedRegions:['GLOBAL','US','CA'],isGlobal:true,regionLabel:'No Address Needed',unsupported:false,affiliateUrlTemplate:'https://www.ongoody.com/?amount={amount}&occasion={occasion}&partner={affiliateId}&sub_id={subId}&utm_source=yearly&utm_medium=affiliate&utm_campaign={surface}'},
+      {id:'floristone',aliases:['flowers','florist'],name:'FloristOne Flowers',category:'flowers',subcategory:'Hand-Delivered Bouquets',tagline:'Same-day local florist delivery across the US & Canada',logoEmoji:'💐',primaryColor:'#E11D48',network:'floristone',affiliateIdEnvKey:'FLORISTONE_AFFILIATE_ID',defaultAffiliateId:FLORIST_ONE_AFFILIATE_ID,verified:true,active:true,supportsAddresslessLink:false,supportsRecipientChoice:false,supportedAmounts:[79.95,89.95,99.95,114.95],defaultAmount:79.95,minPrice:79.95,supportedRegions:['US','CA'],isGlobal:false,regionLabel:'US & Canada Delivery',unsupported:false,affiliateUrlTemplate:'https://www.floristone.com/cart.cfm?dcode={code}&source_id=aff&affiliateid={affiliateId}&sub_id={subId}',browseUrlTemplate:'https://www.floristone.com/index.cfm?source_id=aff&affiliateid={affiliateId}&sub_id={subId}'},
     ];
 
     // prettier-ignore
@@ -241,42 +61,45 @@
     // prettier-ignore
     var RAW_LOCALE_RULES = {
       en: {b:'birthday|b-day|bday|born',a:'wedding anniversary|anniversary|anniv|wedding day|wedding|years together',h:{valentines:"valentine's day|valentines day|valentine day|val day|valentine's|valentines|valentine",mothers_day:"mother's day|mothers day|mother day|mom's day|moms day|mom day",fathers_day:"father's day|fathers day|father day|dad's day|dads day|dad day",thanksgiving:'thanksgiving day|thanksgiving|turkey day|friendsgiving',christmas:'christmas eve|christmas day|christmas|xmas|yuletide|holiday season|winter holiday',easter:'easter sunday|easter monday|easter|good friday|pascha',halloween:'halloween|trick or treat|all hallows',independence_day:'4th of july|fourth of july|independence day|labor day|veterans day',memorial_day:'memorial day',new_year:"new year's eve|new year's day|new year's|new years eve|new years day|new years|new year eve|new year day|new year|happy new year|rosh hashanah",womens_day:"international women's day|international womens day|women's day|womens day|women day",grandparents_day:"grandparent's day|grandparents day|grandparent day|grandma's day|grandmas day|grandpa's day|grandpas day",boss_day:"boss's day|bosses day|boss day|administrative professionals day|administrative professional day|secretary's day|secretaries day|secretary day",hanukkah:'hanukkah|chanukah|chanuka|hanuka|passover|pesach|purim|sukkot',sympathy:'sympathy|funeral|memorial|bereavement|condolences|condolence',get_well:'get well|speedy recovery|feel better',thank_you:'thank you'},m:'graduation|baby shower|retirement|housewarming|promotion|new baby|engaged|engagement|milestone|celebration',s:'wedding|annual|happy|our|my|the|a|an|first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|tenth|10th|25th|50th|surprise|special|reminder|notice|alert|birthday|bday|b-day|anniversary|office|company|work|virtual|friend|family|team|celebration|party|milestone|event|dinner|lunch|breakfast|drinks|gathering|notes|note|memorial|service|funeral|sympathy|holiday|day|eve',g:'happy birthday|happy bday|happy b-day|happy anniversary',p:'for|of|with|celebrating'},
-      es: {b:'cumpleaños|cumple',a:'aniversario de bodas|aniversario|aniversário',h:{valentines:'día de san valentín|san valentín|día de los enamorados',mothers_day:'día de la madre|día de las madres',fathers_day:'día del padre|día de los padres',thanksgiving:'día de acción de gracias|acción de gracias',christmas:'día de navidad|nochebuena|navidad',easter:'domingo de resurrección|viernes santo|pascua',halloween:'noche de brujas|día de muertos|todos los santos',independence_day:'fiesta nacional|día de la independencia|día del trabajo',new_year:'víspera de año nuevo|nochevieja|año nuevo',womens_day:'día internacional de la mujer|día de la mujer',grandparents_day:'día de los abuelos',boss_day:'día del jefe|día de la secretaria',sympathy:'condolencias|pésame',get_well:'que te mejores|pronta recuperación',thank_you:'muchas gracias'},m:'graduación|jubilación|compromiso',s:'cumpleaños|cumple|aniversario|aniversário|feliz|día|de|del|la|las|los|el|para|madre|madres|padre|padres|san|valentín|navidad|nochebuena|nochevieja|año|nuevo|pascua|fiesta|bodas|años',g:'feliz cumpleaños|feliz cumple|feliz aniversario',p:'de|del|da|do|para'},
+      es: {b:'cumpleaños|cumple',a:'aniversario de bodas|aniversario',h:{valentines:'día de san valentín|san valentín|día de los enamorados',mothers_day:'día de la madre|día de las madres',fathers_day:'día del padre|día de los padres',thanksgiving:'día de acción de gracias|acción de gracias',christmas:'día de navidad|nochebuena|navidad',easter:'domingo de resurrección|viernes santo|pascua',halloween:'noche de brujas|día de muertos|todos los santos',independence_day:'fiesta nacional|día de la independencia|día del trabajo',new_year:'víspera de año nuevo|nochevieja|año nuevo',womens_day:'día internacional de la mujer|día de la mujer',grandparents_day:'día de los abuelos',boss_day:'día del jefe|día de la secretaria',sympathy:'condolencias|pésame',get_well:'que te mejores|pronta recuperación',thank_you:'muchas gracias'},m:'graduación|jubilación|compromiso',s:'cumpleaños|cumple|aniversario|feliz|día|de|del|la|las|los|el|para|madre|madres|padre|padres|san|valentín|navidad|nochebuena|nochevieja|año|nuevo|pascua|fiesta|bodas|años',g:'feliz cumpleaños|feliz cumple|feliz aniversario',p:'de|del|para'},
+      pt: {b:'aniversário|niver',a:'aniversário de casamento|bodas de ouro|bodas de prata|casamento',h:{valentines:'dia dos namorados',mothers_day:'dia das mães',fathers_day:'dia dos pais',christmas:'véspera de natal|natal',easter:'páscoa',new_year:'ano novo|réveillon',womens_day:'dia da mulher',grandparents_day:'dia dos avós',sympathy:'condolências|pêsames',get_well:'melhoras',thank_you:'muito obrigado|muito obrigada'},m:'formatura|aposentadoria|chá de bebê|noivado',s:'aniversário|niver|casamento|feliz|dia|da|do|das|dos|de|para|parabéns|natal|páscoa|ano|novo|anos',g:'feliz aniversário|parabéns',p:'da|do|das|dos|de|para'},
       fr: {b:'anniversaire',a:"anniversaire de mariage|anniversaire de rencontre|noces d'or|noces d'argent|noces de diamant|mariage",h:{valentines:'saint-valentin|saint valentin|fête des amoureux',mothers_day:'fête des mères|fête des mère',fathers_day:'fête des pères|fête des père',christmas:'réveillon de noël|noël',easter:'dimanche de pâques|pâques',independence_day:'fête nationale|14 juillet',new_year:"réveillon du nouvel an|nouvel an|jour de l'an|bonne année",womens_day:'journée internationale des femmes|journée des femmes',grandparents_day:'fête des grands-mères|fête des grands-pères',sympathy:'condoléances|funérailles|obsèques',get_well:'bon rétablissement',thank_you:'merci beaucoup'},m:'départ à la retraite|pot de départ|remise de diplôme|pendaison de crémaillère|fiançailles|retraite',s:'anniversaire|mariage|joyeux|bon|bonne|fête|de|du|des|la|le|les|pour|mères|mère|pères|père|départ|retraite|noël|pâques|nouvel|an|année|ans|noces',g:'joyeux anniversaire|bon anniversaire|bonne fête',p:"de|du|d'|pour"},
       de: {b:'geburtstag|wiegenfest',a:'hochzeitstag|ehejubiläum|jubiläum|jubilaeum|jahrestag',h:{valentines:'valentinstag',mothers_day:'muttertag',fathers_day:'vatertag|herrentag',thanksgiving:'erntedankfest|erntedank',christmas:'weihnachten|heiligabend',easter:'ostersonntag|ostermontag|ostern',new_year:'frohes neues jahr|silvester|neujahr',womens_day:'weltfrauentag|frauentag',sympathy:'beileid|beerdigung|trauerfeier',get_well:'gute besserung',thank_you:'vielen dank|dankeschön'},m:'abschlussfeier|abschluss|ruhestand|renteneintritt|abschiedsfeier|einweihungsparty|einweihungsfeier|verlobung|babyparty|beförderung',s:'geburtstag|hochzeitstag|jubiläum|jubilaeum|jahrestag|muttertag|vatertag|valentinstag|weihnachten|heiligabend|ostern|silvester|neujahr|ruhestand|abschluss|abschlussfeier|verlobung|alles|gute|zum|herzlichen|glückwunsch|von|für|jahre|jahr',g:'herzlichen glückwunsch zum geburtstag|alles gute zum geburtstag|frohen geburtstag|alles gute zum hochzeitstag',p:'von|für',pk:'geburtstag|hochzeitstag|jubiläum|jubilaeum|jahrestag|abschlussfeier|abschluss|ruhestand|verlobung|babyparty|einweihungsfeier|einweihungsparty'},
       it: {b:'compleanno',a:"anniversario di matrimonio|anniversario|matrimonio|nozze d'oro|nozze d'argento",h:{valentines:'san valentino',mothers_day:'festa della mamma',fathers_day:'festa del papà',christmas:'vigilia di natale|buon natale|natale',easter:'pasquetta|pasqua',new_year:'capodanno|buon anno',womens_day:'festa della donna',grandparents_day:'festa dei nonni',sympathy:'condoglianze|funerale',get_well:'pronta guarigione',thank_you:'grazie mille'},m:'festa di laurea|laurea|festa di pensionamento|pensionamento|fidanzamento|inaugurazione casa|promozione',s:'compleanno|anniversario|matrimonio|buon|buona|festa|di|del|della|dei|per|natale|pasqua|capodanno|laurea|pensionamento|fidanzamento|anni|anno|nozze',g:'buon compleanno|buon anniversario|tanti auguri|auguri',p:"di|del|della|d'|per"},
-      he: {b:'יום הולדת|יומולדת|יום-הולדת',a:'יום נישואין|יום נישואים|חתונה',h:{valentines:'יום האהבה|ולנטיין',mothers_day:'יום האם|יום המשפחה',fathers_day:'יום האב',thanksgiving:'חג ההודיה',christmas:'חג המולד|כריסמס',easter:'פסחא',halloween:'ליל כל הקדושים',new_year:'שנה אזרחית חדשה|נובי גוד|ראש השנה',womens_day:'יום האישה',grandparents_day:'יום הסבא|יום הסבתא',hanukkah:'חנוכה|פסח|פורים|סוכות'},m:'',s:'יום|הולדת|יומולדת|נישואין|נישואים|חתונה|של|ל|שמח|חג|גיל',g:'יום הולדת שמח|מזל טוב ליום הולדת',p:'של|ל'},
+      he: {b:'יום הולדת|יומולדת|יום-הולדת|מזל טוב',a:'יום נישואין|יום נישואים|חתונה',h:{valentines:'יום האהבה|ולנטיין',mothers_day:'יום האם|יום המשפחה',fathers_day:'יום האב',thanksgiving:'חג ההודיה',christmas:'חג המולד|כריסמס',easter:'פסחא',halloween:'ליל כל הקדושים',new_year:'שנה אזרחית חדשה|נובי גוד|ראש השנה',womens_day:'יום האישה',grandparents_day:'יום הסבא|יום הסבתא',hanukkah:'חנוכה|פסח|פורים|סוכות'},m:'',s:'יום|הולדת|יומולדת|מזל|טוב|נישואין|נישואים|חתונה|של|ל|שמח|חג|גיל',g:'יום הולדת שמח|מזל טוב ליום הולדת',p:'של|ל'},
+      ar: {b:'عيد ميلاد|يوم ميلاد',a:'عيد زواج|ذكرى زواج|زفاف',h:{mothers_day:'عيد الأم',fathers_day:'عيد الأب',new_year:'رأس السنة'},m:'تخرج|تقاعد|خطوبة',s:'عيد|ميلاد|يوم|زواج|ذكرى|زفاف|سعيد|مبارك|تخرج|تقاعد|خطوبة',g:'عيد ميلاد سعيد',p:''},
+      zh: {b:'生日',a:'结婚纪念日|結婚紀念日|周年纪念|週年紀念|纪念日|紀念日',h:{valentines:'情人节|情人節',mothers_day:'母亲节|母親節',fathers_day:'父亲节|父親節',christmas:'圣诞节|聖誕節',new_year:'新年|春节|春節'},m:'毕业|畢業|退休|订婚|訂婚|乔迁|喬遷',s:'生日|快乐|快樂|结婚|結婚|纪念日|紀念日|周年|週年|派对|派對|的',g:'生日快乐|生日快樂',p:''},
+      ja: {b:'お誕生日|誕生日',a:'結婚記念日|記念日',h:{valentines:'バレンタイン',mothers_day:'母の日',fathers_day:'父の日',christmas:'クリスマス',new_year:'お正月|新年'},m:'卒業|退職|定年|婚約',s:'お誕生日|誕生日|記念日|結婚記念日|おめでとう|パーティー|さん|の',g:'お誕生日おめでとう|誕生日おめでとう',p:''},
+      ko: {b:'생일|생신',a:'결혼기념일|결혼 기념일|기념일',h:{valentines:'발렌타인',mothers_day:'어버이날',christmas:'크리스마스',new_year:'설날|새해'},m:'졸업|은퇴|약혼|집들이',s:'생일|생신|축하|기념일|결혼기념일|결혼|파티|님|의',g:'생일 축하|생일축하',p:''},
+      ru: {b:'день рождения|др',a:'годовщина свадьбы|годовщина|свадьба',h:{valentines:'день святого валентина',mothers_day:'день матери',fathers_day:'день отца',christmas:'рождество',new_year:'новый год',womens_day:'8 марта|международный женский день'},m:'выпускной|выход на пенсию|помолвка|новоселье',s:'день|рождения|др|годовщина|свадьбы|свадьба|с|днем|днём|поздравляю|праздник',g:'с днем рождения|с днём рождения',p:''},
+      nl: {b:'verjaardag',a:'trouwdag|huwelijksdag|jubileum',h:{valentines:'valentijnsdag',mothers_day:'moederdag',fathers_day:'vaderdag',christmas:'kerstmis|kerst',easter:'pasen',new_year:'nieuwjaar|oud en nieuw'},m:'afstuderen|pensioen|verloving',s:'verjaardag|trouwdag|huwelijksdag|jubileum|van|voor|gefeliciteerd|met|feest|jaar',g:'gefeliciteerd met je verjaardag|fijne verjaardag|gefeliciteerd',p:'van|voor'},
+      pl: {b:'urodziny|urodzin',a:'rocznica ślubu|rocznica|ślub',h:{valentines:'walentynki',mothers_day:'dzień matki',fathers_day:'dzień ojca',christmas:'boże narodzenie|wigilia',easter:'wielkanoc',new_year:'nowy rok|sylwester'},m:'emerytura|zaręczyny|parapetówka',s:'urodziny|urodzin|rocznica|ślubu|ślub|wszystkiego|najlepszego|sto|lat|dla|od',g:'wszystkiego najlepszego z okazji urodzin|sto lat|szczęśliwych urodzin',p:'dla'},
+      sv: {b:'födelsedag',a:'bröllopsdag|årsdag|jubileum',h:{valentines:'alla hjärtans dag',mothers_day:'mors dag',fathers_day:'fars dag',christmas:'julafton|jul',easter:'påsk',new_year:'nyårsafton|nyår'},m:'studenten|examen|pension|förlovning',s:'födelsedag|bröllopsdag|årsdag|jubileum|grattis|på|födelsedagen|för|till|år',g:'grattis på födelsedagen|grattis',p:'för|till'},
     };
 
     var LOCALE_KEYS = Object.keys(RAW_LOCALE_RULES);
+    // prettier-ignore
     var LOCALE_RULES = (function () {
       var out = {};
       for (var i = 0; i < LOCALE_KEYS.length; i++) {
-        var k = LOCALE_KEYS[i];
-        var r = RAW_LOCALE_RULES[k];
-        var holidays = {};
-        var hKeys = Object.keys(r.h || {});
-        for (var j = 0; j < hKeys.length; j++) {
-          holidays[hKeys[j]] = r.h[hKeys[j]].split('|');
-        }
-        out[k] = {
-          birthdayKeywords: r.b ? r.b.split('|') : [],
-          anniversaryKeywords: r.a ? r.a.split('|') : [],
-          holidayKeywords: holidays,
-          milestoneKeywords: r.m ? r.m.split('|') : [],
-          stopWords: r.s ? r.s.split('|') : [],
-          greetingPrefixes: r.g ? r.g.split('|') : [],
-          prepositions: r.p ? r.p.split('|') : [],
-          possessiveKeywords: r.pk ? r.pk.split('|') : [],
-        };
+        var k = LOCALE_KEYS[i], r = RAW_LOCALE_RULES[k], holidays = {}, hKeys = Object.keys(r.h || {});
+        for (var j = 0; j < hKeys.length; j++) holidays[hKeys[j]] = r.h[hKeys[j]].split('|');
+        out[k] = { birthdayKeywords: r.b ? r.b.split('|') : [], anniversaryKeywords: r.a ? r.a.split('|') : [], holidayKeywords: holidays, milestoneKeywords: r.m ? r.m.split('|') : [], stopWords: r.s ? r.s.split('|') : [], greetingPrefixes: r.g ? r.g.split('|') : [], prepositions: r.p ? r.p.split('|') : [], possessiveKeywords: r.pk ? r.pk.split('|') : [] };
       }
       return out;
     })();
 
-    var LATIN_BOUNDARY_LEFT = '(?<![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])';
-    var LATIN_BOUNDARY_RIGHT = '(?![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])';
     // prettier-ignore
-    var DIACRITIC_CLASSES = {á:'[aá]',à:'[aà]',â:'[aâ]',ä:'[aä]',é:'[eé]',è:'[eè]',ê:'[eê]',ë:'[eë]',í:'[ií]',î:'[iî]',ó:'[oó]',ô:'[oô]',ö:'[oö]',ú:'[uú]',ü:'[uü]',ñ:'[nñ]',ç:'[cç]'};
+    var LATIN_BOUNDARY_LEFT = '(?<![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])', LATIN_BOUNDARY_RIGHT = '(?![A-Za-z0-9_\\u00C0-\\u024F\\u1E00-\\u1EFF])';
+    // prettier-ignore
+    var CYRILLIC_BOUNDARY_LEFT = '(?<![\\u0400-\\u04FF])', CYRILLIC_BOUNDARY_RIGHT = '(?![\\u0400-\\u04FF])', ARABIC_BOUNDARY_LEFT = '(?<![\\u0600-\\u06FF])', ARABIC_BOUNDARY_RIGHT = '(?![\\u0600-\\u06FF])';
+    // prettier-ignore
+    var DIACRITIC_CLASSES = {á:'[aá]',à:'[aà]',â:'[aâ]',ä:'[aä]',ã:'[aã]',å:'[aå]',ą:'[aą]',ć:'[cć]',ç:'[cç]',é:'[eé]',è:'[eè]',ê:'[eê]',ë:'[eë]',ę:'[eę]',í:'[ií]',î:'[iî]',ł:'[lł]',ñ:'[nñ]',ń:'[nń]',ó:'[oó]',ô:'[oô]',ö:'[oö]',õ:'[oõ]',ś:'[sś]',ú:'[uú]',ü:'[uü]',ź:'[zź]',ż:'[zż]',ё:'[её]'};
+    var DIACRITIC_CHARS_RE = /[áàâäãåąćçéèêëęíîłñńóôöõśúüźżё]/gi;
+    var NON_DELIMITED_SCRIPT_RE =
+      /[\u0590-\u05FF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+    var CYRILLIC_SCRIPT_RE = /[\u0400-\u04FF]/;
+    var ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
 
     function stripDiacritics(str) {
       return String(str)
@@ -285,15 +108,14 @@
     }
 
     function keywordToPattern(phrase) {
-      var isHebrew = /[\u0590-\u05FF]/.test(phrase);
       var escaped = String(phrase)
         .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         .replace(/'/g, "['\\u2019]");
-      if (isHebrew) {
+      if (NON_DELIMITED_SCRIPT_RE.test(phrase)) {
         return escaped.replace(/\s+/g, '\\s*');
       }
       return escaped
-        .replace(/[áàâäéèêëíîóôöúüñç]/gi, function (ch) {
+        .replace(DIACRITIC_CHARS_RE, function (ch) {
           return DIACRITIC_CLASSES[ch.toLowerCase()] || ch;
         })
         .replace(/\s+/g, '\\s+');
@@ -333,24 +155,15 @@
       return uniqueSortedByLengthDesc(collected);
     }
 
+    // prettier-ignore
     function compileKeywordRegex(keywords) {
-      var sorted = uniqueSortedByLengthDesc(keywords);
-      var latin = [];
-      var hebrew = [];
-      for (var i = 0; i < sorted.length; i++) {
-        if (/[\u0590-\u05FF]/.test(sorted[i])) {
-          hebrew.push(keywordToPattern(sorted[i]));
-        } else {
-          latin.push(keywordToPattern(sorted[i]));
-        }
-      }
+      var sorted = uniqueSortedByLengthDesc(keywords), latin = [], cyrillic = [], arabic = [], nonDelim = [];
+      for (var i = 0; i < sorted.length; i++) { var kw = sorted[i], pat = keywordToPattern(kw); if (NON_DELIMITED_SCRIPT_RE.test(kw)) nonDelim.push(pat); else if (CYRILLIC_SCRIPT_RE.test(kw)) cyrillic.push(pat); else if (ARABIC_SCRIPT_RE.test(kw)) arabic.push(pat); else latin.push(pat); }
       var branches = [];
-      if (latin.length) {
-        branches.push(LATIN_BOUNDARY_LEFT + '(?:' + latin.join('|') + ')' + LATIN_BOUNDARY_RIGHT);
-      }
-      if (hebrew.length) {
-        branches.push('(?:' + hebrew.join('|') + ')');
-      }
+      if (latin.length) branches.push(LATIN_BOUNDARY_LEFT + '(?:' + latin.join('|') + ')' + LATIN_BOUNDARY_RIGHT);
+      if (cyrillic.length) branches.push(CYRILLIC_BOUNDARY_LEFT + '(?:' + cyrillic.join('|') + ')' + CYRILLIC_BOUNDARY_RIGHT);
+      if (arabic.length) branches.push(ARABIC_BOUNDARY_LEFT + '(?:' + arabic.join('|') + ')' + ARABIC_BOUNDARY_RIGHT);
+      if (nonDelim.length) branches.push('(?:' + nonDelim.join('|') + ')');
       return new RegExp(branches.join('|'), 'iu');
     }
 
@@ -368,9 +181,15 @@
     })();
 
     // prettier-ignore
-    var CORP_KWS = 'q1|q2|q3|q4|roadmap|product|sales|strategy|quarterly|marketing|campaign|corporate|enterprise|pipeline|forecast|okr|kpi|revenue';
+    var CORP_KWS = 'q1|q2|q3|q4|roadmap|product|sales|strategy|quarterly|marketing|campaign|corporate|enterprise|pipeline|forecast|okr|kpi|revenue|renewal|auto-renew|billing|subscription|lease|contract|webinar|401k|benefits|breakroom|kitchen|slack bot|logistics|banner|newsletter|footer|receipt|template|hr|department|employee|new hire|saas|license|insurance|policy|membership|invoice|promo|promotional|discount|coupon|onboarding|offboarding|payroll|compliance';
     // prettier-ignore
     var NEGATIVE_KEYWORDS = ('standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint|kickoff|feature|bug|triage|seo|brainstorm|landing page|qa|legacy|api|release|go/no-go|town hall|company|macro|templates|code freeze|dark mode|audit|' + CORP_KWS).split('|'), CORPORATE_CONTEXT_RE = new RegExp('\\b(?:' + CORP_KWS + '|company)\\b', 'i');
+    // prettier-ignore
+    var ERRAND_VERB_SRC = 'order|buy|purchase|shop(?:\\s+for)?|send|pick\\s*up|pickup|wrap|book|reserve|mail|ship|return|exchange|draft|write|update|edit|review|approve|finalize|design|print|create|build|setup|set\\s+up|configure|cancel|renew|pay|submit|file|upload|download|export|import|sync|clean(?:\\s*up)?|check|confirm|schedule|reschedule|deliver|drop\\s*off';
+    // prettier-ignore
+    var BIZ_GUARD_SRC = 'workiversary|retirement\\s+plan|401\\s*\\(?k\\)?|info\\s+session|webinar|benefits|subscription|lease|contract|domain|saas|license|insurance|policy|membership|billing|auto-?renew(?:al)?|renewal|templates?|newsletter|banner|footer|receipt|invoice|logistics|slack\\s+bot|breakroom|kitchen|hr|human\\s+resources|people\\s+ops|promo(?:tional)?|discount|coupon|flash\\s+sale|marketing|campaign|onboarding|offboarding|payroll|compliance';
+    // prettier-ignore
+    var HARD_NON_PERSONAL_CONTEXT_RE = new RegExp('^(?:' + ERRAND_VERB_SRC + ')\\b|\\b(?:work|office|company|employment|tenure|service|corporate|job|staff|employee|team|org|department|hr|new\\s+hire|client|customer|partner|vendor)\\s+(?:\\d+(?:st|nd|rd|th|-year)?\\s+)?(?:anniversary|anniv|milestone|birthday|celebration|recognition|appreciation)\\b|\\b\\d+(?:\\s*|-)?(?:yr|yrs|year|years)\\s+(?:work|tenure|service|company|office)\\b|\\b(?:' + BIZ_GUARD_SRC + ')\\b', 'i');
 
     var NEGATIVE_KEYWORD_RE = new RegExp(
       '\\b(' +
@@ -393,7 +212,7 @@
     // prettier-ignore
     var BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords').filter(function (kw) { return kw.toLowerCase() !== 'born'; }));
     // prettier-ignore
-    var UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords').filter(function (kw) { var l = kw.toLowerCase(); return l !== 'anniversaire' && l !== 'born'; }));
+    var UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords').filter(function (kw) { var l = kw.toLowerCase(); return l !== 'anniversaire' && l !== 'aniversário' && l !== 'born'; }));
     var BORN_CONTEXT_RE =
       /\bborn\s*[:-]?\s*(?:in\s+)?(?:19|20)\d{2}\b|\b(?:baby|son|daughter|child)\s+(?:was\s+)?born\b/i;
     // prettier-ignore
@@ -475,44 +294,26 @@
         )
           .map(keywordToPattern)
           .join('|') +
-        ')\\s+(?:(?:גיל\\s+)?\\d+\\s+)?(?:ל|של\\s*)?([^([,;]+)',
+        ')[,:–—-]?\\s+(?:(?:גיל\\s+)?\\d+\\s+)?(?:ל|של\\s*)?([^([,;]+)',
       'i'
     );
 
+    // prettier-ignore
     var INTL_PREP_NAME_RE = (function () {
-      var locales = ['es', 'fr', 'de', 'it'];
-      var kws = ['fête'];
-      var spaced = [];
-      var apos = [];
+      var locales = ['es','pt','fr','de','it','nl','pl','sv'], kws = ['fête'], spaced = [], apos = [];
       for (var i = 0; i < locales.length; i++) {
         var loc = LOCALE_RULES[locales[i]];
-        kws = kws
-          .concat(loc.anniversaryKeywords)
-          .concat(loc.birthdayKeywords)
-          .concat(loc.milestoneKeywords);
-        for (var j = 0; j < loc.prepositions.length; j++) {
-          if (loc.prepositions[j].indexOf("'") !== -1) apos.push(loc.prepositions[j]);
-          else spaced.push(loc.prepositions[j]);
-        }
+        kws = kws.concat(loc.anniversaryKeywords, loc.birthdayKeywords, loc.milestoneKeywords);
+        for (var j = 0; j < loc.prepositions.length; j++) (loc.prepositions[j].indexOf("'") !== -1 ? apos : spaced).push(loc.prepositions[j]);
       }
-      return new RegExp(
-        LATIN_BOUNDARY_LEFT +
-          '(?:' +
-          uniqueSortedByLengthDesc(kws).map(keywordToPattern).join('|') +
-          ')\\s+(?:(?:' +
-          uniqueSortedByLengthDesc(spaced).map(keywordToPattern).join('|') +
-          ')\\s+|(?:' +
-          uniqueSortedByLengthDesc(apos).map(keywordToPattern).join('|') +
-          ')\\s*)([^\\n]+)',
-        'iu'
-      );
+      return new RegExp(LATIN_BOUNDARY_LEFT + '(?:' + uniqueSortedByLengthDesc(kws).map(keywordToPattern).join('|') + ')\\s+(?:(?:' + uniqueSortedByLengthDesc(spaced).map(keywordToPattern).join('|') + ')\\s+|(?:' + uniqueSortedByLengthDesc(apos).map(keywordToPattern).join('|') + ')\\s*)([^\\n]+)', 'iu');
     })();
 
     var GREETING_PREFIX_RE = new RegExp(
       '^(?:' +
         collectLocaleKeywords('greetingPrefixes').map(keywordToPattern).join('|') +
         '|happy\\s+(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:birthday|bday|b-day|anniversary))' +
-        '\\s*[,:–—-]?\\s*(?:(?:[aà]|de|para|for|f[uü]r)\\s+)?([^!?.~*]+)',
+        '\\s*[,:–—-]?\\s*(?:(?:[aà]|de|da|do|das|dos|para|for|f[uü]r)\\s+)?([^!?.~*]+)',
       'iu'
     );
 
@@ -520,8 +321,12 @@
     var NON_POSSESSIVE_S_NAMES_RE = /^(?:lukas|lucas|jonas|thomas|tobias|niklas|markus|marcus|andreas|matthias|mathias|johannes|hannes|julius|marius|elias|silas|linus|titus|justus|magnus|clemens|rasmus|luis|nils|klaus|klaas|hans|lars|jens|dennis|chris|carlos|nicolas|nicholas|james|charles|miles|jules|boris|doris|iris|ines|agnes|alexis|francis|matias|mats|yves|thies)$/i;
     // prettier-ignore
     var GERMAN_POSSESSIVE_RE = new RegExp("^([A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF][A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\s&\\-]*?[A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF])(['\\u2019]s|s|['\\u2019])\\s+(?:\\d+\\.?\\s+)?(?:" + uniqueSortedByLengthDesc(LOCALE_RULES.de.possessiveKeywords).map(keywordToPattern).join('|') + ')' + LATIN_BOUNDARY_RIGHT, 'iu');
-    var GERMAN_EVENT_TRAILING_NAME_RE =
-      /^(?:hochzeitstag|geburtstag|jubil[äa]um|jubilaeum|jahrestag|ehejubil[äa]um)\s+([^\n]+)/i;
+    // prettier-ignore
+    var CJK_POSSESSIVE_NAME_RE = /^([^\s,;:!?()[\]\-–—]+?)(?:(?:さん|ちゃん|くん)?の|的)\s*(?:お?誕生日|生日|結婚紀念日|结婚纪念日|記念日|紀念日|纪念日)/;
+    // prettier-ignore
+    var KOREAN_LEADING_NAME_RE = /^([^\n]+?)\s*(?:님(?:의)?\s*)?(?:생일|생신|결혼\s*기념일|기념일)(?:\s|$|!)/;
+    // prettier-ignore
+    var INTL_TRAILING_NAME_RE = /^(?:hochzeitstag|geburtstag|jubil[äa]um|jubilaeum|jahrestag|ehejubil[äa]um|urodziny|urodzin|rocznica\s+[śs]lubu|rocznica|f[öo]delsedag|br[öo]llopsdag|[åa]rsdag|verjaardag|день\s+рождения|годовщина\s+свадьбы|годовщина|عيد\s+ميلاد|يوم\s+ميلاد|عيد\s+زواج|ذكرى\s+زواج)\s+([^\n]+)/iu;
     // prettier-ignore
     var HOLIDAY_PREP_NAME_RE = new RegExp(LATIN_BOUNDARY_LEFT + '(?:' + uniqueSortedByLengthDesc(ALL_HOLIDAY_KEYWORDS).map(keywordToPattern).join('|') + ')(?:\\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|visit|bbq|gift|flowers|essen|fr[uü]hst[uü]ck|feier|treffen|d[eé]jeuner|d[iî]ner|repas|almuerzo|cena|pranzo)){0,2}\\s+(?:for|with|celebrating|mit|f[uü]r|von|pour|avec|para|con|per)\\s+([^\\n]+)', 'iu');
 
@@ -644,6 +449,8 @@
     var ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
     // prettier-ignore
     var NAME_CHARS = "A-Za-z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0590-\\u05FF\\u0400-\\u04FF\\u0600-\\u06FF\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\s&'\\-", NON_NAME_CHARS_RE = new RegExp('[^' + NAME_CHARS + ']', 'g'), NAME_KEY_VALUE_RE = new RegExp('^(?:name|recipient|guest of honor|honoree|for)\\s*[:–—-]\\s*([' + NAME_CHARS + ']+)', 'i'), STANDALONE_NAME_CHARS_RE = new RegExp('^[' + NAME_CHARS.replace('0-9', '') + ']+$');
+    // prettier-ignore
+    var NON_NAME_ERRAND_OR_BIZ_RE = new RegExp('^(?:' + ERRAND_VERB_SRC + ')\\b|^\\d+(?:\\s*|-)?(?:yr|yrs|year|years|mo|mos|month|months|day|days)\\b|\\b(?:' + BIZ_GUARD_SRC + '|customer|client|vendor|department|employee|staff|new\\s+hire|email|work|office|company|corporate|enterprise|sales|product|roadmap|quarterly|annual|monthly|weekly|daily)\\b', 'i');
 
     function normalizeRecipientKey(raw) {
       if (raw === null || raw === undefined) return '';
@@ -704,6 +511,8 @@
       }
       if (allStopWords) return null;
 
+      if (NON_NAME_ERRAND_OR_BIZ_RE.test(cleaned)) return null;
+
       for (var j = 0; j < tokens.length; j++) {
         if (NEGATIVE_KEYWORDS.indexOf(tokens[j]) !== -1) return null;
       }
@@ -745,6 +554,10 @@
       // prettier-ignore
       if ((m = cleanLine.match(INTL_PREP_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(/\s+(?:organized|hosted|planned|at|in|on|en|à|a)\s+|\s*[(,;]/i)[0]))) return v;
       // prettier-ignore
+      if ((m = cleanLine.match(CJK_POSSESSIVE_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
+      // prettier-ignore
+      if ((m = cleanLine.match(KOREAN_LEADING_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
+      // prettier-ignore
       if ((m = cleanLine.match(GERMAN_POSSESSIVE_RE)) && m[1]) { var deS = m[2] || '', deC = m[1]; if (deS === 's' || deS === 'S') { var fullDe = deC + deS, ws = fullDe.trim().split(/\s+/); if (NON_POSSESSIVE_S_NAMES_RE.test(ws[ws.length - 1])) deC = fullDe; } if ((v = cleanAndValidateName(deC))) return v; }
 
       // prettier-ignore
@@ -766,7 +579,7 @@
       // prettier-ignore
       if ((m = cleanLine.match(/^([^\n]+?)\s+(?:birthday|bday|b-day|anniversary|celebration|graduation|retirement|baby\s+shower|geburtstag)/i)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
       // prettier-ignore
-      if ((m = cleanLine.match(GERMAN_EVENT_TRAILING_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(/\s*[(,;]/)[0]))) return v;
+      if ((m = cleanLine.match(INTL_TRAILING_NAME_RE)) && m[1] && (v = cleanAndValidateName(m[1].split(/\s*[(,;]/)[0]))) return v;
       // prettier-ignore
       if ((m = cleanLine.match(NAME_KEY_VALUE_RE)) && m[1] && (v = cleanAndValidateName(m[1]))) return v;
 
@@ -879,6 +692,10 @@
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
         !CELEBRATION_EMOJI_PREFILTER_RE.test(combined)
       ) {
+        return noMatch();
+      }
+
+      if (HARD_NON_PERSONAL_CONTEXT_RE.test(safeTitle)) {
         return noMatch();
       }
 
@@ -1990,40 +1807,11 @@
       return parts.join('__').slice(0, MAX_SUB_ID_LENGTH);
     }
 
+    // prettier-ignore
     var FLORAL_FACET_OPTIONS = {
-      categories: [
-        { value: 'bouquet', label: 'Bouquets' },
-        { value: 'plant', label: 'Plants' },
-        { value: 'balloon', label: 'Balloons' },
-        { value: 'basket', label: 'Baskets' },
-      ],
-      colors: [
-        { value: 'pink', label: 'Pink' },
-        { value: 'red', label: 'Red' },
-        { value: 'white', label: 'White' },
-        { value: 'yellow', label: 'Yellow' },
-        { value: 'orange', label: 'Orange' },
-        { value: 'purple', label: 'Purple' },
-        { value: 'blue', label: 'Blue' },
-        { value: 'green', label: 'Green' },
-        { value: 'mixed', label: 'Mixed' },
-      ],
-      stemTypes: [
-        { value: 'roses', label: 'Roses' },
-        { value: 'lilies', label: 'Lilies' },
-        { value: 'daisies', label: 'Daisies' },
-        { value: 'carnations', label: 'Carnations' },
-        { value: 'hydrangea', label: 'Hydrangea' },
-        { value: 'tulips', label: 'Tulips' },
-        { value: 'sunflowers', label: 'Sunflowers' },
-        { value: 'orchids', label: 'Orchids' },
-        { value: 'iris', label: 'Iris' },
-        { value: 'chrysanthemums', label: 'Mums' },
-        { value: 'snapdragons', label: 'Snapdragons' },
-        { value: 'plants', label: 'Plants' },
-        { value: 'balloons', label: 'Balloons' },
-        { value: 'mixed', label: 'Mixed' },
-      ],
+      categories:[{value:'bouquet',label:'Bouquets'},{value:'plant',label:'Plants'},{value:'balloon',label:'Balloons'},{value:'basket',label:'Baskets'}],
+      colors:[{value:'pink',label:'Pink'},{value:'red',label:'Red'},{value:'white',label:'White'},{value:'yellow',label:'Yellow'},{value:'orange',label:'Orange'},{value:'purple',label:'Purple'},{value:'blue',label:'Blue'},{value:'green',label:'Green'},{value:'mixed',label:'Mixed'}],
+      stemTypes:[{value:'roses',label:'Roses'},{value:'lilies',label:'Lilies'},{value:'daisies',label:'Daisies'},{value:'carnations',label:'Carnations'},{value:'hydrangea',label:'Hydrangea'},{value:'tulips',label:'Tulips'},{value:'sunflowers',label:'Sunflowers'},{value:'orchids',label:'Orchids'},{value:'iris',label:'Iris'},{value:'chrysanthemums',label:'Mums'},{value:'snapdragons',label:'Snapdragons'},{value:'plants',label:'Plants'},{value:'balloons',label:'Balloons'},{value:'mixed',label:'Mixed'}],
     };
 
     var VALID_FLORAL_CATEGORIES = FLORAL_FACET_OPTIONS.categories.map(function (c) {
@@ -3171,237 +2959,27 @@
 
       // prettier-ignore
       var greetings = {
-        birthday: {
-          warm: {
-            friend: 'Happy Birthday, ' + name + '! 🎂 Wishing you a day filled with love, laughter, and wonderful memories!',
-            family: 'Happy Birthday, ' + name + '! 🎂 So grateful to have you in the family—wishing you a joyful year ahead!',
-            partner: 'Happy Birthday, ' + name + "! 🎂💖 Every year with you is my favorite—here's to celebrating you today!",
-            colleague: 'Happy Birthday, ' + name + '! 🎂 Wishing you a wonderful day and a fantastic year ahead—great working with you!',
-            client: 'Happy Birthday, ' + name + '! 🎂 Wishing you a wonderful celebration and a bright, successful year ahead!',
-          },
-          fun: {
-            friend: 'Happy Birthday, ' + name + '! 🎉 Another year cooler—time to celebrate big and treat yourself today!',
-            family: 'Happy Birthday, ' + name + "! 🎉 Here's to cake, laughs, and making today all about you!",
-            partner: 'Happy Birthday, ' + name + "! 🎉💖 Ready to spoil you today—let's make this your best birthday yet!",
-            colleague: 'Happy Birthday, ' + name + '! 🎉 Hope your inbox stays quiet and your day is packed with cake and good vibes!',
-            client: 'Happy Birthday, ' + name + '! 🎉 Hope you get to step away, celebrate, and enjoy a well-deserved treat today!',
-          },
-          formal: {
-            friend: 'Wishing you a very Happy Birthday, ' + name + '. May the upcoming year bring you continued success and joy.',
-            family: 'Wishing you a wonderful Happy Birthday, ' + name + '. May the year ahead bring health, peace, and joy.',
-            partner: 'Wishing you the happiest of birthdays, ' + name + '. May this year bring us many more cherished moments together.',
-            colleague: 'Wishing you a very Happy Birthday, ' + name + '. May the coming year bring you continued success and rewarding milestones.',
-            client: 'Warmest wishes on your birthday, ' + name + '. Wishing you continued success, health, and prosperity in the year ahead.',
-          },
-        },
-        anniversary: {
-          warm: {
-            friend: 'Happy Anniversary, ' + name + '! 💍 Wishing you a wonderful day celebrating your special journey together!',
-            family: 'Happy Anniversary, ' + name + '! 💍 Sending love and warmest wishes as you celebrate another beautiful year!',
-            partner: 'Happy Anniversary, ' + name + "! 💍💖 So thankful for every memory we've shared—here's to many more years together!",
-            colleague: 'Happy Anniversary, ' + name + '! 🎉 Congratulations on another fantastic year—thank you for all you bring to the team!',
-            client: 'Happy Anniversary, ' + name + '! 🌟 Wishing you a wonderful celebration and continued success in the years ahead!',
-          },
-          fun: {
-            friend: 'Happy Anniversary, ' + name + '! 🥂 Cheers to another year of love, laughs, and great adventures!',
-            family: 'Happy Anniversary, ' + name + '! 🥂 Time to pop the bubbly and celebrate another amazing year!',
-            partner: 'Happy Anniversary, ' + name + "! 🥂💖 Still my favorite adventure partner—let's celebrate big tonight!",
-            colleague: 'Happy Anniversary, ' + name + '! 🥂 Another awesome year in the books—cheers to many more wins ahead!',
-            client: 'Happy Anniversary, ' + name + '! 🥂 Cheers to a wonderful milestone and many more exciting years ahead!',
-          },
-          formal: {
-            friend: 'Warmest congratulations on your Anniversary, ' + name + '. Wishing you continued happiness and companionship.',
-            family: 'Warmest congratulations on your Anniversary, ' + name + '. Wishing you many more years of love and joy.',
-            partner: 'Happy Anniversary, ' + name + '. I am deeply grateful for the life and memories we continue to build together.',
-            colleague: 'Congratulations on your Anniversary, ' + name + '. Thank you for your dedication and wishing you continued success.',
-            client: 'Warmest congratulations on your Anniversary, ' + name + '. We appreciate our partnership and wish you continued excellence.',
-          },
-        },
-        everyday: {
-          warm: {
-            friend: 'Thinking of you, ' + name + '! ✨ Hope your week is going wonderfully—sending warm wishes your way!',
-            family: 'Thinking of you, ' + name + '! 💐 Sending love and a little something to brighten your day!',
-            partner: 'Just wanted to say I appreciate you, ' + name + '! 💖 Hope today brings you a big smile!',
-            colleague: 'Thank you for all your great work, ' + name + '! 🌟 Wishing you a wonderful rest of the week!',
-            client: 'Thank you for your continued partnership, ' + name + '! ✨ Wishing you a wonderful week ahead!',
-          },
-          fun: {
-            friend: 'Hey ' + name + '! 🎉 Just a quick excuse to send good vibes and a little treat your way!',
-            family: 'Hey ' + name + '! 🎈 Sending a surprise smile and some good energy your way today!',
-            partner: 'Hey ' + name + '! 💖 No special occasion needed—just felt like spoiling you a little today!',
-            colleague: 'Shoutout to you, ' + name + '! ☕ Thanks for being awesome—treat yourself today!',
-            client: 'Hello ' + name + "! 🌟 Hope your week is off to a fantastic start—here's a small treat to brighten your day!",
-          },
-          formal: {
-            friend: 'Sending my warmest regards, ' + name + '. Wishing you all the best in the days ahead.',
-            family: 'Sending warm thoughts and best wishes to you, ' + name + '. Hope all is well.',
-            partner: 'Thinking of you fondly, ' + name + '. Wishing you a peaceful and rewarding day.',
-            colleague: 'Thank you for your thoughtful collaboration, ' + name + '. Wishing you a productive and rewarding week.',
-            client: 'Thank you for your valued partnership, ' + name + '. Wishing you continued success in the season ahead.',
-          },
-        },
-        valentines: {
-          warm: "Happy Valentine's Day, " + name + '! 💖 Sending you love and sweetest thoughts today!',
-          fun: "Happy Valentine's Day, " + name + '! 🌹 Enjoy every single bit of today!',
-          formal: "Wishing you a wonderful Valentine's Day, " + name + ', filled with joy and appreciation.',
-        },
-        mothers_day: {
-          warm: "Happy Mother's Day, " + name + '! 💐 Thank you for everything you do and the endless love you give!',
-          fun: "Happy Mother's Day, " + name + '! 🌸 Sit back, relax, and get spoiled today!',
-          formal: "Wishing you a very Happy Mother's Day, " + name + ', filled with joy, peace, and appreciation.',
-        },
-        fathers_day: {
-          warm: "Happy Father's Day, " + name + '! 👑 Thanks for being amazing and always having our back!',
-          fun: "Happy Father's Day, " + name + '! 👔 Hope your day is filled with great relaxation and good vibes!',
-          formal: "Wishing you a very Happy Father's Day, " + name + ', and a wonderful year ahead.',
-        },
-        thanksgiving: {
-          warm: 'Happy Thanksgiving, ' + name + '! 🦃 Grateful for you and wishing you a warm holiday season!',
-          fun: 'Happy Turkey Day, ' + name + '! 🍂 Hope your day is packed with good food and lots of laughs!',
-          formal: 'Wishing you and your family a restful and joyous Thanksgiving holiday, ' + name + '.',
-        },
-        christmas: {
-          warm: 'Merry Christmas, ' + name + '! 🎄 May your holidays be bright, cozy, and filled with joy!',
-          fun: 'Merry Christmas & Happy Holidays, ' + name + '! 🎅 Wishing you endless treats and great festive vibes!',
-          formal: 'Wishing you a joyous Christmas season and a peaceful, prosperous New Year, ' + name + '.',
-        },
-        easter: {
-          warm: 'Happy Easter, ' + name + '! 🐰 Wishing you and your family a peaceful, blessed spring!',
-          fun: 'Happy Easter, ' + name + '! 🐣 Hope you find plenty of chocolate and spring sunshine today!',
-          formal: 'Wishing you a joyous and uplifting Easter celebration, ' + name + '.',
-        },
-        halloween: {
-          warm: 'Happy Halloween, ' + name + '! 🎃 Hope your night is full of treats and festive fun!',
-          fun: 'Spooky season is here! 👻 Happy Halloween, ' + name + '!',
-          formal: 'Wishing you a fun and safe Halloween celebration, ' + name + '.',
-        },
-        independence_day: {
-          warm: 'Happy 4th of July, ' + name + '! 🎆 Wishing you a fantastic celebration and fireworks!',
-          fun: 'Happy 4th of July, ' + name + '! 🇺🇸 Burgers, fireworks, and good times ahead!',
-          formal: 'Wishing you a proud and celebratory Independence Day, ' + name + '.',
-        },
-        memorial_day: {
-          warm: 'Thinking of you this Memorial Day, ' + name + '. Wishing you a peaceful day of remembrance and gratitude. 🇺🇸',
-          fun: 'Wishing you a meaningful and peaceful Memorial Day weekend, ' + name + '. 🇺🇸',
-          formal: 'Wishing you a peaceful and reflective Memorial Day, ' + name + ', as we honor and remember those who served.',
-        },
-        new_year: {
-          warm: 'Happy New Year, ' + name + '! 🥂 Wishing you health, happiness, and prosperity in the new year!',
-          fun: 'Happy New Year, ' + name + "! 🎉 Let's make this upcoming year the most epic one yet!",
-          formal: 'Wishing you a successful and rewarding New Year, ' + name + '.',
-        },
-        womens_day: {
-          warm: "Happy International Women's Day, " + name + '! 🌸 Celebrating you and all the incredible things you do!',
-          fun: "Happy Women's Day, " + name + '! ✨ Keep shining bright and inspiring everyone around you!',
-          formal: "Wishing you a wonderful and uplifting International Women's Day, " + name + '.',
-        },
-        grandparents_day: {
-          warm: 'Happy Grandparents Day, ' + name + '! 💐 Thank you for your love, wisdom, and warm hugs!',
-          fun: 'Happy Grandparents Day, ' + name + '! 💖 Hope your day is filled with lots of joy and treats!',
-          formal: 'Wishing you a peaceful and blessed Grandparents Day, ' + name + '.',
-        },
-        boss_day: {
-          warm: "Happy Boss's Day, " + name + '! 🌟 Thank you for your leadership, encouragement, and support!',
-          fun: "Happy Boss's Day, " + name + '! ☕ Hope you get to relax and enjoy a great day!',
-          formal: "Wishing you a very Happy Boss's Day, " + name + ', and continued success.',
-        },
-        hanukkah: {
-          warm: 'Happy Hanukkah, ' + name + '! 🕎 Wishing you and your family peace, light, and joy this holiday season!',
-          fun: 'Chag Sameach & Happy Hanukkah, ' + name + '! 🍩 May your week be filled with light, latkes, and laughter!',
-          formal: 'Wishing you a joyous and bright Hanukkah celebration, ' + name + '.',
-        },
-        sympathy: {
-          warm: {
-            friend: 'Thinking of you during this difficult time, ' + name + '. Sending my deepest condolences and warmest thoughts. 🤍',
-            family: 'Holding you close in my heart during this difficult time, ' + name + '. Sending love, strength, and deepest sympathy. 🤍',
-            partner: 'I am here for you every step of the way, ' + name + '. Sending you comfort, love, and gentle thoughts today. 🤍',
-            colleague: 'So sorry for your loss, ' + name + '. Keeping you and your family in my thoughts during this difficult time. 🤍',
-            client: 'Please accept my heartfelt sympathy during this difficult time, ' + name + '. Thinking of you and your loved ones. 🤍',
-          },
-          fun: {
-            friend: 'Sending you comfort, peace, and heartfelt sympathy, ' + name + '. Keeping you and your loved ones in my thoughts. 🤍',
-            family: 'Sending gentle thoughts and quiet comfort to you and the family, ' + name + '. You are in my heart. 🤍',
-            partner: 'Thinking of you with love and quiet comfort today, ' + name + '. I am always right here beside you. 🤍',
-            colleague: 'Sending warm thoughts and sincere condolences to you and your loved ones, ' + name + '. 🤍',
-            client: 'Wishing you peace, strength, and comfort in the days ahead, ' + name + '. Please accept my deepest sympathy. 🤍',
-          },
-          formal: {
-            friend: 'Please accept my sincerest condolences, ' + name + '. Wishing you strength, peace, and comfort during this difficult time.',
-            family: 'Please accept my deepest sympathy on your loss, ' + name + '. Wishing you and your family peace and solace.',
-            partner: 'My deepest condolences, ' + name + '. Wishing you quiet strength and comfort in the days ahead.',
-            colleague: 'Please accept my sincere condolences on your loss, ' + name + '. Wishing you and your family comfort and peace.',
-            client: 'Please accept our deepest condolences during this time of loss, ' + name + '. Our thoughts are with you and your family.',
-          },
-        },
-        get_well: {
-          warm: {
-            friend: 'Wishing you a smooth and speedy recovery, ' + name + '! 💐 Thinking of you and hoping you feel much better soon.',
-            family: 'Sending lots of love and healing thoughts your way, ' + name + '! 💐 Rest up and feel better soon.',
-            partner: 'Take all the rest you need, ' + name + '. 💐 Sending you love and wishing you a gentle, speedy recovery.',
-            colleague: 'Wishing you a speedy recovery, ' + name + '! 💐 Take good care of yourself and feel better soon.',
-            client: 'Wishing you a swift and comfortable recovery, ' + name + '. 💐 Sending warm thoughts your way.',
-          },
-          fun: {
-            friend: 'Sending sunshine and good healing vibes your way, ' + name + "! 💐 Hope you're back on your feet in no time.",
-            family: 'Rest up and let everyone pamper you, ' + name + '! 💐 Wishing you a quick and cozy recovery.',
-            partner: "Doctor's orders: extra rest and zero chores, " + name + '! 💐 Hope you feel much better very soon.',
-            colleague: "Hope you're feeling 100% again soon, " + name + '! 💐 Take it easy and get plenty of rest.',
-            client: 'Sending bright, encouraging thoughts for a quick recovery, ' + name + '! 💐 Wishing you better days ahead.',
-          },
-          formal: {
-            friend: 'Wishing you a swift and full recovery, ' + name + '. Please take good care of yourself.',
-            family: 'Sending warm wishes for your health and a smooth recovery, ' + name + '.',
-            partner: 'Wishing you comfort, rest, and a speedy return to good health, ' + name + '.',
-            colleague: 'Wishing you a smooth and speedy recovery, ' + name + '. Take all the time you need to rest.',
-            client: 'Wishing you a swift and complete recovery, ' + name + '. Sending our warmest regards for your health.',
-          },
-        },
-        thank_you: {
-          warm: {
-            friend: 'Thank you so much, ' + name + '! 🙏 I truly appreciate your kindness and everything you do.',
-            family: 'Thank you from the bottom of my heart, ' + name + '! 🙏 So grateful for your love and generosity.',
-            partner: 'Thank you for being so thoughtful and wonderful, ' + name + '! 🙏 I appreciate you more than words can say.',
-            colleague: 'Thank you so much for your help and support, ' + name + '! 🙏 Truly appreciate working with you.',
-            client: 'Thank you for your trust and continued partnership, ' + name + '! 🙏 We truly appreciate you.',
-          },
-          fun: {
-            friend: "You're the best, " + name + '! 🙏 Huge thank you for coming through—I appreciate you!',
-            family: 'Big thanks to you, ' + name + "! 🙏 Don't know what I'd do without you!",
-            partner: 'Huge thank you, ' + name + '! 🙏 You always make everything brighter—so grateful for you!',
-            colleague: 'Major shoutout and thank you, ' + name + '! 🙏 Really appreciate all your help!',
-            client: 'A big thank you from all of us, ' + name + '! 🙏 We truly appreciate working together!',
-          },
-          formal: {
-            friend: 'Please accept my sincere thanks, ' + name + '. Your thoughtfulness is deeply appreciated.',
-            family: 'Thank you sincerely for your generosity and kindness, ' + name + '.',
-            partner: 'Thank you deeply for your support and thoughtfulness, ' + name + '.',
-            colleague: 'Thank you very much for your assistance and collaboration, ' + name + '. It is sincerely appreciated.',
-            client: 'Thank you for your valued partnership and support, ' + name + '. We sincerely appreciate your trust.',
-          },
-        },
-        milestone: {
-          warm: {
-            friend: 'Congratulations, ' + name + '! ✨ So proud of you and excited for your next chapter!',
-            family: 'Congratulations, ' + name + '! ✨ Our whole family is so proud of this amazing milestone!',
-            partner: 'Congratulations, ' + name + '! ✨💖 Watching you achieve this fills me with so much pride!',
-            colleague: 'Congratulations on this milestone, ' + name + '! ✨ So glad to celebrate your hard-earned success!',
-            client: 'Congratulations on this impressive milestone, ' + name + '! ✨ Wishing you continued growth and success!',
-          },
-          fun: {
-            friend: 'Huge congratulations, ' + name + '! 🎓🍾 Time to celebrate this incredible milestone!',
-            family: 'Way to go, ' + name + '! 🎉🍾 Pop the confetti—we are celebrating you big time!',
-            partner: 'You did it, ' + name + '! 🎉💖 Time to celebrate this huge win together!',
-            colleague: 'Huge congrats, ' + name + "! 🎉👏 Well deserved—let's celebrate this win!",
-            client: 'Big congratulations, ' + name + "! 🎉 Here's to this exciting milestone and what's next!",
-          },
-          formal: {
-            friend: 'Warmest congratulations on this noteworthy milestone, ' + name + '. Wishing you continued excellence.',
-            family: 'Warmest congratulations on this wonderful achievement, ' + name + '. Wishing you continued happiness and success.',
-            partner: 'Congratulations on this remarkable milestone, ' + name + '. Wishing you continued fulfillment in this new chapter.',
-            colleague: 'Congratulations on this noteworthy milestone, ' + name + '. Wishing you continued professional excellence.',
-            client: 'Warmest congratulations on your recent milestone, ' + name + '. Wishing you and your team continued success.',
-          },
-        },
+        birthday:{warm:{friend:'Happy Birthday, {n}! 🎂 Wishing you a day filled with love, laughter, and wonderful memories!',family:'Happy Birthday, {n}! 🎂 So grateful to have you in the family—wishing you a joyful year ahead!',partner:"Happy Birthday, {n}! 🎂💖 Every year with you is my favorite—here's to celebrating you today!",colleague:'Happy Birthday, {n}! 🎂 Wishing you a wonderful day and a fantastic year ahead—great working with you!',client:'Happy Birthday, {n}! 🎂 Wishing you a wonderful celebration and a bright, successful year ahead!'},fun:{friend:'Happy Birthday, {n}! 🎉 Another year cooler—time to celebrate big and treat yourself today!',family:"Happy Birthday, {n}! 🎉 Here's to cake, laughs, and making today all about you!",partner:"Happy Birthday, {n}! 🎉💖 Ready to spoil you today—let's make this your best birthday yet!",colleague:'Happy Birthday, {n}! 🎉 Hope your inbox stays quiet and your day is packed with cake and good vibes!',client:'Happy Birthday, {n}! 🎉 Hope you get to step away, celebrate, and enjoy a well-deserved treat today!'},formal:{friend:'Wishing you a very Happy Birthday, {n}. May the upcoming year bring you continued success and joy.',family:'Wishing you a wonderful Happy Birthday, {n}. May the year ahead bring health, peace, and joy.',partner:'Wishing you the happiest of birthdays, {n}. May this year bring us many more cherished moments together.',colleague:'Wishing you a very Happy Birthday, {n}. May the coming year bring you continued success and rewarding milestones.',client:'Warmest wishes on your birthday, {n}. Wishing you continued success, health, and prosperity in the year ahead.'}},
+        anniversary:{warm:{friend:'Happy Anniversary, {n}! 💍 Wishing you a wonderful day celebrating your special journey together!',family:'Happy Anniversary, {n}! 💍 Sending love and warmest wishes as you celebrate another beautiful year!',partner:"Happy Anniversary, {n}! 💍💖 So thankful for every memory we've shared—here's to many more years together!",colleague:'Happy Anniversary, {n}! 🎉 Congratulations on another fantastic year—thank you for all you bring to the team!',client:'Happy Anniversary, {n}! 🌟 Wishing you a wonderful celebration and continued success in the years ahead!'},fun:{friend:'Happy Anniversary, {n}! 🥂 Cheers to another year of love, laughs, and great adventures!',family:'Happy Anniversary, {n}! 🥂 Time to pop the bubbly and celebrate another amazing year!',partner:"Happy Anniversary, {n}! 🥂💖 Still my favorite adventure partner—let's celebrate big tonight!",colleague:'Happy Anniversary, {n}! 🥂 Another awesome year in the books—cheers to many more wins ahead!',client:'Happy Anniversary, {n}! 🥂 Cheers to a wonderful milestone and many more exciting years ahead!'},formal:{friend:'Warmest congratulations on your Anniversary, {n}. Wishing you continued happiness and companionship.',family:'Warmest congratulations on your Anniversary, {n}. Wishing you many more years of love and joy.',partner:'Happy Anniversary, {n}. I am deeply grateful for the life and memories we continue to build together.',colleague:'Congratulations on your Anniversary, {n}. Thank you for your dedication and wishing you continued success.',client:'Warmest congratulations on your Anniversary, {n}. We appreciate our partnership and wish you continued excellence.'}},
+        everyday:{warm:{friend:'Thinking of you, {n}! ✨ Hope your week is going wonderfully—sending warm wishes your way!',family:'Thinking of you, {n}! 💐 Sending love and a little something to brighten your day!',partner:'Just wanted to say I appreciate you, {n}! 💖 Hope today brings you a big smile!',colleague:'Thank you for all your great work, {n}! 🌟 Wishing you a wonderful rest of the week!',client:'Thank you for your continued partnership, {n}! ✨ Wishing you a wonderful week ahead!'},fun:{friend:'Hey {n}! 🎉 Just a quick excuse to send good vibes and a little treat your way!',family:'Hey {n}! 🎈 Sending a surprise smile and some good energy your way today!',partner:'Hey {n}! 💖 No special occasion needed—just felt like spoiling you a little today!',colleague:'Shoutout to you, {n}! ☕ Thanks for being awesome—treat yourself today!',client:"Hello {n}! 🌟 Hope your week is off to a fantastic start—here's a small treat to brighten your day!"},formal:{friend:'Sending my warmest regards, {n}. Wishing you all the best in the days ahead.',family:'Sending warm thoughts and best wishes to you, {n}. Hope all is well.',partner:'Thinking of you fondly, {n}. Wishing you a peaceful and rewarding day.',colleague:'Thank you for your thoughtful collaboration, {n}. Wishing you a productive and rewarding week.',client:'Thank you for your valued partnership, {n}. Wishing you continued success in the season ahead.'}},
+        valentines:{warm:"Happy Valentine's Day, {n}! 💖 Sending you love and sweetest thoughts today!",fun:"Happy Valentine's Day, {n}! 🌹 Enjoy every single bit of today!",formal:"Wishing you a wonderful Valentine's Day, {n}, filled with joy and appreciation."},
+        mothers_day:{warm:"Happy Mother's Day, {n}! 💐 Thank you for everything you do and the endless love you give!",fun:"Happy Mother's Day, {n}! 🌸 Sit back, relax, and get spoiled today!",formal:"Wishing you a very Happy Mother's Day, {n}, filled with joy, peace, and appreciation."},
+        fathers_day:{warm:"Happy Father's Day, {n}! 👑 Thanks for being amazing and always having our back!",fun:"Happy Father's Day, {n}! 👔 Hope your day is filled with great relaxation and good vibes!",formal:"Wishing you a very Happy Father's Day, {n}, and a wonderful year ahead."},
+        thanksgiving:{warm:'Happy Thanksgiving, {n}! 🦃 Grateful for you and wishing you a warm holiday season!',fun:'Happy Turkey Day, {n}! 🍂 Hope your day is packed with good food and lots of laughs!',formal:'Wishing you and your family a restful and joyous Thanksgiving holiday, {n}.'},
+        christmas:{warm:'Merry Christmas, {n}! 🎄 May your holidays be bright, cozy, and filled with joy!',fun:'Merry Christmas & Happy Holidays, {n}! 🎅 Wishing you endless treats and great festive vibes!',formal:'Wishing you a joyous Christmas season and a peaceful, prosperous New Year, {n}.'},
+        easter:{warm:'Happy Easter, {n}! 🐰 Wishing you and your family a peaceful, blessed spring!',fun:'Happy Easter, {n}! 🐣 Hope you find plenty of chocolate and spring sunshine today!',formal:'Wishing you a joyous and uplifting Easter celebration, {n}.'},
+        halloween:{warm:'Happy Halloween, {n}! 🎃 Hope your night is full of treats and festive fun!',fun:'Spooky season is here! 👻 Happy Halloween, {n}!',formal:'Wishing you a fun and safe Halloween celebration, {n}.'},
+        independence_day:{warm:'Happy 4th of July, {n}! 🎆 Wishing you a fantastic celebration and fireworks!',fun:'Happy 4th of July, {n}! 🇺🇸 Burgers, fireworks, and good times ahead!',formal:'Wishing you a proud and celebratory Independence Day, {n}.'},
+        memorial_day:{warm:'Thinking of you this Memorial Day, {n}. Wishing you a peaceful day of remembrance and gratitude. 🇺🇸',fun:'Wishing you a meaningful and peaceful Memorial Day weekend, {n}. 🇺🇸',formal:'Wishing you a peaceful and reflective Memorial Day, {n}, as we honor and remember those who served.'},
+        new_year:{warm:'Happy New Year, {n}! 🥂 Wishing you health, happiness, and prosperity in the new year!',fun:"Happy New Year, {n}! 🎉 Let's make this upcoming year the most epic one yet!",formal:'Wishing you a successful and rewarding New Year, {n}.'},
+        womens_day:{warm:"Happy International Women's Day, {n}! 🌸 Celebrating you and all the incredible things you do!",fun:"Happy Women's Day, {n}! ✨ Keep shining bright and inspiring everyone around you!",formal:"Wishing you a wonderful and uplifting International Women's Day, {n}."},
+        grandparents_day:{warm:'Happy Grandparents Day, {n}! 💐 Thank you for your love, wisdom, and warm hugs!',fun:'Happy Grandparents Day, {n}! 💖 Hope your day is filled with lots of joy and treats!',formal:'Wishing you a peaceful and blessed Grandparents Day, {n}.'},
+        boss_day:{warm:"Happy Boss's Day, {n}! 🌟 Thank you for your leadership, encouragement, and support!",fun:"Happy Boss's Day, {n}! ☕ Hope you get to relax and enjoy a great day!",formal:"Wishing you a very Happy Boss's Day, {n}, and continued success."},
+        hanukkah:{warm:'Happy Hanukkah, {n}! 🕎 Wishing you and your family peace, light, and joy this holiday season!',fun:'Chag Sameach & Happy Hanukkah, {n}! 🍩 May your week be filled with light, latkes, and laughter!',formal:'Wishing you a joyous and bright Hanukkah celebration, {n}.'},
+        sympathy:{warm:{friend:'Thinking of you during this difficult time, {n}. Sending my deepest condolences and warmest thoughts. 🤍',family:'Holding you close in my heart during this difficult time, {n}. Sending love, strength, and deepest sympathy. 🤍',partner:'I am here for you every step of the way, {n}. Sending you comfort, love, and gentle thoughts today. 🤍',colleague:'So sorry for your loss, {n}. Keeping you and your family in my thoughts during this difficult time. 🤍',client:'Please accept my heartfelt sympathy during this difficult time, {n}. Thinking of you and your loved ones. 🤍'},fun:{friend:'Sending you comfort, peace, and heartfelt sympathy, {n}. Keeping you and your loved ones in my thoughts. 🤍',family:'Sending gentle thoughts and quiet comfort to you and the family, {n}. You are in my heart. 🤍',partner:'Thinking of you with love and quiet comfort today, {n}. I am always right here beside you. 🤍',colleague:'Sending warm thoughts and sincere condolences to you and your loved ones, {n}. 🤍',client:'Wishing you peace, strength, and comfort in the days ahead, {n}. Please accept my deepest sympathy. 🤍'},formal:{friend:'Please accept my sincerest condolences, {n}. Wishing you strength, peace, and comfort during this difficult time.',family:'Please accept my deepest sympathy on your loss, {n}. Wishing you and your family peace and solace.',partner:'My deepest condolences, {n}. Wishing you quiet strength and comfort in the days ahead.',colleague:'Please accept my sincere condolences on your loss, {n}. Wishing you and your family comfort and peace.',client:'Please accept our deepest condolences during this time of loss, {n}. Our thoughts are with you and your family.'}},
+        get_well:{warm:{friend:'Wishing you a smooth and speedy recovery, {n}! 💐 Thinking of you and hoping you feel much better soon.',family:'Sending lots of love and healing thoughts your way, {n}! 💐 Rest up and feel better soon.',partner:'Take all the rest you need, {n}. 💐 Sending you love and wishing you a gentle, speedy recovery.',colleague:'Wishing you a speedy recovery, {n}! 💐 Take good care of yourself and feel better soon.',client:'Wishing you a swift and comfortable recovery, {n}. 💐 Sending warm thoughts your way.'},fun:{friend:"Sending sunshine and good healing vibes your way, {n}! 💐 Hope you're back on your feet in no time.",family:'Rest up and let everyone pamper you, {n}! 💐 Wishing you a quick and cozy recovery.',partner:"Doctor's orders: extra rest and zero chores, {n}! 💐 Hope you feel much better very soon.",colleague:"Hope you're feeling 100% again soon, {n}! 💐 Take it easy and get plenty of rest.",client:'Sending bright, encouraging thoughts for a quick recovery, {n}! 💐 Wishing you better days ahead.'},formal:{friend:'Wishing you a swift and full recovery, {n}. Please take good care of yourself.',family:'Sending warm wishes for your health and a smooth recovery, {n}.',partner:'Wishing you comfort, rest, and a speedy return to good health, {n}.',colleague:'Wishing you a smooth and speedy recovery, {n}. Take all the time you need to rest.',client:'Wishing you a swift and complete recovery, {n}. Sending our warmest regards for your health.'}},
+        thank_you:{warm:{friend:'Thank you so much, {n}! 🙏 I truly appreciate your kindness and everything you do.',family:'Thank you from the bottom of my heart, {n}! 🙏 So grateful for your love and generosity.',partner:'Thank you for being so thoughtful and wonderful, {n}! 🙏 I appreciate you more than words can say.',colleague:'Thank you so much for your help and support, {n}! 🙏 Truly appreciate working with you.',client:'Thank you for your trust and continued partnership, {n}! 🙏 We truly appreciate you.'},fun:{friend:"You're the best, {n}! 🙏 Huge thank you for coming through—I appreciate you!",family:"Big thanks to you, {n}! 🙏 Don't know what I'd do without you!",partner:'Huge thank you, {n}! 🙏 You always make everything brighter—so grateful for you!',colleague:'Major shoutout and thank you, {n}! 🙏 Really appreciate all your help!',client:'A big thank you from all of us, {n}! 🙏 We truly appreciate working together!'},formal:{friend:'Please accept my sincere thanks, {n}. Your thoughtfulness is deeply appreciated.',family:'Thank you sincerely for your generosity and kindness, {n}.',partner:'Thank you deeply for your support and thoughtfulness, {n}.',colleague:'Thank you very much for your assistance and collaboration, {n}. It is sincerely appreciated.',client:'Thank you for your valued partnership and support, {n}. We sincerely appreciate your trust.'}},
+        milestone:{warm:{friend:'Congratulations, {n}! ✨ So proud of you and excited for your next chapter!',family:'Congratulations, {n}! ✨ Our whole family is so proud of this amazing milestone!',partner:'Congratulations, {n}! ✨💖 Watching you achieve this fills me with so much pride!',colleague:'Congratulations on this milestone, {n}! ✨ So glad to celebrate your hard-earned success!',client:'Congratulations on this impressive milestone, {n}! ✨ Wishing you continued growth and success!'},fun:{friend:'Huge congratulations, {n}! 🎓🍾 Time to celebrate this incredible milestone!',family:'Way to go, {n}! 🎉🍾 Pop the confetti—we are celebrating you big time!',partner:'You did it, {n}! 🎉💖 Time to celebrate this huge win together!',colleague:"Huge congrats, {n}! 🎉👏 Well deserved—let's celebrate this win!",client:"Big congratulations, {n}! 🎉 Here's to this exciting milestone and what's next!"},formal:{friend:'Warmest congratulations on this noteworthy milestone, {n}. Wishing you continued excellence.',family:'Warmest congratulations on this wonderful achievement, {n}. Wishing you continued happiness and success.',partner:'Congratulations on this remarkable milestone, {n}. Wishing you continued fulfillment in this new chapter.',colleague:'Congratulations on this noteworthy milestone, {n}. Wishing you continued professional excellence.',client:'Warmest congratulations on your recent milestone, {n}. Wishing you and your team continued success.'}},
       };
 
       var categoryGreetings = greetings[type] || greetings.everyday;
@@ -3411,98 +2989,19 @@
 
       // prettier-ignore
       var altGreetings = {
-        birthday: {
-          warm: [
-            'Wishing you the happiest of birthdays, ' + name + '! 🎂 Hope your day is as bright and wonderful as you are.',
-            'Warmest birthday wishes, ' + name + '! 🎂 May the year ahead bring you joy, health, and great moments.',
-          ],
-          fun: [
-            'Cheers to another trip around the sun, ' + name + '! 🎉 Have an awesome birthday full of laughs and cake!',
-            'Happy Birthday, ' + name + '! 🥳 Wishing you zero stress, extra frosting, and an unforgettable celebration!',
-          ],
-          formal: [
-            'Warmest birthday wishes, ' + name + '. Wishing you a pleasant celebration and a prosperous year ahead.',
-            'Please accept my best wishes on your birthday, ' + name + '. May the coming year be rewarding and fulfilling.',
-          ],
-        },
-        anniversary: {
-          warm: [
-            'Happy Anniversary, ' + name + '! 💍 Wishing you many more years of love, laughter, and shared happiness.',
-            'Warmest anniversary wishes, ' + name + '! 💍 Celebrating the wonderful memories you have built together.',
-          ],
-          fun: [
-            'Happy Anniversary, ' + name + '! 🥂 Still an unbeatable duo—hope you celebrate in style today!',
-            'Cheers to another amazing year together, ' + name + '! 🎊 Here is to even more adventures ahead!',
-          ],
-          formal: [
-            'Congratulations on your anniversary, ' + name + '. Wishing you continued happiness and many memorable years ahead.',
-            'Warmest regards on your anniversary, ' + name + '. May the coming year bring you lasting joy.',
-          ],
-        },
-        milestone: {
-          warm: [
-            'Congratulations on this wonderful milestone, ' + name + '! ✨ So proud of all you have accomplished.',
-          ],
-          fun: [
-            'Way to go, ' + name + '! 🎉 Huge congratulations on crushing this milestone—time to celebrate!',
-          ],
-          formal: [
-            'Please accept my sincere congratulations on this milestone, ' + name + '. Wishing you continued success.',
-          ],
-        },
-        sympathy: {
-          warm: [
-            'Sending heartfelt condolences and gentle thoughts to you, ' + name + '. 🤍 Wishing you comfort and peace.',
-          ],
-          fun: [
-            'Holding you close in my thoughts today, ' + name + '. 🤍 Wishing you strength and comfort.',
-          ],
-          formal: [
-            'Please accept my sincere condolences, ' + name + '. Wishing you and your family peace during this difficult time.',
-          ],
-        },
-        get_well: {
-          warm: [
-            'Thinking of you and wishing you a smooth, speedy recovery, ' + name + '. 💐 Take good care of yourself!',
-          ],
-          fun: [
-            'Sending good vibes and a speedy recovery your way, ' + name + '! 💐 Hope you are back on your feet soon!',
-          ],
-          formal: [
-            'Wishing you a swift and comfortable recovery, ' + name + '. Please take all the time you need to rest.',
-          ],
-        },
-        thank_you: {
-          warm: [
-            'Thank you so much, ' + name + '! 🙏 Your kindness and support truly mean a great deal.',
-          ],
-          fun: [
-            'You are the best, ' + name + '! 🙌 Thanks a million for everything—you really made my day!',
-          ],
-          formal: [
-            'Please accept my sincere thanks, ' + name + '. Your generosity and assistance are greatly appreciated.',
-          ],
-        },
-        everyday: {
-          warm: [
-            'Thinking of you today, ' + name + '! 💛 Wishing you a bright, peaceful, and joyful day ahead.',
-            'Sending warm wishes your way, ' + name + '! 💛 Hope today brings plenty of reasons to smile.',
-          ],
-          fun: [
-            'Hey ' + name + '! 🎉 Sending awesome vibes your way—hope you have a fantastic day!',
-            'Cheers to a great day, ' + name + '! ✨ Hope something fun makes you smile today!',
-          ],
-          formal: [
-            'Warmest regards, ' + name + '. Wishing you a pleasant day and continued success in the weeks ahead.',
-            'Best wishes to you, ' + name + '. Hoping this note finds you well and thriving.',
-          ],
-        },
+        birthday:{warm:['Wishing you the happiest of birthdays, {n}! 🎂 Hope your day is as bright and wonderful as you are.','Warmest birthday wishes, {n}! 🎂 May the year ahead bring you joy, health, and great moments.'],fun:['Cheers to another trip around the sun, {n}! 🎉 Have an awesome birthday full of laughs and cake!','Happy Birthday, {n}! 🥳 Wishing you zero stress, extra frosting, and an unforgettable celebration!'],formal:['Warmest birthday wishes, {n}. Wishing you a pleasant celebration and a prosperous year ahead.','Please accept my best wishes on your birthday, {n}. May the coming year be rewarding and fulfilling.']},
+        anniversary:{warm:['Happy Anniversary, {n}! 💍 Wishing you many more years of love, laughter, and shared happiness.','Warmest anniversary wishes, {n}! 💍 Celebrating the wonderful memories you have built together.'],fun:['Happy Anniversary, {n}! 🥂 Still an unbeatable duo—hope you celebrate in style today!','Cheers to another amazing year together, {n}! 🎊 Here is to even more adventures ahead!'],formal:['Congratulations on your anniversary, {n}. Wishing you continued happiness and many memorable years ahead.','Warmest regards on your anniversary, {n}. May the coming year bring you lasting joy.']},
+        milestone:{warm:['Congratulations on this wonderful milestone, {n}! ✨ So proud of all you have accomplished.'],fun:['Way to go, {n}! 🎉 Huge congratulations on crushing this milestone—time to celebrate!'],formal:['Please accept my sincere congratulations on this milestone, {n}. Wishing you continued success.']},
+        sympathy:{warm:['Sending heartfelt condolences and gentle thoughts to you, {n}. 🤍 Wishing you comfort and peace.'],fun:['Holding you close in my thoughts today, {n}. 🤍 Wishing you strength and comfort.'],formal:['Please accept my sincere condolences, {n}. Wishing you and your family peace during this difficult time.']},
+        get_well:{warm:['Thinking of you and wishing you a smooth, speedy recovery, {n}. 💐 Take good care of yourself!'],fun:['Sending good vibes and a speedy recovery your way, {n}! 💐 Hope you are back on your feet soon!'],formal:['Wishing you a swift and comfortable recovery, {n}. Please take all the time you need to rest.']},
+        thank_you:{warm:['Thank you so much, {n}! 🙏 Your kindness and support truly mean a great deal.'],fun:['You are the best, {n}! 🙌 Thanks a million for everything—you really made my day!'],formal:['Please accept my sincere thanks, {n}. Your generosity and assistance are greatly appreciated.']},
+        everyday:{warm:['Thinking of you today, {n}! 💛 Wishing you a bright, peaceful, and joyful day ahead.','Sending warm wishes your way, {n}! 💛 Hope today brings plenty of reasons to smile.'],fun:['Hey {n}! 🎉 Sending awesome vibes your way—hope you have a fantastic day!','Cheers to a great day, {n}! ✨ Hope something fun makes you smile today!'],formal:['Warmest regards, {n}. Wishing you a pleasant day and continued success in the weeks ahead.','Best wishes to you, {n}. Hoping this note finds you well and thriving.']},
       };
 
       var altCategory = altGreetings[type] || altGreetings.everyday;
       var altList = altCategory[tone] || altCategory.warm || [];
       var variants = [primaryGreeting].concat(altList);
-      var out = variants[variantIdx % variants.length];
+      var out = variants[variantIdx % variants.length].replace(/\{n\}/g, name);
       // prettier-ignore
       var mNum = options.milestoneNumber !== undefined && options.milestoneNumber !== null ? parseInt(options.milestoneNumber, 10) : NaN;
       // prettier-ignore

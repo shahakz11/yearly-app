@@ -2921,12 +2921,14 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
       await expect(
         firstCard.locator('.popup-tag-remove[aria-label="Remove tag Jazz"]')
       ).toBeFocused();
+      await waitForSarahTagsPersisted(['Peonies', 'Jazz']);
 
       // Remove last tag -> focus moves to previous tag ("Peonies")
       await popupPage.keyboard.press('Enter');
       await expect(
         firstCard.locator('.popup-tag-remove[aria-label="Remove tag Peonies"]')
       ).toBeFocused();
+      await waitForSarahTagsPersisted(['Peonies']);
 
       // Remove final tag -> focus moves to Add Tag button
       await popupPage.keyboard.press('Enter');
