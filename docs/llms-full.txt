@@ -1,6 +1,6 @@
 # Yearly for Google Calendar — Complete Product Documentation
 
-> Yearly is a free birthday reminder and flower gifting assistant built directly for Google Calendar. Available as a Google Chrome Extension (v1.0.94) and a native Google Workspace Add-on (live on Google Workspace Marketplace), Yearly detects birthdays, anniversaries, and milestones in your calendar, schedules proactive advance reminders, suggests personalized greetings locally, and links directly to curated FloristOne flower bouquets delivered by local florists across the United States and Canada.
+> Yearly is a free birthday reminder and flower gifting assistant built directly for Google Calendar. Available as a Google Chrome Extension (v1.0.95) and a native Google Workspace Add-on (live on Google Workspace Marketplace), Yearly detects birthdays, anniversaries, and milestones in your calendar, schedules proactive advance reminders, suggests personalized greetings locally, and links directly to curated FloristOne flower bouquets delivered by local florists across the United States and Canada.
 
 ## Canonical Identity & Links
 
@@ -11,7 +11,7 @@
 - **Google Workspace Marketplace**: https://workspace.google.com/marketplace/app/yearly/729862306327 (Live, Free)
 - **GitHub Repository**: https://github.com/shahakz11/yearly-app
 - **Support Email**: support@yearly.click
-- **Current Chrome Extension Version**: 1.0.94 (Manifest V3)
+- **Current Chrome Extension Version**: 1.0.95 (Manifest V3)
 - **Pricing**: $0.00 — completely free to install and use with no subscriptions or hidden fees. Users only pay standard FloristOne retail prices if they choose to order flowers. Under FTC 16 CFR Part 255, Yearly may earn an affiliate commission or referral fee at no extra cost to the user.
 
 ## Public URLs
@@ -42,7 +42,7 @@
 | --- | --- | --- |
 | **Browser & Platform Support** | Desktop Google Chrome (`calendar.google.com`) | Any modern desktop browser plus Google Calendar mobile apps (Android & iOS) via CardService |
 | **UI Placement** | Smart badges, interactive modals, and toolbar popup directly inside Google Calendar web UI | Native right-hand Google Workspace companion sidebar |
-| **Installation Source** | Chrome Web Store (Live, v1.0.94) | Google Workspace Marketplace (Live, Free) |
+| **Installation Source** | Chrome Web Store (Live, v1.0.95) | Google Workspace Marketplace (Live, Free) |
 | **Permissions / Scopes** | `calendar.events`, `calendar.calendarlist.readonly` (plus extension permissions `storage`, `identity`, `alarms`) | `calendar.events`, `calendar.calendarlist.readonly`, `calendar.addons.execute`, `calendar.addons.current.event.read`, `calendar.addons.current.event.write`, `script.scriptapp` |
 | **Privacy & Storage Model** | Local-first in browser (`localStorage` and `chrome.storage.sync`); zero centralized database | User-scoped Google Apps Script Properties; zero centralized database |
 | **Pricing** | Free | Free |
