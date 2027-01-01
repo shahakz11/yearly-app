@@ -24,7 +24,10 @@ describe('Shared Greeting, Share & Profile UI (extension/shared/greetingSharePro
     expect(sharedUi.buildEmailSubject('thank_you', 'Sarah')).toBe('Thank You, Sarah!');
     expect(sharedUi.buildEmailSubject('memorial_day', 'Sarah')).toBe('Memorial Day Wishes, Sarah');
     expect(sharedUi.buildEmailSubject('anniversary', 'Sarah')).toBe('Happy Anniversary, Sarah!');
-    expect(sharedUi.buildEmailSubject('birthday', 'Sarah')).toBe('Happy Celebration, Sarah!');
+    expect(sharedUi.buildEmailSubject('birthday', 'Sarah')).toBe('Happy Birthday, Sarah!');
+    expect(sharedUi.buildEmailSubject('general', 'Sarah')).toBe('Happy Celebration, Sarah!');
+    expect(sharedUi.buildEmailSubject('', 'Sarah')).toBe('Happy Celebration, Sarah!');
+    expect(sharedUi.buildEmailSubject(undefined, 'Sarah')).toBe('Happy Celebration, Sarah!');
   });
 
   it('supports tone selection, relationship change, and regenerate cycling with profile persistence', () => {

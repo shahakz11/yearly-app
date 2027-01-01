@@ -5124,4 +5124,152 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
       expect(quickLogPrompt.classList.contains('autogifter-panel-hidden')).toBe(false);
     });
   });
+
+  describe('Region-aware gift brand attribution and International status bar suppression', () => {
+    it('records Digital Gift (never FloristOne) when clicking Mark as Sent in International mode and records partner name when a gift card partner is selected', async () => {
+      core.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'aff-gc-intl',
+        AMAZON_ASSOCIATES_TAG: 'yearly-20',
+      });
+
+      try {
+        content.openGiftModal({
+          eventId: 'evt-intl-mark-1',
+          recipientName: 'Maya Chen',
+          celebrationType: 'birthday',
+          occasionCategory: 'birthday',
+          eventDate: '2026-07-15',
+          region: 'GLOBAL',
+        });
+
+        const host = env.document.getElementById('autogifter-modal-host') as any;
+        const modal = host.shadowRoot.querySelector('#autogifter-modal') as any;
+        const markBtn = modal.querySelector('[data-action="modal-mark-sent"]') as any;
+        expect(markBtn).toBeTruthy();
+
+        markBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 20));
+
+        const statusText = modal.querySelector('.autogifter-gift-status-text') as any;
+        expect(statusText?.textContent).toBe('✓ Gift Sent · Reminders paused · Digital Gift');
+        expect(statusText?.textContent).not.toContain('FloristOne');
+
+        const savedHistory = await new Promise<any[]>((resolve) => {
+          (global as any).chrome.storage.local.get(['autogifter_gift_history'], (res: any) =>
+            resolve(res.autogifter_gift_history || [])
+          );
+        });
+        const rec = savedHistory.find((r) => r.eventId === 'evt-intl-mark-1');
+        expect(rec).toBeTruthy();
+        expect(rec.brand).toBe('Digital Gift');
+        expect(rec.brand).not.toContain('FloristOne');
+
+        // Undo, select a digital gift card partner, and Mark as Sent again
+        const undoBtn = modal.querySelector('[data-action="modal-undo-sent"]') as any;
+        undoBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 20));
+
+        const partnerCards = modal.querySelectorAll('.autogifter-partner-card');
+        expect(partnerCards.length).toBeGreaterThan(0);
+        partnerCards[0].dispatchEvent(new MockEvent('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 10));
+
+        const markBtn2 = modal.querySelector('[data-action="modal-mark-sent"]') as any;
+        markBtn2.dispatchEvent(new MockEvent('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 20));
+
+        const statusText2 = modal.querySelector('.autogifter-gift-status-text') as any;
+        expect(statusText2?.textContent).toContain('✓ Gift Sent · Reminders paused · ');
+        expect(statusText2?.textContent).not.toContain('FloristOne');
+      } finally {
+        core.configurePartnerCredentials({
+          GIFTCARDS_COM_AFFILIATE_ID: '',
+          AMAZON_ASSOCIATES_TAG: '',
+        });
+      }
+    });
+
+    it('preserves FloristOne floral attribution in US & Canada mode and suppresses FloristOne fallback when toggling to International', async () => {
+      // Seed a legacy sent record with empty giftName and FloristOne brand
+      await new Promise<void>((resolve) => {
+        (global as any).chrome.storage.local.set(
+          {
+            autogifter_gift_history: [
+              {
+                id: 'evt-legacy-floral',
+                eventId: 'evt-legacy-floral',
+                recipientName: 'Liam Carter',
+                celebrationType: 'birthday',
+                eventDate: '2026-08-20',
+                year: 2026,
+                giftName: '',
+                brand: 'FloristOne',
+                status: 'sent',
+                timestamp: '2026-08-20T10:00:00.000Z',
+              },
+            ],
+          },
+          () => resolve()
+        );
+      });
+
+      content.openGiftModal({
+        eventId: 'evt-legacy-floral',
+        recipientName: 'Liam Carter',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        eventDate: '2026-08-20',
+        region: 'US',
+      });
+
+      const host = env.document.getElementById('autogifter-modal-host') as any;
+      const modal = host.shadowRoot.querySelector('#autogifter-modal') as any;
+      // In US mode, FloristOne fallback is shown
+      let statusText = modal.querySelector('.autogifter-gift-status-text') as any;
+      expect(statusText?.textContent).toBe('✓ Gift Sent · Reminders paused · FloristOne');
+
+      // Toggling to International immediately suppresses FloristOne in the status bar
+      const regionPills = modal.querySelectorAll('.autogifter-region-pill') as any[];
+      const intlBtn = regionPills.find((b: any) => b.dataset?.region === 'GLOBAL');
+      expect(intlBtn).toBeTruthy();
+      intlBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      statusText = modal.querySelector('.autogifter-gift-status-text') as any;
+      expect(statusText?.textContent).toBe('✓ Gift Sent · Reminders paused');
+      expect(statusText?.textContent).not.toContain('FloristOne');
+
+      // Toggling back to US & Canada restores floral attribution
+      const usBtn = regionPills.find((b: any) => b.dataset?.region === 'US');
+      expect(usBtn).toBeTruthy();
+      usBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      statusText = modal.querySelector('.autogifter-gift-status-text') as any;
+      expect(statusText?.textContent).toBe('✓ Gift Sent · Reminders paused · FloristOne');
+    });
+
+    it('records floral brand for Mark as Sent in US & Canada mode when a bouquet is selected', async () => {
+      content.openGiftModal({
+        eventId: 'evt-us-floral-1',
+        recipientName: 'Noah Brooks',
+        celebrationType: 'birthday',
+        occasionCategory: 'birthday',
+        eventDate: '2026-09-10',
+        region: 'US',
+      });
+
+      const host = env.document.getElementById('autogifter-modal-host') as any;
+      const modal = host.shadowRoot.querySelector('#autogifter-modal') as any;
+      const markBtn = modal.querySelector('[data-action="modal-mark-sent"]') as any;
+      markBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 20));
+
+      const savedHistory = await new Promise<any[]>((resolve) => {
+        (global as any).chrome.storage.local.get(['autogifter_gift_history'], (res: any) =>
+          resolve(res.autogifter_gift_history || [])
+        );
+      });
+      const rec = savedHistory.find((r) => r.eventId === 'evt-us-floral-1');
+      expect(rec).toBeTruthy();
+      expect(rec.brand).toBe('FloristOne');
+      expect(rec.giftName).toBeTruthy();
+    });
+  });
 });
