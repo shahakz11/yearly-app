@@ -325,20 +325,23 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       expect(badCardJson).toContain('Name, Date, optional Occasion');
     });
 
+    function getUpcomingMay14Year(now = new Date()): number {
+      const utcYear = now.getUTCFullYear();
+      const utcMonth = now.getUTCMonth() + 1;
+      const utcDay = now.getUTCDate();
+      return utcMonth < 5 || (utcMonth === 5 && utcDay <= 14) ? utcYear : utcYear + 1;
+    }
+
     it('previews CSV rows with duplicate and invalid detection, then imports selected rows into chosen writable calendar', () => {
       seedMixedCalendars();
 
-      // Seed an existing birthday in Family Shared within the upcoming 366-day scan window
-      const now = new Date();
-      const sarahYear =
-        now.getMonth() < 4 || (now.getMonth() === 4 && now.getDate() <= 14)
-          ? now.getFullYear()
-          : now.getFullYear() + 1;
+      // Seed an existing birthday in Family Shared to verify deduplication
+      const may14Year = getUpcomingMay14Year();
       MockCalendarAdvancedService.addEvent('family-shared@group.calendar.google.com', {
         id: 'existing_sarah',
         summary: "Sarah Chen's Birthday 🎂",
-        start: { date: `${sarahYear}-05-14` },
-        end: { date: `${sarahYear}-05-15` },
+        start: { date: `${may14Year}-05-14` },
+        end: { date: `${may14Year}-05-15` },
       });
 
       const csvText = [
@@ -385,6 +388,68 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       expect(confirmResp.notification.text).toContain('Imported 2 celebrations into Family Shared');
       expect(confirmResp.notification.text).toContain('3 skipped');
     });
+
+    it.each([
+      { label: 'January 1 (non-leap year)', isoDate: '2027-01-01T00:00:00Z', expectedYear: 2027 },
+      { label: 'May 14 (non-leap year)', isoDate: '2027-05-14T12:00:00Z', expectedYear: 2027 },
+      {
+        label: 'May 15 before leap year (365-day span to 2028-05-14)',
+        isoDate: '2027-05-15T00:00:00Z',
+        expectedYear: 2028,
+      },
+      {
+        label: 'December 31 before leap year',
+        isoDate: '2027-12-31T23:59:59Z',
+        expectedYear: 2028,
+      },
+      { label: 'January 1 (leap year)', isoDate: '2028-01-01T00:00:00Z', expectedYear: 2028 },
+      { label: 'May 14 (leap year)', isoDate: '2028-05-14T12:00:00Z', expectedYear: 2028 },
+      { label: 'May 15 (leap year)', isoDate: '2028-05-15T00:00:00Z', expectedYear: 2029 },
+      { label: 'December 31 (leap year)', isoDate: '2028-12-31T23:59:59Z', expectedYear: 2029 },
+    ])(
+      'detects existing May 14 duplicate across calendar boundaries on $label',
+      ({ isoDate, expectedYear }) => {
+        jest.useFakeTimers();
+        try {
+          jest.setSystemTime(new Date(isoDate));
+          seedMixedCalendars();
+
+          const may14Year = getUpcomingMay14Year();
+          expect(may14Year).toBe(expectedYear);
+
+          MockCalendarAdvancedService.addEvent('family-shared@group.calendar.google.com', {
+            id: 'existing_sarah',
+            summary: "Sarah Chen's Birthday 🎂",
+            start: { date: `${may14Year}-05-14` },
+            end: { date: `${may14Year}-05-15` },
+          });
+
+          const csvText = [
+            'Sarah Chen, 05-14, Birthday',
+            'Mom & Dad, 09-22, Anniversary',
+            'David Park, 11-03, Birthday',
+            'David Park, 11-03, Birthday',
+            'Invalid Date Person, 02-30, Birthday',
+          ].join('\n');
+
+          const previewResp = AddOn.onPreviewBulkImport({
+            formInputs: {
+              bulkImportCalendarId: ['family-shared@group.calendar.google.com'],
+              bulkImportText: [csvText],
+            },
+          });
+
+          const previewCard = previewResp.navigation.updateCard;
+          expect(previewCard).toBeDefined();
+          const summaryWidget = previewCard.sections[0].widgets[0];
+          expect(summaryWidget.text).toContain('2 ready to import');
+          expect(summaryWidget.text).toContain('2 duplicates');
+          expect(summaryWidget.text).toContain('1 skipped invalid');
+        } finally {
+          jest.useRealTimers();
+        }
+      }
+    );
 
     it('parses ICS VEVENT blocks (SUMMARY, DTSTART, folded lines) and enforces the 50-row per-batch cap', () => {
       seedMixedCalendars();
