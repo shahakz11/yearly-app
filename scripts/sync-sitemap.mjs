@@ -15,28 +15,32 @@ const DEFAULT_DOCS_DIR = path.join(DEFAULT_REPO_ROOT, 'docs');
 export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const SITEMAP_URL_FILE_MAP = [
-  { url: 'https://yearly.click/', file: 'index.html' },
+  { url: 'https://yearly.click/', file: 'index.html', publishedAt: '2026-10-04' },
   {
     url: 'https://yearly.click/google-calendar-birthday-reminders/',
     file: 'google-calendar-birthday-reminders/index.html',
+    publishedAt: '2026-12-27',
   },
   {
     url: 'https://yearly.click/send-flowers-from-google-calendar/',
     file: 'send-flowers-from-google-calendar/index.html',
+    publishedAt: '2026-12-27',
   },
   {
     url: 'https://yearly.click/how-to-never-forget-birthdays/',
     file: 'how-to-never-forget-birthdays/index.html',
+    publishedAt: '2026-12-27',
   },
   {
     url: 'https://yearly.click/yearly-vs-calendar-reminders-and-florists/',
     file: 'yearly-vs-calendar-reminders-and-florists/index.html',
+    publishedAt: '2026-12-27',
   },
-  { url: 'https://yearly.click/quiz/', file: 'quiz/index.html' },
-  { url: 'https://yearly.click/about.html', file: 'about.html' },
-  { url: 'https://yearly.click/support.html', file: 'support.html' },
-  { url: 'https://yearly.click/privacy.html', file: 'privacy.html' },
-  { url: 'https://yearly.click/terms.html', file: 'terms.html' },
+  { url: 'https://yearly.click/quiz/', file: 'quiz/index.html', publishedAt: '2026-10-22' },
+  { url: 'https://yearly.click/about.html', file: 'about.html', publishedAt: '2027-01-01' },
+  { url: 'https://yearly.click/support.html', file: 'support.html', publishedAt: '2026-10-04' },
+  { url: 'https://yearly.click/privacy.html', file: 'privacy.html', publishedAt: '2026-10-04' },
+  { url: 'https://yearly.click/terms.html', file: 'terms.html', publishedAt: '2026-10-04' },
 ];
 
 export function isValidIsoDate(value) {
@@ -111,6 +115,20 @@ export function hasUncommittedChanges(repoRoot, relPath) {
 export function getGitLastModDate(repoRoot, relPath) {
   const out = runGit(['log', '-1', '--format=%cs', '--', relPath], repoRoot);
   return out && isValidIsoDate(out) ? out : null;
+}
+
+export function getGitCreatedDate(repoRoot, relPath) {
+  const out = runGit(
+    ['log', '--diff-filter=A', '--follow', '--format=%cs', '--', relPath],
+    repoRoot
+  );
+  if (!out) return null;
+  const lines = out
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const earliest = lines[lines.length - 1];
+  return earliest && isValidIsoDate(earliest) ? earliest : null;
 }
 
 function getFileMtimeIsoDate(filePath) {

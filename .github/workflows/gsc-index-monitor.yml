@@ -48,4 +48,4 @@ jobs:
           GSC_SITE_URL: ${{ vars.GSC_SITE_URL || secrets.GSC_SITE_URL }}
           GSC_GRACE_DAYS: ${{ inputs.grace_days || '14' }}
           GSC_FAIL_ON_UNINDEXED: ${{ inputs.fail_on_unindexed == false && 'false' || 'true' }}
-        run: node scripts/gsc-sitemap-monitor.mjs inspect
+        run: node scripts/gsc-sitemap-monitor.mjs inspect --fail-on-missing-secrets

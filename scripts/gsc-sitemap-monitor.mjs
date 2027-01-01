@@ -12,13 +12,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SITEMAP_URL_FILE_MAP, isValidIsoDate, parseSitemapEntries } from './sync-sitemap.mjs';
+import {
+  SITEMAP_URL_FILE_MAP,
+  getGitCreatedDate,
+  isValidIsoDate,
+  parseSitemapEntries,
+} from './sync-sitemap.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_SITEMAP_PATH = path.join(DEFAULT_REPO_ROOT, 'docs', 'sitemap.xml');
 
-export const DEFAULT_SITE_URL = 'https://yearly.click/';
+export const DEFAULT_SITE_URL = 'sc-domain:yearly.click';
 export const DEFAULT_SITEMAP_URL = 'https://yearly.click/sitemap.xml';
 export const DEFAULT_GRACE_DAYS = 14;
 export const GSC_SUBMIT_SCOPE = 'https://www.googleapis.com/auth/webmasters';
@@ -60,6 +65,8 @@ export function parseGraceDays(value, fallback = DEFAULT_GRACE_DAYS) {
 }
 
 export function loadCanonicalUrls(options = {}) {
+  const repoRoot = options.repoRoot ? path.resolve(options.repoRoot) : DEFAULT_REPO_ROOT;
+  const docsDir = options.docsDir ? path.resolve(options.docsDir) : path.join(repoRoot, 'docs');
   const sitemapPath = options.sitemapPath
     ? path.resolve(options.sitemapPath)
     : DEFAULT_SITEMAP_PATH;
@@ -72,11 +79,20 @@ export function loadCanonicalUrls(options = {}) {
 
   const parsedEntries = parseSitemapEntries(sitemapXml);
   const lastmodByUrl = new Map(parsedEntries.map((entry) => [entry.loc, entry.lastmod]));
+  const entriesSource = Array.isArray(options.urlFileMap)
+    ? options.urlFileMap
+    : SITEMAP_URL_FILE_MAP;
 
-  return SITEMAP_URL_FILE_MAP.map(({ url, file }) => {
+  return entriesSource.map(({ url, file, publishedAt }) => {
     const rawLastmod = lastmodByUrl.get(url) || '';
     const lastmod = isValidIsoDate(rawLastmod) ? rawLastmod : null;
-    return { url, file, lastmod };
+    let resolvedPublishedAt = isValidIsoDate(publishedAt) ? publishedAt : null;
+    if (!resolvedPublishedAt && file) {
+      const absFile = path.join(docsDir, file);
+      const relFromRepo = path.relative(repoRoot, absFile).split(path.sep).join('/');
+      resolvedPublishedAt = getGitCreatedDate(repoRoot, relFromRepo);
+    }
+    return { url, file, publishedAt: resolvedPublishedAt, lastmod };
   });
 }
 
@@ -103,18 +119,21 @@ export function isCoverageIndexed(coverageState, verdict) {
 export function evaluateGraceWindow({
   coverageState,
   verdict,
+  publishedAt,
   lastmod,
   graceDays = DEFAULT_GRACE_DAYS,
   now = new Date(),
 }) {
   const indexed = isCoverageIndexed(coverageState, verdict);
   const nowDate = now instanceof Date ? now : new Date(now);
+  const usesPublishedAnchor = publishedAt !== undefined;
+  const anchorDate = usesPublishedAnchor ? publishedAt : lastmod;
   let ageDays = null;
 
-  if (lastmod && isValidIsoDate(lastmod)) {
-    const [year, month, day] = lastmod.split('-').map(Number);
-    const lastmodMs = Date.UTC(year, month - 1, day);
-    ageDays = Math.floor((nowDate.getTime() - lastmodMs) / MS_PER_DAY);
+  if (anchorDate && isValidIsoDate(anchorDate)) {
+    const [year, month, day] = anchorDate.split('-').map(Number);
+    const anchorMs = Date.UTC(year, month - 1, day);
+    ageDays = Math.floor((nowDate.getTime() - anchorMs) / MS_PER_DAY);
   }
 
   if (indexed) {
@@ -133,7 +152,7 @@ export function evaluateGraceWindow({
       ageDays: null,
       withinGraceWindow: false,
       flagged: true,
-      status: 'unindexed_missing_lastmod',
+      status: usesPublishedAnchor ? 'unindexed_missing_published_at' : 'unindexed_missing_lastmod',
     };
   }
 
@@ -439,6 +458,7 @@ export async function inspectCanonicalUrls({
       const evaluation = evaluateGraceWindow({
         coverageState: inspected.coverageState,
         verdict: inspected.verdict,
+        publishedAt: entry.publishedAt ?? null,
         lastmod: entry.lastmod,
         graceDays,
         now,
@@ -446,6 +466,7 @@ export async function inspectCanonicalUrls({
       results.push({
         url: entry.url,
         file: entry.file,
+        publishedAt: entry.publishedAt ?? null,
         lastmod: entry.lastmod,
         verdict: inspected.verdict,
         coverageState: inspected.coverageState,
@@ -457,6 +478,7 @@ export async function inspectCanonicalUrls({
       results.push({
         url: entry.url,
         file: entry.file,
+        publishedAt: entry.publishedAt ?? null,
         lastmod: entry.lastmod,
         verdict: 'ERROR',
         coverageState: 'API Error',
@@ -503,6 +525,8 @@ function formatStatusLabel(row) {
       return 'Pending (Grace Window)';
     case 'unindexed_past_grace':
       return 'Unindexed (Past Grace Window)';
+    case 'unindexed_missing_published_at':
+      return 'Unindexed (Missing Published Date)';
     case 'unindexed_missing_lastmod':
       return 'Unindexed (Missing Lastmod)';
     case 'api_error':
@@ -551,21 +575,22 @@ export function renderInspectionSummary(report) {
     `- **Grace Window**: \`${report.graceDays}\` days`,
     `- **Summary**: \`${report.indexedCount}/${report.total}\` indexed, \`${report.withinGraceCount}\` within grace window, \`${report.flaggedCount}\` unindexed past grace window, \`${report.errorCount}\` API errors`,
     '',
-    '| URL | Verdict | Coverage State | Last Crawl Time | Lastmod | Age (Days) | Status |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| URL | Verdict | Coverage State | Last Crawl Time | Published | Lastmod | Age (Days) | Status |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
 
   for (const row of report.results) {
     const crawl = row.lastCrawlTime || 'Never';
+    const publishedAt = row.publishedAt || 'Missing';
     const lastmod = row.lastmod || 'Missing';
     const age = row.ageDays === null ? '—' : String(row.ageDays);
     const coverage = row.error ? `${row.coverageState}: ${row.error}` : row.coverageState;
     lines.push(
       `| ${escapeMarkdownCell(row.url)} | ${escapeMarkdownCell(row.verdict)} | ${escapeMarkdownCell(
         coverage
-      )} | ${escapeMarkdownCell(crawl)} | ${escapeMarkdownCell(lastmod)} | ${escapeMarkdownCell(
-        age
-      )} | ${escapeMarkdownCell(formatStatusLabel(row))} |`
+      )} | ${escapeMarkdownCell(crawl)} | ${escapeMarkdownCell(publishedAt)} | ${escapeMarkdownCell(
+        lastmod
+      )} | ${escapeMarkdownCell(age)} | ${escapeMarkdownCell(formatStatusLabel(row))} |`
     );
   }
 
@@ -725,10 +750,12 @@ export async function runGscCommand({
       logger.error(`::error::Search Console API error for ${row.url}: ${row.error}`);
     } else if (row.flagged) {
       const level = shouldFailOnUnindexed ? 'error' : 'warning';
+      const publishedLabel = row.publishedAt || 'missing';
+      const lastmodLabel = row.lastmod || 'missing';
       const ageLabel =
         row.ageDays === null
-          ? 'missing <lastmod> in docs/sitemap.xml'
-          : `lastmod ${row.lastmod} (${row.ageDays}d old > ${report.graceDays}d grace window)`;
+          ? `missing publication date (published ${publishedLabel}; lastmod ${lastmodLabel})`
+          : `published ${publishedLabel}, lastmod ${lastmodLabel} (${row.ageDays}d old > ${report.graceDays}d grace window)`;
       const msg = `::${level}::Canonical URL ${row.url} is not indexed (${row.coverageState}; ${ageLabel}).`;
       if (shouldFailOnUnindexed) {
         logger.error(msg);
