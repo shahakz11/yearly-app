@@ -5350,6 +5350,15 @@ function createReminderSettingsSection(currentReminders, options) {
     if (opts.eventId) {
       saveActionParams.eventId = String(opts.eventId);
     }
+    if (opts.isManualOverride === true || opts.isManualOverride === 'true') {
+      saveActionParams.isManualOverride = 'true';
+      if (opts.recipientName) {
+        saveActionParams.recipientName = String(opts.recipientName);
+      }
+      if (opts.celebrationType) {
+        saveActionParams.celebrationType = String(opts.celebrationType);
+      }
+    }
     if (
       Object.keys(saveActionParams).length > 0 &&
       typeof saveAction.setParameters === 'function'
@@ -5383,6 +5392,11 @@ function createReminderSettingsSection(currentReminders, options) {
     if (opts.sourceCard) refreshCalParams.sourceCard = String(opts.sourceCard);
     if (opts.calendarId) refreshCalParams.calendarId = String(opts.calendarId);
     if (opts.eventId) refreshCalParams.eventId = String(opts.eventId);
+    if (opts.isManualOverride === true || opts.isManualOverride === 'true') {
+      refreshCalParams.isManualOverride = 'true';
+      if (opts.recipientName) refreshCalParams.recipientName = String(opts.recipientName);
+      if (opts.celebrationType) refreshCalParams.celebrationType = String(opts.celebrationType);
+    }
     if (
       Object.keys(refreshCalParams).length > 0 &&
       typeof refreshCalAction.setParameters === 'function'
@@ -6232,7 +6246,7 @@ function readMultiFormInputValues(e, fieldName) {
   var list = Array.isArray(raw) ? raw : [raw];
   return list
     .map(function (v) {
-      return String(v || '').trim();
+      return v !== undefined && v !== null ? String(v).trim() : '';
     })
     .filter(function (v) {
       return v.length > 0;
@@ -6240,8 +6254,11 @@ function readMultiFormInputValues(e, fieldName) {
 }
 
 function onSaveAddonSettings(e) {
-  var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
-  var params = (e && e.parameters) || {};
+  var params = Object.assign(
+    {},
+    (e && e.commonEventObject && e.commonEventObject.parameters) || {},
+    (e && e.parameters) || {}
+  );
 
   var rawSelectedCalIds = readMultiFormInputValues(e, 'selectedCalendarIds');
   var isCardServiceV2Submission = Boolean(
@@ -6262,10 +6279,7 @@ function onSaveAddonSettings(e) {
     saveSelectedCalendarIds(calIdsToSave);
   }
 
-  var rawSelected = formInputs.reminders || [];
-  if (!Array.isArray(rawSelected)) {
-    rawSelected = [rawSelected];
-  }
+  var rawSelected = readMultiFormInputValues(e, 'reminders') || [];
   var numList = rawSelected
     .map(function (s) {
       return parseInt(s, 10);
@@ -6274,41 +6288,26 @@ function onSaveAddonSettings(e) {
       return !isNaN(n) && n >= 0;
     });
 
-  var rawAlertHour = formInputs.alertHour;
-  if (Array.isArray(rawAlertHour)) {
-    rawAlertHour = rawAlertHour[0];
-  }
-  var hasAlertHourField =
-    rawAlertHour !== undefined && rawAlertHour !== null && rawAlertHour !== '';
+  var rawAlertHour = readSingleFormInputValue(e, 'alertHour');
+  var hasAlertHourField = rawAlertHour !== '';
   var alertHour = hasAlertHourField
     ? normalizeAlertHour(rawAlertHour)
     : getUserReminderPreferences(numList).alertHour;
 
-  var rawChannel = formInputs.reminderChannel;
-  if (Array.isArray(rawChannel)) {
-    rawChannel = rawChannel[0];
-  }
-  var hasChannelField = rawChannel !== undefined && rawChannel !== null && rawChannel !== '';
+  var rawChannel = readSingleFormInputValue(e, 'reminderChannel');
+  var hasChannelField = rawChannel !== '';
   var reminderChannel = hasChannelField
     ? normalizeReminderChannel(rawChannel)
     : getUserReminderPreferences(numList).reminderChannel;
 
-  var rawEnable = formInputs.enableReminders;
-  var rawMuted = formInputs.remindersMuted;
+  var rawEnable = readMultiFormInputValues(e, 'enableReminders');
+  var rawMuted = readMultiFormInputValues(e, 'remindersMuted');
   var explicitlyDisabled = false;
-  if (
-    rawMuted === true ||
-    rawMuted === 'true' ||
-    (Array.isArray(rawMuted) && (rawMuted.indexOf('true') !== -1 || rawMuted.indexOf(true) !== -1))
-  ) {
+  if (rawMuted !== null && rawMuted.indexOf('true') !== -1) {
     explicitlyDisabled = true;
-  } else if (rawEnable !== undefined) {
-    if (Array.isArray(rawEnable)) {
-      explicitlyDisabled = rawEnable.indexOf('true') === -1 && rawEnable.indexOf(true) === -1;
-    } else {
-      explicitlyDisabled = rawEnable !== 'true' && rawEnable !== true;
-    }
-  } else if ((hasAlertHourField || hasChannelField) && rawEnable === undefined) {
+  } else if (rawEnable !== null) {
+    explicitlyDisabled = rawEnable.indexOf('true') === -1;
+  } else if (hasAlertHourField || hasChannelField) {
     // CardService omits unchecked SWITCH fields when submitting the full settings form
     explicitlyDisabled = true;
   }
@@ -6328,38 +6327,22 @@ function onSaveAddonSettings(e) {
     reminderChannel: reminderChannel,
   });
 
-  var rawSyncWindow = formInputs.syncWindowDays;
-  if (Array.isArray(rawSyncWindow)) {
-    rawSyncWindow = rawSyncWindow[0];
-  }
-  if (rawSyncWindow !== undefined && rawSyncWindow !== null && rawSyncWindow !== '') {
+  var rawSyncWindow = readSingleFormInputValue(e, 'syncWindowDays');
+  if (rawSyncWindow !== '') {
     saveUserSyncWindowDays(rawSyncWindow);
   }
 
-  var rawRegion = formInputs.recipientRegion;
-  if (Array.isArray(rawRegion)) {
-    rawRegion = rawRegion[0];
-  }
-  if (rawRegion !== undefined && rawRegion !== null && rawRegion !== '') {
+  var rawRegion = readSingleFormInputValue(e, 'recipientRegion');
+  if (rawRegion !== '') {
     saveUserRecipientRegion(rawRegion);
   }
 
-  var rawWeekly = formInputs.weeklyAutoSync;
-  var weeklyEnabled = false;
-  if (Array.isArray(rawWeekly)) {
-    weeklyEnabled = rawWeekly.indexOf('true') !== -1 || rawWeekly.indexOf(true) !== -1;
-  } else if (rawWeekly === 'true' || rawWeekly === true) {
-    weeklyEnabled = true;
-  }
+  var rawWeekly = readMultiFormInputValues(e, 'weeklyAutoSync');
+  var weeklyEnabled = Array.isArray(rawWeekly) && rawWeekly.indexOf('true') !== -1;
   saveWeeklyAutoSyncEnabled(weeklyEnabled);
 
-  var rawAutoEnrich = formInputs.autoEnrichOnSync;
-  var autoEnrichEnabled = false;
-  if (Array.isArray(rawAutoEnrich)) {
-    autoEnrichEnabled = rawAutoEnrich.indexOf('true') !== -1 || rawAutoEnrich.indexOf(true) !== -1;
-  } else if (rawAutoEnrich === 'true' || rawAutoEnrich === true) {
-    autoEnrichEnabled = true;
-  }
+  var rawAutoEnrich = readMultiFormInputValues(e, 'autoEnrichOnSync');
+  var autoEnrichEnabled = Array.isArray(rawAutoEnrich) && rawAutoEnrich.indexOf('true') !== -1;
   saveAutoEnrichOnSyncEnabled(autoEnrichEnabled);
 
   var triggerRemovalResult = null;
@@ -6472,11 +6455,31 @@ function rebuildActiveCardAfterSettingsAction(e, params, options) {
       var freshScriptProps = readScriptPropertiesBulk();
       hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
       var freshUserProps = readUserPropertiesBulk();
-      var classification = core.classifyEvent(
-        celebrationEvent.summary || '',
-        celebrationEvent.description || '',
-        getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
-      );
+      var isManualOverride = safeParams.isManualOverride === 'true';
+      var classification;
+      if (isManualOverride) {
+        var rawSummary = (celebrationEvent.summary || '').trim();
+        var fallbackRecipient =
+          rawSummary.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').trim() || 'Friend';
+        classification = resolveActionCelebrationClassification(
+          safeParams,
+          celebrationEvent,
+          core,
+          {
+            trimSummary: true,
+            fallbackRecipient: fallbackRecipient,
+            useParamMilestones: false,
+            isManualOverride: true,
+            defaultConfidence: 1.0,
+          }
+        );
+      } else {
+        classification = core.classifyEvent(
+          celebrationEvent.summary || '',
+          celebrationEvent.description || '',
+          getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
+        );
+      }
       if (classification && classification.isCelebration) {
         var resolvedCalId = celebrationEvent._calendarId || targetCalId;
         var resolvedEvtId = celebrationEvent.id || eventId;
@@ -6552,7 +6555,11 @@ function onRefreshCalendarList(e) {
       writeCachedAccessibleCalendars(normalized, true);
     }
 
-    var params = (e && e.parameters) || {};
+    var params = Object.assign(
+      {},
+      (e && e.commonEventObject && e.commonEventObject.parameters) || {},
+      (e && e.parameters) || {}
+    );
     var refreshedCard = rebuildActiveCardAfterSettingsAction(e, params, {
       hydrateProfile: false,
       includeLocaleFallback: false,
@@ -9550,6 +9557,9 @@ function buildCelebrationCard(
     sourceCard: 'celebration',
     calendarId: String(targetCalId || ''),
     eventId: String(targetEvtId || ''),
+    isManualOverride: Boolean(classification && classification.isManualOverride),
+    recipientName: String(recipientName || ''),
+    celebrationType: String(celebrationType || ''),
     userProps: userProps,
     reminderSaveState: propCtx.reminderSaveState || null,
     skipCalendarListFetch: true,

@@ -847,4 +847,110 @@ describe('GAS Calendar Picker & Paste CSV / ICS Bulk Importer', () => {
       expect(editSelected.value).toBe('family-shared@group.calendar.google.com');
     });
   });
+
+  describe('4. CardService v2 settings save & overridden Celebration calendar refresh', () => {
+    it('persists selectedCalendarIds and reminder/sync settings together from CardService v2 commonEventObject.formInputs', () => {
+      seedMixedCalendars();
+
+      const resp = AddOn.onSaveAddonSettings({
+        commonEventObject: {
+          parameters: { sourceCard: 'homepage' },
+          formInputs: {
+            selectedCalendarIds: {
+              stringInputs: { value: ['primary', 'family-shared@group.calendar.google.com'] },
+            },
+            reminders: { stringInputs: { value: ['14', '7'] } },
+            alertHour: { stringInputs: { value: ['10'] } },
+            reminderChannel: { stringInputs: { value: ['both'] } },
+            enableReminders: { stringInputs: { value: ['true'] } },
+            syncWindowDays: { stringInputs: { value: ['90'] } },
+            recipientRegion: { stringInputs: { value: ['US'] } },
+            weeklyAutoSync: { stringInputs: { value: ['true'] } },
+            autoEnrichOnSync: { stringInputs: { value: ['true'] } },
+          },
+        },
+      });
+
+      expect(resp.notification.text).toContain('14, 7 days before at 10:00 AM (both)');
+      expect(AddOn.getSavedSelectedCalendarIds()).toEqual([
+        'primary',
+        'family-shared@group.calendar.google.com',
+      ]);
+      const prefs = AddOn.getUserReminderPreferences();
+      expect(prefs.reminders).toEqual([14, 7]);
+      expect(prefs.remindersMuted).toBe(false);
+      expect(prefs.alertHour).toBe(10);
+      expect(prefs.reminderChannel).toBe('both');
+      expect(AddOn.getUserSyncWindowDays()).toBe(90);
+      expect(AddOn.getWeeklyAutoSyncEnabled()).toBe(true);
+      expect(AddOn.getAutoEnrichOnSyncEnabled()).toBe(true);
+    });
+
+    it('onRefreshCalendarList preserves manually overridden Celebration card with expanded settings and falls back to homepage when event is missing', () => {
+      seedMixedCalendars();
+      MockCalendarAdvancedService.addEvent('primary', {
+        id: 'evt_override_refresh',
+        summary: 'Alex',
+        description: 'Coffee catch-up',
+        start: { date: '2027-07-20' },
+        end: { date: '2027-07-21' },
+      });
+
+      const resp = AddOn.onRefreshCalendarList({
+        commonEventObject: {
+          parameters: {
+            sourceCard: 'celebration',
+            calendarId: 'primary',
+            eventId: 'evt_override_refresh',
+            isManualOverride: 'true',
+            recipientName: 'Alex',
+            celebrationType: 'birthday',
+          },
+        },
+      });
+
+      expect(resp.notification.text).toContain('Loaded 4 accessible calendars');
+      const card = resp.navigation.updateCard;
+      expect(card).toBeDefined();
+      expect(card.header.subtitle).toContain("Alex's Celebration");
+
+      const settingsSec = card.sections.find(
+        (s: any) => s.header && s.header.includes('Reminder & Sync Settings')
+      );
+      expect(settingsSec).toBeDefined();
+      expect(settingsSec.collapsible).toBe(false);
+
+      const calPicker = settingsSec.widgets.find((w: any) => w.fieldName === 'selectedCalendarIds');
+      expect(calPicker.items.length).toBe(4);
+
+      const refreshBtn = settingsSec.widgets
+        .filter((w: any) => w.type === 'ButtonSet')
+        .flatMap((bs: any) => bs.buttons)
+        .find((b: any) => b.text === 'Refresh Calendars');
+      expect(refreshBtn.onClickAction.parameters).toMatchObject({
+        sourceCard: 'celebration',
+        calendarId: 'primary',
+        eventId: 'evt_override_refresh',
+        isManualOverride: 'true',
+        recipientName: 'Alex',
+        celebrationType: 'birthday',
+      });
+
+      // Missing/deleted event falls back gracefully to homepage
+      const missingResp = AddOn.onRefreshCalendarList({
+        commonEventObject: {
+          parameters: {
+            sourceCard: 'celebration',
+            calendarId: 'primary',
+            eventId: 'evt_missing_refresh',
+            isManualOverride: 'true',
+            recipientName: 'Alex',
+            celebrationType: 'birthday',
+          },
+        },
+      });
+      expect(missingResp.navigation.updateCard).toBeDefined();
+      expect(missingResp.navigation.updateCard.header.subtitle).not.toContain("Alex's Celebration");
+    });
+  });
 });
