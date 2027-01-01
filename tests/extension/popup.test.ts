@@ -5072,6 +5072,25 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
       popup.setActiveCreatorTab('quick-add');
       expect(dom.quickPanel.classList.contains('hidden')).toBe(false);
 
+      // Skipped no-birthday contacts appear cleanly in the preview summary without invalid errors
+      const vcfText = [
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'FN:Alice Smith',
+        'BDAY:1990-07-22',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:No Birthday Contact',
+        'END:VCARD',
+      ].join('\r\n');
+      const vcfParsed = popup.handleImportFileContent('contacts.vcf', vcfText);
+      expect(vcfParsed.format).toBe('vcard');
+      expect(vcfParsed.validCount).toBe(1);
+      expect(vcfParsed.skippedNoDateCount).toBe(1);
+      expect(dom.importPreviewSummary.textContent).toContain('1 ready');
+      expect(dom.importPreviewSummary.textContent).toContain('1 skipped (no birthday)');
+
       createSpy.mockRestore();
     });
 

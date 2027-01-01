@@ -416,7 +416,7 @@
               tabindex="-1"
               data-tab="import"
             >
-              Import CSV / ICS
+              Import File
             </button>
           </div>
 
@@ -529,14 +529,15 @@
             <button type="submit" id="quickAddSaveBtn" class="btn btn-creator-primary">Save Celebration</button>
           </form>
 
-          <!-- Local CSV / ICS Import Panel -->
+          <!-- Local CSV / ICS / vCard Import Panel -->
           <div id="importTabPanel" class="creator-panel hidden" role="tabpanel" aria-labelledby="creatorTabImport">
-            <p class="creator-intro">Upload a local CSV or ICS file to bulk-import birthdays and anniversaries. Files stay strictly on your device.</p>
+            <p class="creator-intro">Upload a Google Contacts CSV, vCard (.vcf), or ICS file. Files stay strictly on your device.</p>
 
-            <input type="file" id="importFileInput" class="sr-only" accept=".csv,.ics,text/csv,text/calendar" tabindex="-1" aria-hidden="true" />
+            <input type="file" id="importFileInput" class="sr-only" accept=".csv,.ics,.vcf,text/csv,text/calendar,text/vcard,text/x-vcard" tabindex="-1" aria-hidden="true" />
             <div id="importDropZone" class="import-dropzone" role="button" tabindex="0">
               <span class="import-dropzone-icon" aria-hidden="true">📄</span>
-              <span class="import-dropzone-title">Drop .csv or .ics file here</span>
+              <span class="import-dropzone-title">Drop .vcf, .csv, or .ics file here</span>
+              <span class="import-dropzone-formats">Google Contacts, Apple Contacts, Monica, or Calendar</span>
               <span id="importDropZoneSub" class="import-dropzone-sub">or click to browse from your computer</span>
             </div>
 
@@ -557,14 +558,19 @@
           </div>
         </section>
 
-        <!-- Concise Google Contacts Birthday Sync Tip -->
+        <!-- In-Product Contacts Import Banner -->
         <div class="contacts-sync-tip">
-          <p class="contacts-sync-tip-text">
-            Have birthdays in Google Contacts? Enable Contacts sync in Google Calendar.
-            <a id="contactsSyncHelpLink" class="contacts-sync-help-link" href="https://support.google.com/calendar/answer/13748346" target="_blank" rel="noopener noreferrer">Learn how</a>
-          </p>
-          <a id="emptyOpenCalendarLink" class="contacts-sync-cal-link" href="https://calendar.google.com/" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
+          <div class="contacts-sync-tip-body">
+            <p class="contacts-sync-tip-text">
+              Exported from Google or Apple Contacts? Import .vcf or .csv directly — no extra permissions needed.
+            </p>
+            <div class="contacts-sync-tip-actions">
+              <button type="button" id="emptyImportContactsBtn" class="contacts-sync-import-btn">Import Contacts</button>
+              <a id="contactsSyncHelpLink" class="contacts-sync-help-link" href="https://support.google.com/calendar/answer/13748346" target="_blank" rel="noopener noreferrer">Or sync via Google Calendar</a>
+            </div>
+          </div>
         </div>
+        <a id="emptyOpenCalendarLink" class="contacts-sync-cal-link sr-only" href="https://calendar.google.com/" target="_blank" rel="noopener noreferrer">Open Google Calendar</a>
         <a id="emptySupportLink" class="empty-support-link sr-only" href="https://yearly.click/support.html" target="_blank" rel="noopener noreferrer">Support &amp; FAQ</a>
       </div>
       <div id="emptyFilterState" class="empty-state empty-filter-state hidden">

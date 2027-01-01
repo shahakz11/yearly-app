@@ -5350,6 +5350,15 @@ function createReminderSettingsSection(currentReminders, options) {
     if (opts.eventId) {
       saveActionParams.eventId = String(opts.eventId);
     }
+    if (opts.isManualOverride === true || opts.isManualOverride === 'true') {
+      saveActionParams.isManualOverride = 'true';
+      if (opts.recipientName) {
+        saveActionParams.recipientName = String(opts.recipientName);
+      }
+      if (opts.celebrationType) {
+        saveActionParams.celebrationType = String(opts.celebrationType);
+      }
+    }
     if (
       Object.keys(saveActionParams).length > 0 &&
       typeof saveAction.setParameters === 'function'
@@ -5383,6 +5392,11 @@ function createReminderSettingsSection(currentReminders, options) {
     if (opts.sourceCard) refreshCalParams.sourceCard = String(opts.sourceCard);
     if (opts.calendarId) refreshCalParams.calendarId = String(opts.calendarId);
     if (opts.eventId) refreshCalParams.eventId = String(opts.eventId);
+    if (opts.isManualOverride === true || opts.isManualOverride === 'true') {
+      refreshCalParams.isManualOverride = 'true';
+      if (opts.recipientName) refreshCalParams.recipientName = String(opts.recipientName);
+      if (opts.celebrationType) refreshCalParams.celebrationType = String(opts.celebrationType);
+    }
     if (
       Object.keys(refreshCalParams).length > 0 &&
       typeof refreshCalAction.setParameters === 'function'
@@ -6232,7 +6246,7 @@ function readMultiFormInputValues(e, fieldName) {
   var list = Array.isArray(raw) ? raw : [raw];
   return list
     .map(function (v) {
-      return String(v || '').trim();
+      return v !== undefined && v !== null ? String(v).trim() : '';
     })
     .filter(function (v) {
       return v.length > 0;
@@ -6240,8 +6254,11 @@ function readMultiFormInputValues(e, fieldName) {
 }
 
 function onSaveAddonSettings(e) {
-  var formInputs = (e && e.formInputs) || (e && e.formInput) || {};
-  var params = (e && e.parameters) || {};
+  var params = Object.assign(
+    {},
+    (e && e.commonEventObject && e.commonEventObject.parameters) || {},
+    (e && e.parameters) || {}
+  );
 
   var rawSelectedCalIds = readMultiFormInputValues(e, 'selectedCalendarIds');
   var isCardServiceV2Submission = Boolean(
@@ -6262,10 +6279,7 @@ function onSaveAddonSettings(e) {
     saveSelectedCalendarIds(calIdsToSave);
   }
 
-  var rawSelected = formInputs.reminders || [];
-  if (!Array.isArray(rawSelected)) {
-    rawSelected = [rawSelected];
-  }
+  var rawSelected = readMultiFormInputValues(e, 'reminders') || [];
   var numList = rawSelected
     .map(function (s) {
       return parseInt(s, 10);
@@ -6274,41 +6288,26 @@ function onSaveAddonSettings(e) {
       return !isNaN(n) && n >= 0;
     });
 
-  var rawAlertHour = formInputs.alertHour;
-  if (Array.isArray(rawAlertHour)) {
-    rawAlertHour = rawAlertHour[0];
-  }
-  var hasAlertHourField =
-    rawAlertHour !== undefined && rawAlertHour !== null && rawAlertHour !== '';
+  var rawAlertHour = readSingleFormInputValue(e, 'alertHour');
+  var hasAlertHourField = rawAlertHour !== '';
   var alertHour = hasAlertHourField
     ? normalizeAlertHour(rawAlertHour)
     : getUserReminderPreferences(numList).alertHour;
 
-  var rawChannel = formInputs.reminderChannel;
-  if (Array.isArray(rawChannel)) {
-    rawChannel = rawChannel[0];
-  }
-  var hasChannelField = rawChannel !== undefined && rawChannel !== null && rawChannel !== '';
+  var rawChannel = readSingleFormInputValue(e, 'reminderChannel');
+  var hasChannelField = rawChannel !== '';
   var reminderChannel = hasChannelField
     ? normalizeReminderChannel(rawChannel)
     : getUserReminderPreferences(numList).reminderChannel;
 
-  var rawEnable = formInputs.enableReminders;
-  var rawMuted = formInputs.remindersMuted;
+  var rawEnable = readMultiFormInputValues(e, 'enableReminders');
+  var rawMuted = readMultiFormInputValues(e, 'remindersMuted');
   var explicitlyDisabled = false;
-  if (
-    rawMuted === true ||
-    rawMuted === 'true' ||
-    (Array.isArray(rawMuted) && (rawMuted.indexOf('true') !== -1 || rawMuted.indexOf(true) !== -1))
-  ) {
+  if (rawMuted !== null && rawMuted.indexOf('true') !== -1) {
     explicitlyDisabled = true;
-  } else if (rawEnable !== undefined) {
-    if (Array.isArray(rawEnable)) {
-      explicitlyDisabled = rawEnable.indexOf('true') === -1 && rawEnable.indexOf(true) === -1;
-    } else {
-      explicitlyDisabled = rawEnable !== 'true' && rawEnable !== true;
-    }
-  } else if ((hasAlertHourField || hasChannelField) && rawEnable === undefined) {
+  } else if (rawEnable !== null) {
+    explicitlyDisabled = rawEnable.indexOf('true') === -1;
+  } else if (hasAlertHourField || hasChannelField) {
     // CardService omits unchecked SWITCH fields when submitting the full settings form
     explicitlyDisabled = true;
   }
@@ -6328,38 +6327,22 @@ function onSaveAddonSettings(e) {
     reminderChannel: reminderChannel,
   });
 
-  var rawSyncWindow = formInputs.syncWindowDays;
-  if (Array.isArray(rawSyncWindow)) {
-    rawSyncWindow = rawSyncWindow[0];
-  }
-  if (rawSyncWindow !== undefined && rawSyncWindow !== null && rawSyncWindow !== '') {
+  var rawSyncWindow = readSingleFormInputValue(e, 'syncWindowDays');
+  if (rawSyncWindow !== '') {
     saveUserSyncWindowDays(rawSyncWindow);
   }
 
-  var rawRegion = formInputs.recipientRegion;
-  if (Array.isArray(rawRegion)) {
-    rawRegion = rawRegion[0];
-  }
-  if (rawRegion !== undefined && rawRegion !== null && rawRegion !== '') {
+  var rawRegion = readSingleFormInputValue(e, 'recipientRegion');
+  if (rawRegion !== '') {
     saveUserRecipientRegion(rawRegion);
   }
 
-  var rawWeekly = formInputs.weeklyAutoSync;
-  var weeklyEnabled = false;
-  if (Array.isArray(rawWeekly)) {
-    weeklyEnabled = rawWeekly.indexOf('true') !== -1 || rawWeekly.indexOf(true) !== -1;
-  } else if (rawWeekly === 'true' || rawWeekly === true) {
-    weeklyEnabled = true;
-  }
+  var rawWeekly = readMultiFormInputValues(e, 'weeklyAutoSync');
+  var weeklyEnabled = Array.isArray(rawWeekly) && rawWeekly.indexOf('true') !== -1;
   saveWeeklyAutoSyncEnabled(weeklyEnabled);
 
-  var rawAutoEnrich = formInputs.autoEnrichOnSync;
-  var autoEnrichEnabled = false;
-  if (Array.isArray(rawAutoEnrich)) {
-    autoEnrichEnabled = rawAutoEnrich.indexOf('true') !== -1 || rawAutoEnrich.indexOf(true) !== -1;
-  } else if (rawAutoEnrich === 'true' || rawAutoEnrich === true) {
-    autoEnrichEnabled = true;
-  }
+  var rawAutoEnrich = readMultiFormInputValues(e, 'autoEnrichOnSync');
+  var autoEnrichEnabled = Array.isArray(rawAutoEnrich) && rawAutoEnrich.indexOf('true') !== -1;
   saveAutoEnrichOnSyncEnabled(autoEnrichEnabled);
 
   var triggerRemovalResult = null;
@@ -6472,11 +6455,31 @@ function rebuildActiveCardAfterSettingsAction(e, params, options) {
       var freshScriptProps = readScriptPropertiesBulk();
       hydratePartnerCredentialsFromScriptProperties(core, freshScriptProps);
       var freshUserProps = readUserPropertiesBulk();
-      var classification = core.classifyEvent(
-        celebrationEvent.summary || '',
-        celebrationEvent.description || '',
-        getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
-      );
+      var isManualOverride = safeParams.isManualOverride === 'true';
+      var classification;
+      if (isManualOverride) {
+        var rawSummary = (celebrationEvent.summary || '').trim();
+        var fallbackRecipient =
+          rawSummary.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '').trim() || 'Friend';
+        classification = resolveActionCelebrationClassification(
+          safeParams,
+          celebrationEvent,
+          core,
+          {
+            trimSummary: true,
+            fallbackRecipient: fallbackRecipient,
+            useParamMilestones: false,
+            isManualOverride: true,
+            defaultConfidence: 1.0,
+          }
+        );
+      } else {
+        classification = core.classifyEvent(
+          celebrationEvent.summary || '',
+          celebrationEvent.description || '',
+          getEventStartDateForPolicy(celebrationEvent, resolveUserTimeZone())
+        );
+      }
       if (classification && classification.isCelebration) {
         var resolvedCalId = celebrationEvent._calendarId || targetCalId;
         var resolvedEvtId = celebrationEvent.id || eventId;
@@ -6552,7 +6555,11 @@ function onRefreshCalendarList(e) {
       writeCachedAccessibleCalendars(normalized, true);
     }
 
-    var params = (e && e.parameters) || {};
+    var params = Object.assign(
+      {},
+      (e && e.commonEventObject && e.commonEventObject.parameters) || {},
+      (e && e.parameters) || {}
+    );
     var refreshedCard = rebuildActiveCardAfterSettingsAction(e, params, {
       hydrateProfile: false,
       includeLocaleFallback: false,
@@ -6635,7 +6642,7 @@ var GAS_IMPORT_MONTH_LOOKUP = {
   december: 12,
 };
 var BULK_IMPORT_FORMAT_HELP =
-  'Expected CSV columns: Name, Date, optional Occasion (e.g., "Sarah Chen, 05-14, Birthday") or valid ICS text containing BEGIN:VEVENT with SUMMARY and DTSTART.';
+  'Expected CSV columns: Name, Date, optional Occasion (e.g., "Sarah Chen, 05-14, Birthday"), Google Contacts CSV, valid ICS text containing BEGIN:VEVENT with SUMMARY and DTSTART, or vCard (.vcf) text containing BEGIN:VCARD with FN and BDAY.';
 
 function parseGasImportMonthToken(token) {
   if (token === null || token === undefined) return null;
@@ -6662,6 +6669,11 @@ function parseGasImportFlexibleDate(dateStr) {
   var compactMatch = raw.match(/^(\d{4})(\d{2})(\d{2})(?:T|$)/);
   if (compactMatch) {
     return { month: parseInt(compactMatch[2], 10), day: parseInt(compactMatch[3], 10) };
+  }
+
+  var yearlessMatch = raw.match(/^--(\d{2})-?(\d{2})(?:T|$)/);
+  if (yearlessMatch) {
+    return { month: parseInt(yearlessMatch[1], 10), day: parseInt(yearlessMatch[2], 10) };
   }
 
   var slashMatch = raw.match(/^(\d{1,2})[-/](\d{1,2})(?:[-/]\d{2,4})?$/);
@@ -6804,15 +6816,41 @@ function parseGasCsvRows(csvText) {
 }
 
 function detectGasCsvColumnMap(firstRow) {
-  var map = { name: -1, occasion: -1, date: -1, month: -1, day: -1, repeat: -1 };
+  var map = {
+    name: -1,
+    firstName: -1,
+    middleName: -1,
+    lastName: -1,
+    occasion: -1,
+    date: -1,
+    month: -1,
+    day: -1,
+    repeat: -1,
+    events: [],
+  };
   var matched = 0;
+  var eventMap = {};
   for (var i = 0; i < firstRow.length; i++) {
     var h = String(firstRow[i] || '')
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
-    if (
+    var eventMatch = h.match(/^event\s+(\d+)\s+(value|label|type)$/);
+    if (eventMatch) {
+      var evNum = eventMatch[1];
+      var evPart = eventMatch[2];
+      if (!eventMap[evNum]) {
+        eventMap[evNum] = { num: parseInt(evNum, 10), label: -1, value: -1 };
+      }
+      if (evPart === 'value' && eventMap[evNum].value === -1) {
+        eventMap[evNum].value = i;
+        matched += 1;
+      } else if ((evPart === 'label' || evPart === 'type') && eventMap[evNum].label === -1) {
+        eventMap[evNum].label = i;
+        matched += 1;
+      }
+    } else if (
       map.name === -1 &&
       (h === 'name' ||
         h === 'recipient' ||
@@ -6823,6 +6861,15 @@ function detectGasCsvColumnMap(firstRow) {
         h === 'summary')
     ) {
       map.name = i;
+      matched += 1;
+    } else if (map.firstName === -1 && (h === 'first name' || h === 'given name')) {
+      map.firstName = i;
+      matched += 1;
+    } else if (map.middleName === -1 && (h === 'middle name' || h === 'additional name')) {
+      map.middleName = i;
+      matched += 1;
+    } else if (map.lastName === -1 && (h === 'last name' || h === 'family name')) {
+      map.lastName = i;
       matched += 1;
     } else if (
       map.occasion === -1 &&
@@ -6851,19 +6898,67 @@ function detectGasCsvColumnMap(firstRow) {
       matched += 1;
     }
   }
+  var evKeys = Object.keys(eventMap);
+  for (var ek = 0; ek < evKeys.length; ek++) {
+    var evEntry = eventMap[evKeys[ek]];
+    if (evEntry.value >= 0) {
+      map.events.push(evEntry);
+    }
+  }
+  map.events.sort(function (a, b) {
+    return a.num - b.num;
+  });
   return {
-    hasHeader: matched >= 2 || (matched === 1 && firstRow.length <= 2),
+    hasHeader: matched >= 2 || (matched === 1 && (firstRow.length <= 2 || firstRow.length >= 5)),
     map: map,
   };
 }
 
-function finalizeGasImportRows(rawRows, existingEvents, format) {
+function unescapeGasVcardText(value) {
+  return String(value || '')
+    .replace(/\\n/gi, ' ')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
+function parseGasVcardStructuredName(nValue) {
+  var raw = String(nValue || '');
+  var parts = [];
+  var current = '';
+  for (var i = 0; i < raw.length; i++) {
+    if (raw[i] === '\\' && i + 1 < raw.length) {
+      current += raw[i] + raw[i + 1];
+      i += 1;
+    } else if (raw[i] === ';') {
+      parts.push(unescapeGasVcardText(current));
+      current = '';
+    } else {
+      current += raw[i];
+    }
+  }
+  parts.push(unescapeGasVcardText(current));
+
+  var family = parts[0] || '';
+  var given = parts[1] || '';
+  var additional = parts[2] || '';
+  var ordered = [];
+  if (given) ordered.push(given);
+  if (additional) ordered.push(additional);
+  if (family) ordered.push(family);
+  return ordered.join(' ').trim();
+}
+
+function finalizeGasImportRows(rawRows, existingEvents, format, skippedNoDateCount) {
   var existingSet = buildGasExistingEventsDuplicateSet(existingEvents);
   var seenInInput = {};
   var rows = [];
   var readyCount = 0;
   var duplicateCount = 0;
   var invalidCount = 0;
+  var skippedNoDate =
+    typeof skippedNoDateCount === 'number' && skippedNoDateCount > 0 ? skippedNoDateCount : 0;
 
   for (var i = 0; i < rawRows.length; i++) {
     var item = rawRows[i];
@@ -6929,12 +7024,13 @@ function finalizeGasImportRows(rawRows, existingEvents, format) {
     readyCount: readyCount,
     duplicateCount: duplicateCount,
     invalidCount: invalidCount,
+    skippedNoDateCount: skippedNoDate,
   };
 }
 
 /**
- * Parses pasted CSV or ICS celebration text and deduplicates against existing
- * target calendar events.
+ * Parses pasted CSV, Google Contacts CSV, ICS, or vCard (.vcf) celebration text
+ * and deduplicates against existing target calendar events.
  *
  * @param {string} rawText
  * @param {Array<Object>} [existingEvents]
@@ -6946,8 +7042,89 @@ function parseGasBulkImportText(rawText, existingEvents) {
     return {
       ok: false,
       error:
-        'Please paste CSV or ICS celebration text before previewing. ' + BULK_IMPORT_FORMAT_HELP,
+        'Please paste CSV, Google Contacts CSV, ICS, or vCard (.vcf) celebration text before previewing. ' +
+        BULK_IMPORT_FORMAT_HELP,
     };
+  }
+
+  var isVcard = /BEGIN:VCARD/i.test(text);
+  if (isVcard) {
+    var unfoldedVcard = text
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n[ \t]/g, '')
+      .replace(/\n[ \t]/g, '');
+    var vcardLines = unfoldedVcard.split(/\r?\n/);
+    var vcardRows = [];
+    var vcardSkippedNoDate = 0;
+    var inCard = false;
+    var currentCard = null;
+    var cardIdx = 0;
+
+    for (var vi = 0; vi < vcardLines.length; vi++) {
+      var vline = vcardLines[vi].trim();
+      if (!vline) continue;
+      var vUpper = vline.toUpperCase();
+      if (vUpper === 'BEGIN:VCARD') {
+        inCard = true;
+        cardIdx += 1;
+        currentCard = { rowNumber: cardIdx, fn: '', n: '', dates: [] };
+        continue;
+      }
+      if (vUpper === 'END:VCARD') {
+        if (inCard && currentCard) {
+          var contactName = currentCard.fn || currentCard.n || '';
+          if (currentCard.dates.length === 0) {
+            if (contactName) {
+              vcardSkippedNoDate += 1;
+            }
+          } else {
+            for (var vdi = 0; vdi < currentCard.dates.length; vdi++) {
+              var vDateEntry = currentCard.dates[vdi];
+              var parsedVDate = parseGasImportFlexibleDate(vDateEntry.rawDate);
+              vcardRows.push({
+                rowNumber: currentCard.rowNumber,
+                recipientName: contactName,
+                rawSummary: contactName,
+                occasion: vDateEntry.occasion,
+                month: parsedVDate ? parsedVDate.month : null,
+                day: parsedVDate ? parsedVDate.day : null,
+                rawDate: vDateEntry.rawDate,
+                repeatYearly: true,
+              });
+            }
+          }
+        }
+        inCard = false;
+        currentCard = null;
+        continue;
+      }
+      if (!inCard || !currentCard) continue;
+      var vColonIdx = vline.indexOf(':');
+      if (vColonIdx === -1) continue;
+      var vKeyAndParams = vline.slice(0, vColonIdx);
+      var vRawKey = vKeyAndParams.split(';')[0].trim().toUpperCase();
+      var vDotIdx = vRawKey.lastIndexOf('.');
+      var vPropKey = vDotIdx !== -1 ? vRawKey.slice(vDotIdx + 1) : vRawKey;
+      var vPropVal = vline.slice(vColonIdx + 1).trim();
+
+      if (vPropKey === 'FN' && vPropVal) {
+        currentCard.fn = unescapeGasVcardText(vPropVal);
+      } else if (vPropKey === 'N' && vPropVal) {
+        currentCard.n = parseGasVcardStructuredName(vPropVal);
+      } else if (vPropKey === 'BDAY' && vPropVal) {
+        currentCard.dates.push({ occasion: 'birthday', rawDate: vPropVal });
+      } else if ((vPropKey === 'ANNIVERSARY' || vPropKey === 'X-ANNIVERSARY') && vPropVal) {
+        currentCard.dates.push({ occasion: 'anniversary', rawDate: vPropVal });
+      }
+    }
+
+    if (vcardRows.length === 0 && vcardSkippedNoDate === 0) {
+      return {
+        ok: false,
+        error: 'No VCARD entries found in pasted vCard text. ' + BULK_IMPORT_FORMAT_HELP,
+      };
+    }
+    return finalizeGasImportRows(vcardRows, existingEvents, 'vcard', vcardSkippedNoDate);
   }
 
   var isIcs = /BEGIN:VCALENDAR/i.test(text) || /BEGIN:VEVENT/i.test(text);
@@ -7031,7 +7208,9 @@ function parseGasBulkImportText(rawText, existingEvents) {
   var detected = detectGasCsvColumnMap(matrix[0]);
   var startIdx = detected.hasHeader ? 1 : 0;
   var map = detected.map;
+  var hasSplitNameCols = map.firstName >= 0 || map.middleName >= 0 || map.lastName >= 0;
   var csvRows = [];
+  var csvSkippedNoDate = 0;
 
   for (var r = startIdx; r < matrix.length; r++) {
     var cells = matrix[r];
@@ -7043,7 +7222,25 @@ function parseGasBulkImportText(rawText, existingEvents) {
     var repeatYearly = true;
 
     if (detected.hasHeader) {
-      name = map.name >= 0 ? cells[map.name] || '' : cells[0] || '';
+      var splitNameParts = [];
+      if (map.firstName >= 0 && String(cells[map.firstName] || '').trim()) {
+        splitNameParts.push(String(cells[map.firstName]).trim());
+      }
+      if (map.middleName >= 0 && String(cells[map.middleName] || '').trim()) {
+        splitNameParts.push(String(cells[map.middleName]).trim());
+      }
+      if (map.lastName >= 0 && String(cells[map.lastName] || '').trim()) {
+        splitNameParts.push(String(cells[map.lastName]).trim());
+      }
+      var combinedSplitName = splitNameParts.join(' ');
+      if (map.name >= 0 && String(cells[map.name] || '').trim()) {
+        name = cells[map.name];
+      } else if (combinedSplitName) {
+        name = combinedSplitName;
+      } else if (map.name === -1 && !hasSplitNameCols) {
+        name = cells[0] || '';
+      }
+
       occasion = map.occasion >= 0 ? cells[map.occasion] || '' : '';
       if (map.repeat >= 0 && cells[map.repeat] !== undefined) {
         var repLower = String(cells[map.repeat] || '')
@@ -7053,20 +7250,81 @@ function parseGasBulkImportText(rawText, existingEvents) {
           repeatYearly = false;
         }
       }
+
+      var hasPrimaryDate = false;
       if (map.month >= 0 && map.day >= 0) {
         var mVal = cells[map.month] || '';
         var dVal = cells[map.day] || '';
         rawDate = (mVal + ' ' + dVal).trim();
-        month = parseGasImportMonthToken(mVal);
-        day = /^\d{1,2}$/.test(String(dVal).trim()) ? parseInt(dVal, 10) : NaN;
+        if (rawDate) {
+          hasPrimaryDate = true;
+          month = parseGasImportMonthToken(mVal);
+          day = /^\d{1,2}$/.test(String(dVal).trim()) ? parseInt(dVal, 10) : NaN;
+        }
       } else if (map.date >= 0) {
-        rawDate = cells[map.date] || '';
-        var parsedD = parseGasImportFlexibleDate(rawDate);
-        if (parsedD) {
-          month = parsedD.month;
-          day = parsedD.day;
+        rawDate = String(cells[map.date] || '').trim();
+        if (rawDate) {
+          hasPrimaryDate = true;
+          var parsedD = parseGasImportFlexibleDate(rawDate);
+          if (parsedD) {
+            month = parsedD.month;
+            day = parsedD.day;
+          }
         }
       }
+
+      var contactEvents = [];
+      if (Array.isArray(map.events) && map.events.length > 0) {
+        for (var evi = 0; evi < map.events.length; evi++) {
+          var evCol = map.events[evi];
+          var evRawDate = String(cells[evCol.value] || '').trim();
+          if (!evRawDate) continue;
+          var evLabel = evCol.label >= 0 ? String(cells[evCol.label] || '').trim() : '';
+          var parsedEv = parseGasImportFlexibleDate(evRawDate);
+          contactEvents.push({
+            occasion: evLabel || 'other',
+            rawDate: evRawDate,
+            month: parsedEv ? parsedEv.month : null,
+            day: parsedEv ? parsedEv.day : null,
+          });
+        }
+      }
+
+      var cleanedHeaderName = cleanGasImportRecipientName(name) || String(name || '').trim();
+
+      if (!hasPrimaryDate && contactEvents.length === 0) {
+        if (cleanedHeaderName) {
+          csvSkippedNoDate += 1;
+        }
+        continue;
+      }
+
+      if (hasPrimaryDate) {
+        csvRows.push({
+          rowNumber: r + 1,
+          recipientName: cleanedHeaderName,
+          rawSummary: name,
+          occasion: occasion,
+          month: month,
+          day: day,
+          rawDate: rawDate,
+          repeatYearly: repeatYearly,
+        });
+      }
+
+      for (var ce = 0; ce < contactEvents.length; ce++) {
+        csvRows.push({
+          rowNumber: r + 1,
+          recipientName: cleanedHeaderName,
+          rawSummary: name,
+          occasion: contactEvents[ce].occasion,
+          month: contactEvents[ce].month,
+          day: contactEvents[ce].day,
+          rawDate: contactEvents[ce].rawDate,
+          repeatYearly: repeatYearly,
+        });
+      }
+      continue;
     } else {
       name = cells[0] || '';
       if (cells.length >= 3) {
@@ -7112,14 +7370,14 @@ function parseGasBulkImportText(rawText, existingEvents) {
     });
   }
 
-  if (csvRows.length === 0) {
+  if (csvRows.length === 0 && csvSkippedNoDate === 0) {
     return {
       ok: false,
       error: 'No data rows found after CSV header. ' + BULK_IMPORT_FORMAT_HELP,
     };
   }
 
-  return finalizeGasImportRows(csvRows, existingEvents, 'csv');
+  return finalizeGasImportRows(csvRows, existingEvents, 'csv', csvSkippedNoDate);
 }
 
 /**
@@ -7225,9 +7483,9 @@ function buildBulkImportCard(options) {
   }
 
   var card = CardService.newCardBuilder().setHeader(
-    buildCardHeader('Bulk Import (CSV / ICS)', 'Import celebrations into Google Calendar')
+    buildCardHeader('Bulk Import (CSV / ICS / vCard)', 'Import celebrations into Google Calendar')
   );
-  var section = CardService.newCardSection().setHeader('Bulk Import (CSV / ICS)');
+  var section = CardService.newCardSection().setHeader('Bulk Import (CSV / ICS / vCard)');
 
   if (opts.noticeMessage) {
     section.addWidget(
@@ -7286,7 +7544,7 @@ function buildBulkImportCard(options) {
 
   var pasteInput = CardService.newTextInput()
     .setFieldName('bulkImportText')
-    .setTitle('Paste CSV or ICS text')
+    .setTitle('Paste CSV, Google Contacts CSV, ICS, or vCard (.vcf) text')
     .setHint('Sarah Chen, 05-14, Birthday\nMom & Dad, 09-22, Anniversary');
   if (typeof pasteInput.setMultiline === 'function') {
     pasteInput.setMultiline(true);
@@ -7298,7 +7556,7 @@ function buildBulkImportCard(options) {
 
   section.addWidget(
     CardService.newTextParagraph().setText(
-      'Format: Name, MM-DD, Occasion (optional) or paste .ics calendar text (BEGIN:VEVENT with SUMMARY and DTSTART). Up to ' +
+      'Format: CSV (Name, MM-DD, Occasion), Google Contacts CSV, .ics calendar text (BEGIN:VEVENT with SUMMARY and DTSTART), or vCard (.vcf) text (BEGIN:VCARD with FN, BDAY, ANNIVERSARY). Up to ' +
         BULK_IMPORT_MAX_ROWS +
         ' rows per batch.'
     )
@@ -7420,6 +7678,7 @@ function buildBulkImportPreviewCard(preview) {
   var cappedOverflow = Math.max(0, readyRows.length - batchRows.length);
   var duplicateCount = Number(data.duplicateCount) || 0;
   var invalidCount = Number(data.invalidCount) || 0;
+  var skippedNoDateCount = Number(data.skippedNoDateCount) || 0;
   var formatLabel = String(data.format || 'csv').toUpperCase();
 
   var card = CardService.newCardBuilder().setHeader(
@@ -7432,6 +7691,9 @@ function buildBulkImportPreviewCard(preview) {
     duplicateCount + ' duplicate' + (duplicateCount === 1 ? '' : 's'),
     invalidCount + ' skipped invalid',
   ];
+  if (skippedNoDateCount > 0) {
+    summaryParts.push(skippedNoDateCount + ' skipped (no birthday)');
+  }
   section.addWidget(
     CardService.newDecoratedText()
       .setTopLabel('Target: ' + escapeCardHtml(targetSummary))
@@ -7745,7 +8007,9 @@ function onPreviewBulkImport(e) {
       var emptyCard = buildBulkImportCard({
         selectedCalendarId: targetCal.id,
         rawText: rawText,
-        errorMessage: 'Please paste CSV or ICS text to preview. ' + BULK_IMPORT_FORMAT_HELP,
+        errorMessage:
+          'Please paste CSV, Google Contacts CSV, ICS, or vCard (.vcf) text to preview. ' +
+          BULK_IMPORT_FORMAT_HELP,
       });
       return CardService.newActionResponseBuilder()
         .setNavigation(CardService.newNavigation().updateCard(emptyCard))
@@ -7766,6 +8030,27 @@ function onPreviewBulkImport(e) {
       });
       return CardService.newActionResponseBuilder()
         .setNavigation(CardService.newNavigation().updateCard(parseErrCard))
+        .build();
+    }
+
+    if (
+      parsed.readyCount === 0 &&
+      parsed.duplicateCount === 0 &&
+      parsed.invalidCount === 0 &&
+      parsed.skippedNoDateCount > 0
+    ) {
+      var noDateCard = buildBulkImportCard({
+        selectedCalendarId: targetCal.id,
+        rawText: rawText,
+        errorMessage:
+          'Found ' +
+          parsed.skippedNoDateCount +
+          ' contact' +
+          (parsed.skippedNoDateCount === 1 ? '' : 's') +
+          ', but none had a birthday or anniversary date.',
+      });
+      return CardService.newActionResponseBuilder()
+        .setNavigation(CardService.newNavigation().updateCard(noDateCard))
         .build();
     }
 
@@ -7819,6 +8104,7 @@ function onPreviewBulkImport(e) {
       batchRows: batchRows,
       duplicateCount: parsed.duplicateCount,
       invalidCount: parsed.invalidCount,
+      skippedNoDateCount: parsed.skippedNoDateCount || 0,
       cappedOverflow: Math.max(0, readyRows.length - batchRows.length),
     });
 
@@ -7830,6 +8116,7 @@ function onPreviewBulkImport(e) {
       readyRows: readyRows,
       duplicateCount: parsed.duplicateCount,
       invalidCount: parsed.invalidCount,
+      skippedNoDateCount: parsed.skippedNoDateCount || 0,
       skippedSamples: skippedSamples,
     });
 
@@ -9550,6 +9837,9 @@ function buildCelebrationCard(
     sourceCard: 'celebration',
     calendarId: String(targetCalId || ''),
     eventId: String(targetEvtId || ''),
+    isManualOverride: Boolean(classification && classification.isManualOverride),
+    recipientName: String(recipientName || ''),
+    celebrationType: String(celebrationType || ''),
     userProps: userProps,
     reminderSaveState: propCtx.reminderSaveState || null,
     skipCalendarListFetch: true,
