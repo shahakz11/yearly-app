@@ -8,6 +8,7 @@
   --popup-surface-muted: var(--yearly-slate-100, #f1f5f9);
   --popup-border: var(--yearly-slate-200, #e2e8f0);
   --popup-border-strong: var(--yearly-slate-300, #cbd5e1);
+  --popup-border-control: var(--yearly-border-control, var(--yearly-ui-border-control, #64748b));
   --popup-text-primary: var(--yearly-slate-900, #0f172a);
   --popup-text-body: var(--yearly-slate-neutral, #1e293b);
   --popup-text-secondary: var(--yearly-slate-700, #334155);
@@ -825,7 +826,7 @@ body {
   font-size: 11px;
   font-weight: 600;
   border-radius: 9999px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--yearly-ui-border-control, #64748b);
   background: #ffffff;
   color: #334155;
   cursor: pointer;
@@ -834,8 +835,8 @@ body {
 }
 
 .popup-budget-chip:hover {
-  border-color: var(--yearly-rose-primary);
-  color: var(--yearly-rose-hover);
+  border-color: var(--popup-accent-border, var(--yearly-rose-primary));
+  color: var(--yearly-rose-accent-text, var(--yearly-rose-hover));
 }
 
 .popup-budget-chip.active {
@@ -851,7 +852,7 @@ body {
   font-family: inherit;
   color: #334155;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--yearly-ui-border-control, #64748b);
   border-radius: 8px;
   cursor: pointer;
   max-width: 100%;
@@ -2124,7 +2125,7 @@ body {
   min-height: var(--yearly-target-min, 24px);
   padding: 3px 10px;
   border-radius: 9999px;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--yearly-ui-border-control, #64748b);
   background: transparent;
   color: #475569;
   font-family: inherit;
@@ -2135,8 +2136,8 @@ body {
 }
 
 .popup-add-tag-btn:hover {
-  border-color: var(--yearly-rose-primary);
-  color: var(--yearly-rose-hover);
+  border-color: var(--popup-accent-border, var(--yearly-rose-primary));
+  color: var(--yearly-rose-accent-text, var(--yearly-rose-hover));
 }
 
 .popup-add-tag-btn.hidden {
@@ -2164,7 +2165,7 @@ body {
   box-sizing: border-box;
   padding: 6px 8px;
   border-radius: 8px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--yearly-ui-border-control, #64748b);
   background: #ffffff;
   color: #0f172a;
   font-family: inherit;
@@ -3472,7 +3473,8 @@ textarea:focus-visible,
     --popup-surface-subtle: var(--yearly-dark-surface-subtle, #162032);
     --popup-surface-muted: var(--yearly-dark-surface-muted, #334155);
     --popup-border: var(--yearly-dark-border, #334155);
-    --popup-border-strong: var(--yearly-dark-border-strong, #475569);
+    --popup-border-strong: var(--yearly-dark-border-control, var(--yearly-ui-border-control-dark, #64748b));
+    --popup-border-control: var(--yearly-dark-border-control, var(--yearly-ui-border-control-dark, #64748b));
     --popup-text-primary: var(--yearly-dark-text-primary, #f8fafc);
     --popup-text-body: #f1f5f9;
     --popup-text-secondary: var(--yearly-dark-text-secondary, #e2e8f0);
@@ -3942,14 +3944,19 @@ textarea:focus-visible,
   }
 
   .popup-add-tag-btn {
-    border-color: var(--popup-border-strong);
+    border-color: var(--popup-border-control);
     color: var(--popup-text-secondary);
+  }
+
+  .popup-add-tag-btn:hover {
+    border-color: var(--popup-accent-border);
+    color: var(--yearly-dark-rose-accent-text, var(--yearly-text-rose-accent-dark, #fb7185));
   }
 
   .popup-tag-input,
   .popup-gift-notes-input {
     background: var(--popup-surface);
-    border-color: var(--popup-border);
+    border-color: var(--popup-border-control);
     color: var(--popup-text-primary);
   }
 
@@ -5474,7 +5481,7 @@ textarea:focus-visible,
 }
 
 .gift-tracker-track-link:hover {
-  color: var(--popup-accent-text, #be123c);
+  color: var(--yearly-rose-accent-text, var(--popup-accent-text, #be123c));
   text-decoration: underline;
 }
 
@@ -5489,7 +5496,7 @@ textarea:focus-visible,
 }
 
 .gift-tracker-inline-link:hover {
-  color: var(--popup-accent-text, #be123c);
+  color: var(--yearly-rose-accent-text, var(--popup-accent-text, #be123c));
   text-decoration: underline;
 }
 
@@ -5611,7 +5618,7 @@ textarea:focus-visible,
   padding: 0 12px;
   border-radius: 8px;
   border: 1px solid var(--popup-accent-border, #e11d48);
-  color: var(--popup-accent-text, #be123c);
+  color: var(--yearly-rose-accent-text, var(--popup-accent-text, #be123c));
   background: transparent;
   font-size: 12px;
   font-weight: 600;
@@ -5621,6 +5628,7 @@ textarea:focus-visible,
 
 .gift-tracker-send-again-btn:hover {
   background: var(--popup-accent-btn-hover, rgba(255, 218, 218, 0.35));
+  color: var(--yearly-rose-accent-text, var(--popup-accent-text, #be123c));
 }
 
 .gift-tracker-undo-btn {
@@ -6994,7 +7002,7 @@ body.full-tab-mode .import-dropzone {
 }
 
 .popup-delivery-toggle-btn:hover {
-  color: var(--yearly-rose-hover);
+  color: var(--yearly-rose-accent-text, var(--yearly-rose-hover));
 }
 
 .popup-delivery-chevron {
@@ -7070,7 +7078,7 @@ body.full-tab-mode .import-dropzone {
   box-sizing: border-box;
   padding: 4px 7px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--yearly-ui-border-control, #64748b);
   background: #f8fafc;
   color: #0f172a;
   font-family: inherit;
@@ -7121,7 +7129,7 @@ body.full-tab-mode .import-dropzone {
   gap: 3px;
   padding: 5px 6px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--yearly-ui-border-control, #64748b);
   background: #ffffff;
   color: #0f172a;
   font-family: inherit;
@@ -7462,8 +7470,13 @@ body.full-tab-mode .import-dropzone {
   .popup-budget-chip,
   .popup-sort-select {
     background: var(--popup-surface);
-    border-color: var(--popup-border-strong);
+    border-color: var(--popup-border-control);
     color: var(--popup-text-secondary);
+  }
+
+  .popup-budget-chip:hover {
+    border-color: var(--popup-accent-border);
+    color: var(--yearly-dark-rose-accent-text, var(--yearly-text-rose-accent-dark, #fb7185));
   }
 
   .popup-budget-chip.active {
@@ -7595,7 +7608,7 @@ body.full-tab-mode .import-dropzone {
 
   .popup-delivery-input {
     background: #0f172a;
-    border-color: #475569;
+    border-color: var(--popup-border-control);
     color: #f8fafc;
   }
 
@@ -7614,7 +7627,7 @@ body.full-tab-mode .import-dropzone {
 
   .popup-checkout-copy-btn {
     background: #1e293b;
-    border-color: #475569;
+    border-color: var(--popup-border-control);
     color: #f8fafc;
   }
 
