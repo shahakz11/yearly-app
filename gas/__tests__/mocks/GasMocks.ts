@@ -846,22 +846,6 @@ export class MockCalendarEvent {
   getAllDayStartDate() {
     return this.allDayStartDate || this.startTime;
   }
-
-  private reminders: number[] = [];
-
-  addPopupReminder(minutes: number) {
-    this.reminders.push(minutes);
-    return this;
-  }
-
-  removeAllReminders() {
-    this.reminders = [];
-    return this;
-  }
-
-  getPopupReminders(): number[] {
-    return [...this.reminders];
-  }
 }
 
 export class MockCalendar {
