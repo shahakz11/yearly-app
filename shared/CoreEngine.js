@@ -167,72 +167,14 @@
       return new RegExp(branches.join('|'), 'iu');
     }
 
-    var STOP_WORDS = (function () {
-      var map = {};
-      for (var i = 0; i < LOCALE_KEYS.length; i++) {
-        var list = LOCALE_RULES[LOCALE_KEYS[i]].stopWords || [];
-        for (var j = 0; j < list.length; j++) {
-          var w = list[j].toLowerCase();
-          map[w] = true;
-          map[stripDiacritics(w)] = true;
-        }
-      }
-      return map;
-    })();
-
-    // prettier-ignore
-    var CORP_KWS = 'q1|q2|q3|q4|roadmap|product|sales|strategy|quarterly|marketing|campaign|corporate|enterprise|pipeline|forecast|okr|kpi|revenue|renewal|auto-renew|billing|subscription|lease|contract|webinar|401k|benefits|breakroom|kitchen|slack bot|logistics|banner|newsletter|footer|receipt|template|hr|department|employee|new hire|saas|license|insurance|policy|membership|invoice|promo|promotional|discount|coupon|onboarding|offboarding|payroll|compliance';
-    // prettier-ignore
-    var NEGATIVE_KEYWORDS = ('standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint|kickoff|feature|bug|triage|seo|brainstorm|landing page|qa|legacy|api|release|go/no-go|town hall|company|macro|templates|code freeze|dark mode|audit|' + CORP_KWS).split('|'), CORPORATE_CONTEXT_RE = new RegExp('\\b(?:' + CORP_KWS + '|company)\\b', 'i');
-    // prettier-ignore
-    var ERRAND_VERB_SRC = 'order|buy|purchase|shop(?:\\s+for)?|send|pick\\s*up|pickup|wrap|book|reserve|mail|ship|return|exchange|draft|write|update|edit|review|approve|finalize|design|print|create|build|setup|set\\s+up|configure|cancel|renew|pay|submit|file|upload|download|export|import|sync|clean(?:\\s*up)?|check|confirm|schedule|reschedule|deliver|drop\\s*off';
-    // prettier-ignore
-    var BIZ_GUARD_SRC = 'workiversary|retirement\\s+plan|401\\s*\\(?k\\)?|info\\s+session|webinar|benefits|subscription|lease|contract|domain|saas|license|insurance|policy|membership|billing|auto-?renew(?:al)?|renewal|templates?|newsletter|banner|footer|receipt|invoice|logistics|slack\\s+bot|breakroom|kitchen|hr|human\\s+resources|people\\s+ops|promo(?:tional)?|discount|coupon|flash\\s+sale|marketing|campaign|onboarding|offboarding|payroll|compliance';
-    // prettier-ignore
-    var HARD_NON_PERSONAL_CONTEXT_RE = new RegExp('^(?:' + ERRAND_VERB_SRC + ')\\b|\\b(?:work|office|company|employment|tenure|service|corporate|job|staff|employee|team|org|department|hr|new\\s+hire|client|customer|partner|vendor)\\s+(?:\\d+(?:st|nd|rd|th|-year)?\\s+)?(?:anniversary|anniv|milestone|birthday|celebration|recognition|appreciation)\\b|\\b\\d+(?:\\s*|-)?(?:yr|yrs|year|years)\\s+(?:work|tenure|service|company|office)\\b|\\b(?:' + BIZ_GUARD_SRC + ')\\b', 'i');
-
-    var NEGATIVE_KEYWORD_RE = new RegExp(
-      '\\b(' +
-        NEGATIVE_KEYWORDS.map(function (kw) {
-          return kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        }).join('|') +
-        ')\\b',
-      'i'
-    );
-
     var PERSONAL_CELEBRATION_OVERRIDE_RE =
       /(?:(?:'|\u2019)s|(?<=s)(?:'|\u2019))\s+(?:\d+(?:st|nd|rd|th)?\s+)?(?:birthday|b-?day|anniversary|wedding(?:\s+anniversary)?|memorial(?:\s+service)?|funeral(?:\s+service)?)\b|\bwedding\s+anniversary\b|\b(?:memorial|funeral)\s+service\b/i;
-
-    function hasNegativeTitleKeyword(title) {
-      if (!title) return false;
-      var stripped = title.replace(/\b(?:memorial|funeral)\s+service\b/gi, '');
-      return NEGATIVE_KEYWORD_RE.test(stripped);
-    }
-
-    // prettier-ignore
-    var BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords').filter(function (kw) { return kw.toLowerCase() !== 'born'; }));
-    // prettier-ignore
-    var UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords').filter(function (kw) { var l = kw.toLowerCase(); return l !== 'anniversaire' && l !== 'aniversário' && l !== 'born'; }));
     var BORN_CONTEXT_RE =
       /\bborn\s*[:-]?\s*(?:in\s+)?(?:19|20)\d{2}\b|\b(?:baby|son|daughter|child)\s+(?:was\s+)?born\b/i;
-    // prettier-ignore
-    function hasContextualBornBirthday(text) { return Boolean(text && BORN_CONTEXT_RE.test(text) && !CORPORATE_CONTEXT_RE.test(text)); }
-
     var BIRTHDAY_EMOJI_RE = /[\u{1F382}\u{1F370}]/u;
     var BALLOON_EMOJI_RE = /\u{1F388}/u;
     var BALLOON_CELEBRATION_CONTEXT_RE =
       /\b(?:surprise|party|celebrat(?:e|ing|ion)|happy|turning\s+\d+|bash|fiesta|congrats|congratulations|cheers|wish(?:es)?)\b/i;
-
-    function hasContextualBalloonBirthday(text) {
-      if (!text || !BALLOON_EMOJI_RE.test(text)) return false;
-      return (
-        BIRTHDAY_KEYWORD_RE.test(text) ||
-        BIRTHDAY_EMOJI_RE.test(text) ||
-        BALLOON_CELEBRATION_CONTEXT_RE.test(text)
-      );
-    }
-
-    var ANNIVERSARY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('anniversaryKeywords'));
     var ANNIVERSARY_EMOJI_RE = /[\u{1F48D}\u{1F491}\u{1F492}]/u;
 
     // prettier-ignore
@@ -253,109 +195,17 @@
       ['hanukkah', 'Hanukkah', /[\u{1F54E}\u{2721}]/u, /[\u{1F369}]/u, /\b(?:hanukkah|chanukah|hanuka|chanuka|sufganiyot|menorah|dreidel)\b|חנוכה|סופגני/i],
     ];
     // prettier-ignore
-    var HOLIDAY_COMPILED = HOLIDAY_SPECS.map(function (s) { return { type: s[0], label: s[1], keywordRe: compileKeywordRegex(collectLocaleKeywords('holidayKeywords', s[0])), emojiRe: s[2] || null, contextualEmojiRe: s[3] || null, emojiContextRe: s[4] || null }; });
-    // prettier-ignore
-    function hasHolidayEmojiMatch(r, t) { return Boolean(t && ((r.emojiRe && r.emojiRe.test(t)) || (r.contextualEmojiRe && r.emojiContextRe && r.contextualEmojiRe.test(t) && r.emojiContextRe.test(t)))); }
-
-    // prettier-ignore
-    var SYMPATHY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('holidayKeywords', 'sympathy')), GET_WELL_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('holidayKeywords', 'get_well')), THANK_YOU_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('holidayKeywords', 'thank_you'));
-    // prettier-ignore
     var BOILERPLATE_THANK_YOU_RE = /\bthank\s+you\s+for\s+(?:booking|reserving|scheduling|confirming|registering|signing\s+up|choosing|contacting|using|visiting|shopping|submitting|attending|joining|your\s+(?:booking|reservation|order|purchase|appointment|payment|registration|submission|business|patience|interest|inquiry|time))\b/gi, BOOKING_BOILERPLATE_NOTES_RE = /\b(?:booking|reservation|confirmation\s*(?:#|number|code|id)?|receipt|invoice|order\s*(?:#|number|id)|itinerary|check-?in|cancel(?:lation)?\s+policy|reschedule)\b/i;
     // prettier-ignore
-    function hasNonBoilerplateThankYou(t, n) { return THANK_YOU_KEYWORD_RE.test((t || '').replace(BOILERPLATE_THANK_YOU_RE, ' ')) || Boolean(n && !BOOKING_BOILERPLATE_NOTES_RE.test(n) && THANK_YOU_KEYWORD_RE.test(n.replace(BOILERPLATE_THANK_YOU_RE, ' '))); }
-    // prettier-ignore
-    var MILESTONE_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('milestoneKeywords')), MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}]/u, MILESTONE_UNAMBIGUOUS_EMOJI_RE = /[\u{1F393}]/u, MILESTONE_CONTEXTUAL_EMOJI_RE = /[\u{1F476}\u{1F3E1}\u{1F37E}]/u, MILESTONE_EMOJI_CONTEXT_RE = /\b(?:congrats|congratulations|celebrat(?:e|ing|ion)|party|shower|housewarming|new\s+home|new\s+house|moving\s+in|moved\s+in|retir(?:e|ing|ement)|promot(?:ed|ion)|engag(?:ed|ement)|graduat(?:e|ing|ion)|new\s+baby|welcome\s+baby|toast|cheers|milestone)\b/i;
-    // prettier-ignore
-    function hasContextualMilestoneEmoji(t) { return Boolean(t && (MILESTONE_UNAMBIGUOUS_EMOJI_RE.test(t) || (MILESTONE_CONTEXTUAL_EMOJI_RE.test(t) && MILESTONE_EMOJI_CONTEXT_RE.test(t)))); }
-
-    var ALL_HOLIDAY_KEYWORDS = (function () {
-      var all = [];
-      for (var i = 0; i < LOCALE_KEYS.length; i++) {
-        var holidays = LOCALE_RULES[LOCALE_KEYS[i]].holidayKeywords || {};
-        var hKeys = Object.keys(holidays);
-        for (var j = 0; j < hKeys.length; j++) {
-          all = all.concat(holidays[hKeys[j]]);
-        }
-      }
-      return uniqueSortedByLengthDesc(all);
-    })();
-
-    var ALL_CELEBRATION_KEYWORDS = uniqueSortedByLengthDesc(
-      collectLocaleKeywords('birthdayKeywords')
-        .concat(collectLocaleKeywords('anniversaryKeywords'))
-        .concat(collectLocaleKeywords('milestoneKeywords'))
-        .concat(ALL_HOLIDAY_KEYWORDS)
-    );
-
-    var HEBREW_NAME_RE = new RegExp(
-      '(?:' +
-        uniqueSortedByLengthDesc(
-          LOCALE_RULES.he.birthdayKeywords.concat(LOCALE_RULES.he.anniversaryKeywords)
-        )
-          .map(keywordToPattern)
-          .join('|') +
-        ')[,:–—-]?\\s+(?:(?:גיל\\s+)?\\d+\\s+)?(?:ל|של\\s*)?([^([,;]+)',
-      'i'
-    );
-
-    // prettier-ignore
-    var INTL_PREP_NAME_RE = (function () {
-      var locales = ['es','pt','fr','de','it','nl','pl','sv'], kws = ['fête'], spaced = [], apos = [];
-      for (var i = 0; i < locales.length; i++) {
-        var loc = LOCALE_RULES[locales[i]];
-        kws = kws.concat(loc.anniversaryKeywords, loc.birthdayKeywords, loc.milestoneKeywords);
-        for (var j = 0; j < loc.prepositions.length; j++) (loc.prepositions[j].indexOf("'") !== -1 ? apos : spaced).push(loc.prepositions[j]);
-      }
-      return new RegExp(LATIN_BOUNDARY_LEFT + '(?:' + uniqueSortedByLengthDesc(kws).map(keywordToPattern).join('|') + ')\\s+(?:(?:' + uniqueSortedByLengthDesc(spaced).map(keywordToPattern).join('|') + ')\\s+|(?:' + uniqueSortedByLengthDesc(apos).map(keywordToPattern).join('|') + ')\\s*)([^\\n]+)', 'iu');
-    })();
-
-    var GREETING_PREFIX_RE = new RegExp(
-      '^(?:' +
-        collectLocaleKeywords('greetingPrefixes').map(keywordToPattern).join('|') +
-        '|happy\\s+(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:birthday|bday|b-day|anniversary))' +
-        '\\s*[,:–—-]?\\s*(?:(?:[aà]|de|da|do|das|dos|para|for|f[uü]r)\\s+)?([^!?.~*]+)',
-      'iu'
-    );
-
+    var MILESTONE_EMOJI_RE = /[\u{1F393}\u{1F476}\u{1F3E1}\u{1F37E}]/u, MILESTONE_UNAMBIGUOUS_EMOJI_RE = /[\u{1F393}]/u, MILESTONE_CONTEXTUAL_EMOJI_RE = /[\u{1F476}\u{1F3E1}\u{1F37E}]/u, MILESTONE_EMOJI_CONTEXT_RE = /\b(?:congrats|congratulations|celebrat(?:e|ing|ion)|party|shower|housewarming|new\s+home|new\s+house|moving\s+in|moved\s+in|retir(?:e|ing|ement)|promot(?:ed|ion)|engag(?:ed|ement)|graduat(?:e|ing|ion)|new\s+baby|welcome\s+baby|toast|cheers|milestone)\b/i;
     // prettier-ignore
     var NON_POSSESSIVE_S_NAMES_RE = /^(?:lukas|lucas|jonas|thomas|tobias|niklas|markus|marcus|andreas|matthias|mathias|johannes|hannes|julius|marius|elias|silas|linus|titus|justus|magnus|clemens|rasmus|luis|nils|klaus|klaas|hans|lars|jens|dennis|chris|carlos|nicolas|nicholas|james|charles|miles|jules|boris|doris|iris|ines|agnes|alexis|francis|matias|mats|yves|thies)$/i;
-    // prettier-ignore
-    var GERMAN_POSSESSIVE_RE = new RegExp("^([A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF][A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\s&\\-]*?[A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF])(['\\u2019]s|s|['\\u2019])\\s+(?:\\d+\\.?\\s+)?(?:" + uniqueSortedByLengthDesc(LOCALE_RULES.de.possessiveKeywords).map(keywordToPattern).join('|') + ')' + LATIN_BOUNDARY_RIGHT, 'iu');
     // prettier-ignore
     var CJK_POSSESSIVE_NAME_RE = /^([^\s,;:!?()[\]\-–—]+?)(?:(?:さん|ちゃん|くん)?の|的)\s*(?:お?誕生日|生日|結婚紀念日|结婚纪念日|記念日|紀念日|纪念日)/;
     // prettier-ignore
     var KOREAN_LEADING_NAME_RE = /^([^\n]+?)\s*(?:님(?:의)?\s*)?(?:생일|생신|결혼\s*기념일|기념일)(?:\s|$|!)/;
     // prettier-ignore
     var INTL_TRAILING_NAME_RE = /^(?:hochzeitstag|geburtstag|jubil[äa]um|jubilaeum|jahrestag|ehejubil[äa]um|urodziny|urodzin|rocznica\s+[śs]lubu|rocznica|f[öo]delsedag|br[öo]llopsdag|[åa]rsdag|verjaardag|день\s+рождения|годовщина\s+свадьбы|годовщина|عيد\s+ميلاد|يوم\s+ميلاد|عيد\s+زواج|ذكرى\s+زواج)\s+([^\n]+)/iu;
-    // prettier-ignore
-    var HOLIDAY_PREP_NAME_RE = new RegExp(LATIN_BOUNDARY_LEFT + '(?:' + uniqueSortedByLengthDesc(ALL_HOLIDAY_KEYWORDS).map(keywordToPattern).join('|') + ')(?:\\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|visit|bbq|gift|flowers|essen|fr[uü]hst[uü]ck|feier|treffen|d[eé]jeuner|d[iî]ner|repas|almuerzo|cena|pranzo)){0,2}\\s+(?:for|with|celebrating|mit|f[uü]r|von|pour|avec|para|con|per)\\s+([^\\n]+)', 'iu');
-
-    var DELIM_EVENT_PATTERN = uniqueSortedByLengthDesc(
-      ALL_CELEBRATION_KEYWORDS.concat(['baby', 'shower'])
-    )
-      .map(keywordToPattern)
-      .join('|');
-    var SUFFIX_DELIM_RE = new RegExp(
-      '(?:' + DELIM_EVENT_PATTERN + ')\\s*[:–—-]\\s*([^\\n]+)',
-      'iu'
-    );
-    var PREFIX_DELIM_RE = new RegExp(
-      '^([^\\n:]+?)\\s*[:–—-]\\s*(?:(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:' + DELIM_EVENT_PATTERN + '))',
-      'iu'
-    );
-
-    var STANDALONE_FALLBACK_GUARD_RE = compileKeywordRegex(
-      ALL_CELEBRATION_KEYWORDS.concat(
-        'party|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|recovery|mariage|jahre'.split(
-          '|'
-        )
-      )
-    );
-
-    // prettier-ignore
-    var ALL_KEYWORD_RES = [BIRTHDAY_KEYWORD_RE, BORN_CONTEXT_RE, ANNIVERSARY_KEYWORD_RE].concat(HOLIDAY_COMPILED.map(function (h) { return h.keywordRe; })).concat([SYMPATHY_KEYWORD_RE, GET_WELL_KEYWORD_RE, THANK_YOU_KEYWORD_RE, MILESTONE_KEYWORD_RE]);
-    // prettier-ignore
-    var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, BALLOON_EMOJI_RE, ANNIVERSARY_EMOJI_RE].concat(HOLIDAY_COMPILED.map(function (h) { return h.emojiRe; }).filter(Boolean)).concat(HOLIDAY_COMPILED.map(function (h) { return h.contextualEmojiRe; }).filter(Boolean)).concat([MILESTONE_EMOJI_RE]);
 
     function buildCombinedPrefilterRegex(regexList, baseFlags) {
       var sources = [];
@@ -395,14 +245,231 @@
       return new RegExp(fallbackParts.join('|'), 'u');
     }
 
-    var CELEBRATION_KEYWORD_PREFILTER_RE = buildCombinedPrefilterRegex(ALL_KEYWORD_RES, 'i');
-    var CELEBRATION_EMOJI_PREFILTER_RE = buildCombinedEmojiPrefilterRegex(ALL_EMOJI_RES);
+    // Lazily initialized on first classification or name-extraction call so non-classification
+    // surfaces (extension popup, non-classification GAS card actions) skip NFD normalization
+    // and compilation of all 38 multilingual RegExps during module load.
+    var classificationRegexesInitialized = false;
+    var STOP_WORDS;
+    var NEGATIVE_KEYWORDS;
+    var CORPORATE_CONTEXT_RE;
+    var HARD_NON_PERSONAL_CONTEXT_RE;
+    var NEGATIVE_KEYWORD_RE;
+    var BIRTHDAY_KEYWORD_RE;
+    var UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE;
+    var ANNIVERSARY_KEYWORD_RE;
+    var HOLIDAY_COMPILED;
+    var SYMPATHY_KEYWORD_RE;
+    var GET_WELL_KEYWORD_RE;
+    var THANK_YOU_KEYWORD_RE;
+    var MILESTONE_KEYWORD_RE;
+    var HEBREW_NAME_RE;
+    var INTL_PREP_NAME_RE;
+    var GREETING_PREFIX_RE;
+    var GERMAN_POSSESSIVE_RE;
+    var HOLIDAY_PREP_NAME_RE;
+    var SUFFIX_DELIM_RE;
+    var PREFIX_DELIM_RE;
+    var STANDALONE_FALLBACK_GUARD_RE;
+    var CELEBRATION_KEYWORD_PREFILTER_RE;
+    var CELEBRATION_EMOJI_PREFILTER_RE;
+    var SYMPATHY_SUBTYPE_RE;
+    var GET_WELL_SUBTYPE_RE;
+    var NON_NAME_CHARS_RE;
+    var NAME_KEY_VALUE_RE;
+    var STANDALONE_NAME_CHARS_RE;
+    var NON_NAME_ERRAND_OR_BIZ_RE;
+
+    function ensureClassificationRegexes() {
+      if (classificationRegexesInitialized) return;
+
+      var stopWordMap = {};
+      for (var swIdx = 0; swIdx < LOCALE_KEYS.length; swIdx++) {
+        var swList = LOCALE_RULES[LOCALE_KEYS[swIdx]].stopWords || [];
+        for (var swJ = 0; swJ < swList.length; swJ++) {
+          var w = swList[swJ].toLowerCase();
+          stopWordMap[w] = true;
+          stopWordMap[stripDiacritics(w)] = true;
+        }
+      }
+      STOP_WORDS = stopWordMap;
+
+      // prettier-ignore
+      var CORP_KWS = 'q1|q2|q3|q4|roadmap|product|sales|strategy|quarterly|marketing|campaign|corporate|enterprise|pipeline|forecast|okr|kpi|revenue|renewal|auto-renew|billing|subscription|lease|contract|webinar|401k|benefits|breakroom|kitchen|slack bot|logistics|banner|newsletter|footer|receipt|template|hr|department|employee|new hire|saas|license|insurance|policy|membership|invoice|promo|promotional|discount|coupon|onboarding|offboarding|payroll|compliance';
+      // prettier-ignore
+      NEGATIVE_KEYWORDS = ('standup|sync|meeting|appointment|doctor|dentist|1:1|one-on-one|retro|retrospective|planning|sprint|interview|review|call|demo|flight|hotel|check-in|checkout|service|vet|oil change|workout|gym|exam|all-hands|touchpoint|kickoff|feature|bug|triage|seo|brainstorm|landing page|qa|legacy|api|release|go/no-go|town hall|company|macro|templates|code freeze|dark mode|audit|' + CORP_KWS).split('|');
+      CORPORATE_CONTEXT_RE = new RegExp('\\b(?:' + CORP_KWS + '|company)\\b', 'i');
+      // prettier-ignore
+      var ERRAND_VERB_SRC = 'order|buy|purchase|shop(?:\\s+for)?|send|pick\\s*up|pickup|wrap|book|reserve|mail|ship|return|exchange|draft|write|update|edit|review|approve|finalize|design|print|create|build|setup|set\\s+up|configure|cancel|renew|pay|submit|file|upload|download|export|import|sync|clean(?:\\s*up)?|check|confirm|schedule|reschedule|deliver|drop\\s*off';
+      // prettier-ignore
+      var BIZ_GUARD_SRC = 'workiversary|retirement\\s+plan|401\\s*\\(?k\\)?|info\\s+session|webinar|benefits|subscription|lease|contract|domain|saas|license|insurance|policy|membership|billing|auto-?renew(?:al)?|renewal|templates?|newsletter|banner|footer|receipt|invoice|logistics|slack\\s+bot|breakroom|kitchen|hr|human\\s+resources|people\\s+ops|promo(?:tional)?|discount|coupon|flash\\s+sale|marketing|campaign|onboarding|offboarding|payroll|compliance';
+      // prettier-ignore
+      HARD_NON_PERSONAL_CONTEXT_RE = new RegExp('^(?:' + ERRAND_VERB_SRC + ')\\b|\\b(?:work|office|company|employment|tenure|service|corporate|job|staff|employee|team|org|department|hr|new\\s+hire|client|customer|partner|vendor)\\s+(?:\\d+(?:st|nd|rd|th|-year)?\\s+)?(?:anniversary|anniv|milestone|birthday|celebration|recognition|appreciation)\\b|\\b\\d+(?:\\s*|-)?(?:yr|yrs|year|years)\\s+(?:work|tenure|service|company|office)\\b|\\b(?:' + BIZ_GUARD_SRC + ')\\b', 'i');
+
+      NEGATIVE_KEYWORD_RE = new RegExp(
+        '\\b(' +
+          NEGATIVE_KEYWORDS.map(function (kw) {
+            return kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          }).join('|') +
+          ')\\b',
+        'i'
+      );
+
+      // prettier-ignore
+      BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords').filter(function (kw) { return kw.toLowerCase() !== 'born'; }));
+      // prettier-ignore
+      UNAMBIGUOUS_BIRTHDAY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('birthdayKeywords').filter(function (kw) { var l = kw.toLowerCase(); return l !== 'anniversaire' && l !== 'aniversário' && l !== 'born'; }));
+      ANNIVERSARY_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('anniversaryKeywords'));
+
+      // prettier-ignore
+      HOLIDAY_COMPILED = HOLIDAY_SPECS.map(function (s) { return { type: s[0], label: s[1], keywordRe: compileKeywordRegex(collectLocaleKeywords('holidayKeywords', s[0])), emojiRe: s[2] || null, contextualEmojiRe: s[3] || null, emojiContextRe: s[4] || null }; });
+
+      SYMPATHY_KEYWORD_RE = compileKeywordRegex(
+        collectLocaleKeywords('holidayKeywords', 'sympathy')
+      );
+      GET_WELL_KEYWORD_RE = compileKeywordRegex(
+        collectLocaleKeywords('holidayKeywords', 'get_well')
+      );
+      THANK_YOU_KEYWORD_RE = compileKeywordRegex(
+        collectLocaleKeywords('holidayKeywords', 'thank_you')
+      );
+      MILESTONE_KEYWORD_RE = compileKeywordRegex(collectLocaleKeywords('milestoneKeywords'));
+
+      var allHolidayKeywords = [];
+      for (var hkI = 0; hkI < LOCALE_KEYS.length; hkI++) {
+        var holidays = LOCALE_RULES[LOCALE_KEYS[hkI]].holidayKeywords || {};
+        var hKeys = Object.keys(holidays);
+        for (var hkJ = 0; hkJ < hKeys.length; hkJ++) {
+          allHolidayKeywords = allHolidayKeywords.concat(holidays[hKeys[hkJ]]);
+        }
+      }
+      var ALL_HOLIDAY_KEYWORDS = uniqueSortedByLengthDesc(allHolidayKeywords);
+
+      var ALL_CELEBRATION_KEYWORDS = uniqueSortedByLengthDesc(
+        collectLocaleKeywords('birthdayKeywords')
+          .concat(collectLocaleKeywords('anniversaryKeywords'))
+          .concat(collectLocaleKeywords('milestoneKeywords'))
+          .concat(ALL_HOLIDAY_KEYWORDS)
+      );
+
+      HEBREW_NAME_RE = new RegExp(
+        '(?:' +
+          uniqueSortedByLengthDesc(
+            LOCALE_RULES.he.birthdayKeywords.concat(LOCALE_RULES.he.anniversaryKeywords)
+          )
+            .map(keywordToPattern)
+            .join('|') +
+          ')[,:–—-]?\\s+(?:(?:גיל\\s+)?\\d+\\s+)?(?:ל|של\\s*)?([^([,;]+)',
+        'i'
+      );
+
+      // prettier-ignore
+      var intlLocales = ['es','pt','fr','de','it','nl','pl','sv'], intlKws = ['fête'], intlSpaced = [], intlApos = [];
+      for (var ilI = 0; ilI < intlLocales.length; ilI++) {
+        var loc = LOCALE_RULES[intlLocales[ilI]];
+        intlKws = intlKws.concat(
+          loc.anniversaryKeywords,
+          loc.birthdayKeywords,
+          loc.milestoneKeywords
+        );
+        for (var ilJ = 0; ilJ < loc.prepositions.length; ilJ++) {
+          (loc.prepositions[ilJ].indexOf("'") !== -1 ? intlApos : intlSpaced).push(
+            loc.prepositions[ilJ]
+          );
+        }
+      }
+      // prettier-ignore
+      INTL_PREP_NAME_RE = new RegExp(LATIN_BOUNDARY_LEFT + '(?:' + uniqueSortedByLengthDesc(intlKws).map(keywordToPattern).join('|') + ')\\s+(?:(?:' + uniqueSortedByLengthDesc(intlSpaced).map(keywordToPattern).join('|') + ')\\s+|(?:' + uniqueSortedByLengthDesc(intlApos).map(keywordToPattern).join('|') + ')\\s*)([^\\n]+)', 'iu');
+
+      GREETING_PREFIX_RE = new RegExp(
+        '^(?:' +
+          collectLocaleKeywords('greetingPrefixes').map(keywordToPattern).join('|') +
+          '|happy\\s+(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:birthday|bday|b-day|anniversary))' +
+          '\\s*[,:–—-]?\\s*(?:(?:[aà]|de|da|do|das|dos|para|for|f[uü]r)\\s+)?([^!?.~*]+)',
+        'iu'
+      );
+
+      // prettier-ignore
+      GERMAN_POSSESSIVE_RE = new RegExp("^([A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF][A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF\\s&\\-]*?[A-Za-z\\u00C0-\\u024F\\u1E00-\\u1EFF])(['\\u2019]s|s|['\\u2019])\\s+(?:\\d+\\.?\\s+)?(?:" + uniqueSortedByLengthDesc(LOCALE_RULES.de.possessiveKeywords).map(keywordToPattern).join('|') + ')' + LATIN_BOUNDARY_RIGHT, 'iu');
+
+      // prettier-ignore
+      HOLIDAY_PREP_NAME_RE = new RegExp(LATIN_BOUNDARY_LEFT + '(?:' + uniqueSortedByLengthDesc(ALL_HOLIDAY_KEYWORDS).map(keywordToPattern).join('|') + ')(?:\\s+(?:lunch|dinner|brunch|breakfast|drinks|coffee|cake|outing|gathering|party|celebration|visit|bbq|gift|flowers|essen|fr[uü]hst[uü]ck|feier|treffen|d[eé]jeuner|d[iî]ner|repas|almuerzo|cena|pranzo)){0,2}\\s+(?:for|with|celebrating|mit|f[uü]r|von|pour|avec|para|con|per)\\s+([^\\n]+)', 'iu');
+
+      var DELIM_EVENT_PATTERN = uniqueSortedByLengthDesc(
+        ALL_CELEBRATION_KEYWORDS.concat(['baby', 'shower'])
+      )
+        .map(keywordToPattern)
+        .join('|');
+      SUFFIX_DELIM_RE = new RegExp('(?:' + DELIM_EVENT_PATTERN + ')\\s*[:–—-]\\s*([^\\n]+)', 'iu');
+      PREFIX_DELIM_RE = new RegExp(
+        '^([^\\n:]+?)\\s*[:–—-]\\s*(?:(?:\\d+(?:st|nd|rd|th)?\\s+)?(?:' +
+          DELIM_EVENT_PATTERN +
+          '))',
+        'iu'
+      );
+
+      STANDALONE_FALLBACK_GUARD_RE = compileKeywordRegex(
+        ALL_CELEBRATION_KEYWORDS.concat(
+          'party|event|dinner|lunch|location|reserved|table|budget|cake|drinks|wear|quad|recovery|mariage|jahre'.split(
+            '|'
+          )
+        )
+      );
+
+      // prettier-ignore
+      var ALL_KEYWORD_RES = [BIRTHDAY_KEYWORD_RE, BORN_CONTEXT_RE, ANNIVERSARY_KEYWORD_RE].concat(HOLIDAY_COMPILED.map(function (h) { return h.keywordRe; })).concat([SYMPATHY_KEYWORD_RE, GET_WELL_KEYWORD_RE, THANK_YOU_KEYWORD_RE, MILESTONE_KEYWORD_RE]);
+      // prettier-ignore
+      var ALL_EMOJI_RES = [BIRTHDAY_EMOJI_RE, BALLOON_EMOJI_RE, ANNIVERSARY_EMOJI_RE].concat(HOLIDAY_COMPILED.map(function (h) { return h.emojiRe; }).filter(Boolean)).concat(HOLIDAY_COMPILED.map(function (h) { return h.contextualEmojiRe; }).filter(Boolean)).concat([MILESTONE_EMOJI_RE]);
+
+      CELEBRATION_KEYWORD_PREFILTER_RE = buildCombinedPrefilterRegex(ALL_KEYWORD_RES, 'i');
+      CELEBRATION_EMOJI_PREFILTER_RE = buildCombinedEmojiPrefilterRegex(ALL_EMOJI_RES);
+
+      SYMPATHY_SUBTYPE_RE = SYMPATHY_KEYWORD_RE;
+      GET_WELL_SUBTYPE_RE = GET_WELL_KEYWORD_RE;
+
+      // prettier-ignore
+      var NAME_CHARS = "A-Za-z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0590-\\u05FF\\u0400-\\u04FF\\u0600-\\u06FF\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\s&'\\-";
+      NON_NAME_CHARS_RE = new RegExp('[^' + NAME_CHARS + ']', 'g');
+      NAME_KEY_VALUE_RE = new RegExp(
+        '^(?:name|recipient|guest of honor|honoree|for)\\s*[:–—-]\\s*([' + NAME_CHARS + ']+)',
+        'i'
+      );
+      STANDALONE_NAME_CHARS_RE = new RegExp('^[' + NAME_CHARS.replace('0-9', '') + ']+$');
+      // prettier-ignore
+      NON_NAME_ERRAND_OR_BIZ_RE = new RegExp('^(?:' + ERRAND_VERB_SRC + ')\\b|^\\d+(?:\\s*|-)?(?:yr|yrs|year|years|mo|mos|month|months|day|days)\\b|\\b(?:' + BIZ_GUARD_SRC + '|customer|client|vendor|department|employee|staff|new\\s+hire|email|work|office|company|corporate|enterprise|sales|product|roadmap|quarterly|annual|monthly|weekly|daily)\\b', 'i');
+
+      classificationRegexesInitialized = true;
+    }
+
+    function hasNegativeTitleKeyword(title) {
+      if (!title) return false;
+      var stripped = title.replace(/\b(?:memorial|funeral)\s+service\b/gi, '');
+      return NEGATIVE_KEYWORD_RE.test(stripped);
+    }
+
+    // prettier-ignore
+    function hasContextualBornBirthday(text) { return Boolean(text && BORN_CONTEXT_RE.test(text) && !CORPORATE_CONTEXT_RE.test(text)); }
+
+    function hasContextualBalloonBirthday(text) {
+      if (!text || !BALLOON_EMOJI_RE.test(text)) return false;
+      return (
+        BIRTHDAY_KEYWORD_RE.test(text) ||
+        BIRTHDAY_EMOJI_RE.test(text) ||
+        BALLOON_CELEBRATION_CONTEXT_RE.test(text)
+      );
+    }
+
+    // prettier-ignore
+    function hasHolidayEmojiMatch(r, t) { return Boolean(t && ((r.emojiRe && r.emojiRe.test(t)) || (r.contextualEmojiRe && r.emojiContextRe && r.contextualEmojiRe.test(t) && r.emojiContextRe.test(t)))); }
+
+    // prettier-ignore
+    function hasNonBoilerplateThankYou(t, n) { return THANK_YOU_KEYWORD_RE.test((t || '').replace(BOILERPLATE_THANK_YOU_RE, ' ')) || Boolean(n && !BOOKING_BOILERPLATE_NOTES_RE.test(n) && THANK_YOU_KEYWORD_RE.test(n.replace(BOILERPLATE_THANK_YOU_RE, ' '))); }
+
+    // prettier-ignore
+    function hasContextualMilestoneEmoji(t) { return Boolean(t && (MILESTONE_UNAMBIGUOUS_EMOJI_RE.test(t) || (MILESTONE_CONTEXTUAL_EMOJI_RE.test(t) && MILESTONE_EMOJI_CONTEXT_RE.test(t)))); }
 
     // prettier-ignore
     var OCCASION_CATEGORY_MAP = { birthday: 'birthday', anniversary: 'anniversary', valentines: 'love', valentines_day: 'love', love_romance: 'love', mothers_day: 'mothers_day', fathers_day: 'everyday', thanksgiving: 'thanksgiving', christmas: 'christmas', easter: 'easter', halloween: 'halloween', independence_day: 'patriotic', memorial_day: 'patriotic', new_year: 'new_year', womens_day: 'everyday', grandparents_day: 'everyday', boss_day: 'everyday', hanukkah: 'hanukkah', sympathy: 'sympathy', get_well: 'get_well', thank_you: 'thank_you', milestone: 'everyday', everyday: 'everyday' };
 
-    var SYMPATHY_SUBTYPE_RE = SYMPATHY_KEYWORD_RE;
-    var GET_WELL_SUBTYPE_RE = GET_WELL_KEYWORD_RE;
     var THANK_YOU_SUBTYPE_RE = /\b(thank you|thanks|appreciation)\b/i;
     var NEW_BABY_SUBTYPE_RE = /\b(new baby|baby shower|babyparty)\b/i;
 
@@ -413,6 +480,7 @@
       if (normalized === 'milestone') {
         var text = String(contextText || '').trim();
         if (text) {
+          ensureClassificationRegexes();
           if (SYMPATHY_SUBTYPE_RE.test(text) && !/\bmemorial day\b/i.test(text)) {
             return 'sympathy';
           }
@@ -447,10 +515,6 @@
     var EMOJI_STRIP_RE =
       /[\u{1F300}-\u{1F9FF}\u{2600}-\u{27BF}\u{1F600}-\u{1F64F}\u{1FA00}-\u{1FAFF}]/gu;
     var ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
-    // prettier-ignore
-    var NAME_CHARS = "A-Za-z0-9\\u00C0-\\u024F\\u1E00-\\u1EFF\\u0590-\\u05FF\\u0400-\\u04FF\\u0600-\\u06FF\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\s&'\\-", NON_NAME_CHARS_RE = new RegExp('[^' + NAME_CHARS + ']', 'g'), NAME_KEY_VALUE_RE = new RegExp('^(?:name|recipient|guest of honor|honoree|for)\\s*[:–—-]\\s*([' + NAME_CHARS + ']+)', 'i'), STANDALONE_NAME_CHARS_RE = new RegExp('^[' + NAME_CHARS.replace('0-9', '') + ']+$');
-    // prettier-ignore
-    var NON_NAME_ERRAND_OR_BIZ_RE = new RegExp('^(?:' + ERRAND_VERB_SRC + ')\\b|^\\d+(?:\\s*|-)?(?:yr|yrs|year|years|mo|mos|month|months|day|days)\\b|\\b(?:' + BIZ_GUARD_SRC + '|customer|client|vendor|department|employee|staff|new\\s+hire|email|work|office|company|corporate|enterprise|sales|product|roadmap|quarterly|annual|monthly|weekly|daily)\\b', 'i');
 
     function normalizeRecipientKey(raw) {
       if (raw === null || raw === undefined) return '';
@@ -482,6 +546,7 @@
 
     function cleanAndValidateName(raw) {
       if (!raw) return null;
+      ensureClassificationRegexes();
       var cleaned = raw
         .replace(ZERO_WIDTH_RE, '')
         .replace(EMOJI_STRIP_RE, ' ')
@@ -525,6 +590,7 @@
 
     function extractRecipientNameFromLine(line) {
       if (!line) return null;
+      ensureClassificationRegexes();
       var cleanLine = line
         .replace(ZERO_WIDTH_RE, '')
         .replace(EMOJI_STRIP_RE, ' ')
@@ -588,6 +654,7 @@
 
     function extractRecipientName(text) {
       if (!text) return null;
+      ensureClassificationRegexes();
       var clean = text.replace(ZERO_WIDTH_RE, '');
       var lines = clean.split(/\r?\n+/);
       for (var i = 0; i < lines.length; i++) {
@@ -763,6 +830,8 @@
       var combined = (safeTitle + ' ' + safeNotes).trim();
 
       if (!combined) return noMatch();
+
+      ensureClassificationRegexes();
 
       if (
         !CELEBRATION_KEYWORD_PREFILTER_RE.test(combined) &&
