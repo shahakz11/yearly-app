@@ -5979,6 +5979,8 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         const emptyState = listEl.querySelector('.popup-intl-empty-state');
         expect(emptyState).toBeTruthy();
         expect(emptyState!.textContent).not.toContain('FloristOne');
+        expect(listEl.querySelector('.popup-budget-bar')).toBeNull();
+        expect(listEl.querySelector('.popup-gift-empty-state')).toBeNull();
 
         const switchBtn = listEl.querySelector('.popup-intl-switch-btn');
         expect(switchBtn).toBeTruthy();
@@ -5998,6 +6000,46 @@ describe('Popup Controller & UI (extension/popup/popup.js)', () => {
         if (targetCore && origQueryUnified) {
           targetCore.queryUnifiedCatalog = origQueryUnified;
         }
+      }
+    });
+
+    it('hides under_30 and under_60 budget chips when no sub-$60 partners are active and shows them when digital partners hydrate', async () => {
+      await storage.saveSettings({ recipientRegion: 'US' });
+      const mockEvents = [
+        {
+          id: 'evt-budget-gate-1',
+          recipientName: 'Elena',
+          occasion: 'birthday',
+          celebrationType: 'birthday',
+          daysUntil: 4,
+          date: new Date(Date.now() + 4 * 86400000).toISOString(),
+        },
+      ];
+      const targetCore = (env.window as any).AutoGifterCore || core;
+      targetCore.resetPartnerCredentials();
+      await popup.init();
+      await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents));
+
+      const listEl = env.document.getElementById('celebrationsList')!;
+      const cardNoPartners = expandCard(listEl.querySelectorAll('.celebration-card')[0]);
+      const chipsNoPartners = Array.from(
+        cardNoPartners?.querySelectorAll('.popup-budget-chip') || []
+      ).map((c: any) => c.dataset.budget);
+      expect(chipsNoPartners).toEqual(['all', '80_plus']);
+
+      targetCore.configurePartnerCredentials({
+        GIFTCARDS_COM_AFFILIATE_ID: 'popup_gate_gc_1',
+        AMAZON_ASSOCIATES_TAG: 'popupgate-20',
+      });
+      try {
+        await popup.refreshCelebrations(jest.fn().mockResolvedValue(mockEvents), true);
+        const cardWithPartners = expandCard(listEl.querySelectorAll('.celebration-card')[0]);
+        const chipsWithPartners = Array.from(
+          cardWithPartners?.querySelectorAll('.popup-budget-chip') || []
+        ).map((c: any) => c.dataset.budget);
+        expect(chipsWithPartners).toEqual(['all', 'under_30', 'under_60', '80_plus']);
+      } finally {
+        targetCore.resetPartnerCredentials();
       }
     });
 

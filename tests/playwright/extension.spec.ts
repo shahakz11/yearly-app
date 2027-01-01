@@ -575,12 +575,16 @@ test.describe('Yearly Chrome Extension (MV3) — Unpacked Chromium E2E (Flows F1
     await allTab.click();
     await expect(allTab).toHaveAttribute('aria-selected', 'true');
 
-    // Verify budget filter chip ("Under $30") hides $79.95+ flowers and renders zero unmonetized gift cards
+    // Verify empty sub-$60 budget filter chips ("Under $30", "Under $60") are hidden when no sub-$60 partner is active, while "$80+" and "All" remain functional
     const under30Chip = modal.locator('.autogifter-budget-chip[data-budget="under_30"]');
+    const under60Chip = modal.locator('.autogifter-budget-chip[data-budget="under_60"]');
+    const plus80Chip = modal.locator('.autogifter-budget-chip[data-budget="80_plus"]');
     const allBudgetChip = modal.locator('.autogifter-budget-chip[data-budget="all"]');
-    await under30Chip.click();
-    await expect(under30Chip).toHaveAttribute('aria-pressed', 'true');
-    await expect(modal.locator('.autogifter-bouquets-list')).toBeHidden();
+    await expect(under30Chip).toBeHidden();
+    await expect(under60Chip).toBeHidden();
+    await expect(plus80Chip).toBeVisible();
+    await plus80Chip.click();
+    await expect(plus80Chip).toHaveAttribute('aria-pressed', 'true');
     await expect(modal.locator('.autogifter-partner-card')).toHaveCount(0);
     await allBudgetChip.click();
     await expect(allBudgetChip).toHaveAttribute('aria-pressed', 'true');

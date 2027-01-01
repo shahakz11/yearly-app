@@ -690,6 +690,37 @@ describe('Content Script & Calendar DOM Injection (extension/content/content.js)
     }
   });
 
+  it('hides under_30 and under_60 budget chips when no sub-$60 partners are active and hides budget bar in International empty state', () => {
+    core.resetPartnerCredentials();
+    const usModal = content.openGiftModal({
+      recipientName: 'Jordan',
+      celebrationType: 'birthday',
+      region: 'US',
+    });
+    const under30Chip = usModal
+      ?.querySelectorAll('.autogifter-budget-chip')
+      .find((b: any) => b.dataset.budget === 'under_30') as any;
+    const under60Chip = usModal
+      ?.querySelectorAll('.autogifter-budget-chip')
+      .find((b: any) => b.dataset.budget === 'under_60') as any;
+    const plus80Chip = usModal
+      ?.querySelectorAll('.autogifter-budget-chip')
+      .find((b: any) => b.dataset.budget === '80_plus') as any;
+    expect(under30Chip?.hidden).toBe(true);
+    expect(under60Chip?.hidden).toBe(true);
+    expect(plus80Chip?.hidden).toBe(false);
+
+    const intlModal = content.openGiftModal({
+      recipientName: 'Jordan',
+      celebrationType: 'birthday',
+      region: 'GLOBAL',
+    });
+    const intlBudgetBar = intlModal?.querySelector('.autogifter-budget-bar') as any;
+    expect(intlBudgetBar?.hidden).toBe(true);
+    expect(intlModal?.querySelector('.autogifter-intl-empty-state')).not.toBeNull();
+    content.closeGiftModal();
+  });
+
   it('attaches HTTPS sub_id attribution, honors custom affiliateId, and logs PII-free click telemetry on modal links', () => {
     const loggedClicks: any[] = [];
     (global as any).AutoGifterTelemetry = {
