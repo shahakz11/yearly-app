@@ -179,6 +179,151 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
         status: 'unindexed_missing_lastmod',
       });
     });
+
+    it('anchors grace-window age to immutable publishedAt even when lastmod is bumped, and falls back to git creation date when publishedAt is absent', () => {
+      const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'yearly-gsc-grace-'));
+      try {
+        const docsDir = path.join(tmpRepo, 'docs');
+        const guideRel = 'google-calendar-birthday-reminders/index.html';
+        const guideAbs = path.join(docsDir, guideRel);
+        fs.mkdirSync(path.dirname(guideAbs), { recursive: true });
+        fs.writeFileSync(guideAbs, '<html><body>initial launch</body></html>\n', 'utf8');
+
+        execFileSync('git', ['init'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['config', 'user.email', 'test@yearly.click'], {
+          cwd: tmpRepo,
+          stdio: 'ignore',
+        });
+        execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['commit', '-m', 'initial publish'], {
+          cwd: tmpRepo,
+          stdio: 'ignore',
+          env: {
+            ...process.env,
+            GIT_AUTHOR_DATE: '2026-12-10T12:00:00Z',
+            GIT_COMMITTER_DATE: '2026-12-10T12:00:00Z',
+          },
+        });
+
+        // Routine edit 3 weeks later bumps <lastmod> without changing publication date
+        fs.writeFileSync(guideAbs, '<html><body>updated SEO copy</body></html>\n', 'utf8');
+        execFileSync('git', ['add', '.'], { cwd: tmpRepo, stdio: 'ignore' });
+        execFileSync('git', ['commit', '-m', 'refresh copy'], {
+          cwd: tmpRepo,
+          stdio: 'ignore',
+          env: {
+            ...process.env,
+            GIT_AUTHOR_DATE: '2027-01-01T12:00:00Z',
+            GIT_COMMITTER_DATE: '2027-01-01T12:00:00Z',
+          },
+        });
+
+        const result = runEsmProbe<{
+          allHaveValidPublishedAt: boolean;
+          bumpedLastmodEvaluation: any;
+          missingPublishedAtEvaluation: any;
+          gitFallbackEntry: any;
+          syncedLastmodAfterEdit: string;
+          publishedAfterSync: string;
+        }>(`
+          import {
+            evaluateGraceWindow,
+            loadCanonicalUrls,
+          } from ${JSON.stringify(GSC_SCRIPT_URL)};
+          import {
+            SITEMAP_URL_FILE_MAP,
+            isValidIsoDate,
+            syncSitemap,
+          } from ${JSON.stringify(
+            new URL(`file://${path.resolve(REPO_ROOT, 'scripts', 'sync-sitemap.mjs')}`).href
+          )};
+
+          const now = new Date('2027-01-02T08:00:00Z');
+          const repoEntries = loadCanonicalUrls({ sitemapPath: ${JSON.stringify(SITEMAP_XML_PATH)} });
+
+          // Editing a page refreshes <lastmod> to 2027-01-01, while publishedAt stays 2026-12-10
+          const bumpedLastmodEvaluation = evaluateGraceWindow({
+            coverageState: 'URL is unknown to Google',
+            verdict: 'NEUTRAL',
+            publishedAt: '2026-12-10',
+            lastmod: '2027-01-01',
+            graceDays: 14,
+            now,
+          });
+
+          const missingPublishedAtEvaluation = evaluateGraceWindow({
+            coverageState: 'URL is unknown to Google',
+            verdict: 'NEUTRAL',
+            publishedAt: null,
+            lastmod: '2027-01-01',
+            graceDays: 14,
+            now,
+          });
+
+          // Sync sitemap in temp repo and verify git creation date fallback when publishedAt is omitted
+          const synced = syncSitemap({
+            repoRoot: ${JSON.stringify(tmpRepo)},
+            docsDir: ${JSON.stringify(docsDir)},
+            check: false,
+          });
+          const fallbackEntries = loadCanonicalUrls({
+            repoRoot: ${JSON.stringify(tmpRepo)},
+            docsDir: ${JSON.stringify(docsDir)},
+            sitemapPath: synced.sitemapPath,
+            urlFileMap: [
+              {
+                url: 'https://yearly.click/google-calendar-birthday-reminders/',
+                file: ${JSON.stringify(guideRel)},
+              },
+            ],
+          });
+          const canonicalEntries = loadCanonicalUrls({
+            repoRoot: ${JSON.stringify(tmpRepo)},
+            docsDir: ${JSON.stringify(docsDir)},
+            sitemapPath: synced.sitemapPath,
+          });
+          const guideCanonical = canonicalEntries.find(
+            (e) => e.url === 'https://yearly.click/google-calendar-birthday-reminders/'
+          );
+
+          console.log(JSON.stringify({
+            allHaveValidPublishedAt:
+              SITEMAP_URL_FILE_MAP.length === 9 &&
+              repoEntries.every((e) => isValidIsoDate(e.publishedAt)),
+            bumpedLastmodEvaluation,
+            missingPublishedAtEvaluation,
+            gitFallbackEntry: fallbackEntries[0],
+            syncedLastmodAfterEdit: guideCanonical.lastmod,
+            publishedAfterSync: guideCanonical.publishedAt,
+          }));
+        `);
+
+        expect(result.allHaveValidPublishedAt).toBe(true);
+        expect(result.bumpedLastmodEvaluation).toMatchObject({
+          indexed: false,
+          ageDays: 23,
+          withinGraceWindow: false,
+          flagged: true,
+          status: 'unindexed_past_grace',
+        });
+        expect(result.missingPublishedAtEvaluation).toMatchObject({
+          indexed: false,
+          ageDays: null,
+          withinGraceWindow: false,
+          flagged: true,
+          status: 'unindexed_missing_published_at',
+        });
+        expect(result.gitFallbackEntry).toMatchObject({
+          publishedAt: '2026-12-10',
+          lastmod: '2027-01-01',
+        });
+        expect(result.syncedLastmodAfterEdit).toBe('2027-01-01');
+        expect(result.publishedAfterSync).toBe('2026-12-27');
+      } finally {
+        fs.rmSync(tmpRepo, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('missing-secret and credential handling', () => {
@@ -230,6 +375,32 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
 
       const summary = fs.readFileSync(summaryFile, 'utf8');
       expect(summary).toContain('Sitemap Submission Failed (Missing or Invalid Credentials)');
+    });
+
+    it('fails explicitly on scheduled inspect runs with --fail-on-missing-secrets and writes setup guidance', () => {
+      const summaryFile = path.join(tmpDir, 'summary-schedule.md');
+      const res = spawnSync(
+        process.execPath,
+        [GSC_SCRIPT_PATH, 'inspect', '--fail-on-missing-secrets'],
+        {
+          cwd: REPO_ROOT,
+          encoding: 'utf8',
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_EVENT_NAME: 'schedule',
+            GITHUB_STEP_SUMMARY: summaryFile,
+          },
+        }
+      );
+
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('::error::Google Search Console Index Monitoring failed');
+      expect(res.stderr).toContain('GSC_SERVICE_ACCOUNT_JSON');
+
+      const summary = fs.readFileSync(summaryFile, 'utf8');
+      expect(summary).toContain('Index Monitoring Failed (Missing or Invalid Credentials)');
+      expect(summary).toContain('`schedule`');
+      expect(summary).toContain('GSC_SERVICE_ACCOUNT_JSON');
     });
 
     it('reports partial OAuth secrets and rejects malformed service account JSON without leaking secrets', () => {
@@ -355,6 +526,85 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
       expect(result.summary).not.toContain('PRIVATE KEY');
     });
 
+    it('defaults to sc-domain:yearly.click for both submit and inspect when GSC_SITE_URL is unset', () => {
+      const result = runEsmProbe<{
+        defaultSiteUrl: string;
+        submitUrl: string;
+        submitSiteUrl: string;
+        inspectSiteUrls: string[];
+      }>(`
+        import { DEFAULT_SITE_URL, runGscCommand } from ${JSON.stringify(GSC_SCRIPT_URL)};
+
+        let submitUrl = '';
+        const inspectSiteUrls = [];
+        const fetchImpl = async (url, init = {}) => {
+          if (String(url) === 'https://oauth2.googleapis.com/token') {
+            return {
+              ok: true,
+              status: 200,
+              text: async () => JSON.stringify({ access_token: 'mock-default-site-token' }),
+            };
+          }
+          if (init.method === 'PUT') {
+            submitUrl = String(url);
+            return { ok: true, status: 204, text: async () => '' };
+          }
+          const payload = JSON.parse(init.body);
+          inspectSiteUrls.push(payload.siteUrl);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              inspectionResult: {
+                indexStatusResult: {
+                  verdict: 'PASS',
+                  coverageState: 'Submitted and indexed',
+                  lastCrawlTime: '2027-01-01T08:00:00Z',
+                },
+              },
+            }),
+          };
+        };
+
+        const env = {
+          GITHUB_EVENT_NAME: 'push',
+          GSC_CLIENT_ID: 'cid',
+          GSC_CLIENT_SECRET: 'csecret',
+          GSC_REFRESH_TOKEN: 'rtoken',
+        };
+        const logger = { log: () => {}, warn: () => {}, error: () => {} };
+
+        const submitOutcome = await runGscCommand({
+          command: 'submit',
+          env,
+          fetchImpl,
+          logger,
+        });
+        await runGscCommand({
+          command: 'inspect',
+          sitemapPath: ${JSON.stringify(SITEMAP_XML_PATH)},
+          env,
+          fetchImpl,
+          logger,
+        });
+
+        console.log(JSON.stringify({
+          defaultSiteUrl: DEFAULT_SITE_URL,
+          submitUrl,
+          submitSiteUrl: submitOutcome.result.siteUrl,
+          inspectSiteUrls,
+        }));
+      `);
+
+      expect(result.defaultSiteUrl).toBe('sc-domain:yearly.click');
+      expect(result.submitSiteUrl).toBe('sc-domain:yearly.click');
+      expect(result.submitUrl).toBe(
+        'https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Ayearly.click/sitemaps/https%3A%2F%2Fyearly.click%2Fsitemap.xml'
+      );
+      expect(result.inspectSiteUrls).toHaveLength(9);
+      expect(new Set(result.inspectSiteUrls)).toEqual(new Set(['sc-domain:yearly.click']));
+    });
+
     it('inspects all 9 canonical URLs, renders coverage table, and flags stale unindexed pages', () => {
       const summaryFile = path.join(tmpDir, 'summary.md');
       const result = runEsmProbe<{
@@ -442,8 +692,19 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
       expect(result.summary).toContain('Submitted and indexed');
       expect(result.summary).toContain('2026-12-22T13:21:55Z');
       expect(result.summary).toContain('URL is unknown to Google');
+      expect(result.summary).toContain('| Published | Lastmod | Age (Days) | Status |');
+      expect(result.summary).toContain('2026-10-22');
+      expect(result.summary).toContain('2026-12-27');
       expect(result.summary).not.toContain('mock-oauth-token-123');
       expect(result.summary).not.toContain('csecret');
+      expect(
+        result.errors.some(
+          (line) =>
+            line.includes('https://yearly.click/quiz/') &&
+            line.includes('published 2026-10-22') &&
+            line.includes('lastmod 2027-01-01')
+        )
+      ).toBe(true);
     });
 
     it('reports sanitized API errors for sitemap submission and URL inspection failures', () => {
@@ -548,6 +809,7 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
       );
       expect(submitBlock).toContain('timeout-minutes: 10');
       expect(submitBlock).toContain('node scripts/gsc-sitemap-monitor.mjs submit');
+      expect(submitBlock).not.toContain('--fail-on-missing-secrets');
       expect(submitBlock).not.toContain('continue-on-error: true');
       expect(submitBlock).not.toContain('|| true');
     });
@@ -559,7 +821,9 @@ describe('scripts/gsc-sitemap-monitor.mjs', () => {
       expect(monitorYml).toContain('grace_days:');
       expect(monitorYml).toContain('fail_on_unindexed:');
       expect(monitorYml).toContain('timeout-minutes: 10');
-      expect(monitorYml).toContain('node scripts/gsc-sitemap-monitor.mjs inspect');
+      expect(monitorYml).toContain(
+        'node scripts/gsc-sitemap-monitor.mjs inspect --fail-on-missing-secrets'
+      );
       expect(monitorYml).not.toContain('continue-on-error: true');
       expect(monitorYml).not.toContain('|| true');
 
