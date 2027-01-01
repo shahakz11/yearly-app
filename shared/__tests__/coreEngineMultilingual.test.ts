@@ -413,4 +413,177 @@ describe('CoreEngine Multilingual Locale Rule Table & Ordered Anniversary Preced
       expect(exactNames).toBeGreaterThanOrEqual(23);
     });
   });
+
+  describe('Contextual Negative Guards, Verb/Noun Filters & Global Locale Rules', () => {
+    it('declares pt, ar, zh, ja, ko, ru, nl, pl, sv and Hebrew מזל טוב in LOCALE_RULES without putting aniversário in es.a', () => {
+      const allLocales = [
+        'en',
+        'es',
+        'pt',
+        'fr',
+        'de',
+        'it',
+        'he',
+        'ar',
+        'zh',
+        'ja',
+        'ko',
+        'ru',
+        'nl',
+        'pl',
+        'sv',
+      ];
+      for (const locale of allLocales) {
+        const rule = sharedCore.LOCALE_RULES[locale];
+        expect(rule).toBeDefined();
+        expect(Array.isArray(rule.birthdayKeywords)).toBe(true);
+        expect(rule.birthdayKeywords.length).toBeGreaterThan(0);
+      }
+      expect(sharedCore.LOCALE_RULES.pt.birthdayKeywords).toContain('aniversário');
+      expect(sharedCore.LOCALE_RULES.pt.anniversaryKeywords).toContain('aniversário de casamento');
+      expect(sharedCore.LOCALE_RULES.es.anniversaryKeywords).not.toContain('aniversário');
+      expect(sharedCore.LOCALE_RULES.he.birthdayKeywords).toContain('מזל טוב');
+    });
+
+    it('blocks all 40 work, commercial, template, and errand probe titles across all 3 bundles', () => {
+      const workAndErrandProbes: string[] = [
+        '1-Year Work Anniversary',
+        "Alex's 3-Year Work Anniversary",
+        '5-Year Work Anniversary',
+        'Company Anniversary Town Hall',
+        'Office Anniversary Celebration',
+        'Employee Work Anniversary',
+        'HR Birthday List',
+        'Department Birthday Celebration',
+        'New Hire Anniversary Check-in',
+        'Team Birthday Slack Bot',
+        'Breakroom Birthday Cake',
+        'Kitchen Birthday Cleanup',
+        'Office Birthday Banner',
+        'Subscription Anniversary',
+        'Lease Anniversary',
+        'Contract Anniversary',
+        'Domain Anniversary Renewal',
+        'SaaS License Anniversary',
+        'Insurance Policy Anniversary',
+        'Annual Membership Anniversary',
+        'Customer Anniversary Review',
+        'Auto-Renew Anniversary',
+        'Billing Anniversary',
+        'Retirement Plan 401k Info Session',
+        '401k Benefits Webinar',
+        'Retirement Benefits Session',
+        'Thank You Email Template',
+        'Birthday Email Template',
+        'Anniversary Newsletter',
+        'Birthday Promotional Campaign',
+        'Birthday Banner Update',
+        'Thank You Footer',
+        'Birthday Receipt',
+        'Birthday Gift Logistics',
+        'Order Birthday Cake',
+        'Buy Birthday Gift',
+        'Send Birthday Card',
+        'Pick up Birthday Cake',
+        'Wrap Birthday Presents',
+        'Book Anniversary Dinner',
+      ];
+
+      expect(workAndErrandProbes).toHaveLength(40);
+
+      for (const title of workAndErrandProbes) {
+        const res = sharedCore.classifyEvent(title);
+        expect(res.isCelebration).toBe(false);
+        expect(res.celebrationType).toBeNull();
+        expect(res.recipientName).toBeNull();
+        expect(gasCore.classifyEvent(title)).toEqual(res);
+        expect(extCore.classifyEvent(title)).toEqual(res);
+      }
+    });
+
+    it('never extracts imperative errand verbs, business/HR nouns, or duration-work prefixes as recipientName', () => {
+      const bogusExtractionTitles: string[] = [
+        'Order Birthday Cake',
+        'Buy Anniversary Flowers',
+        'Send Birthday Card',
+        'Pick up Birthday Cake',
+        'Wrap Birthday Presents',
+        'Book Anniversary Dinner',
+        'Mail Birthday Card',
+        'Return Birthday Gift',
+        'Draft Thank You Note',
+        'Update Birthday List',
+        'Shop Birthday Gift',
+        'Lease Anniversary',
+        'Subscription Anniversary',
+        'Contract Anniversary',
+        'Domain Anniversary',
+        'Customer Anniversary',
+        'HR Birthday',
+        'Department Birthday',
+        'Employee Anniversary',
+        'New Hire Anniversary',
+        'SaaS License Anniversary',
+        'Insurance Policy Anniversary',
+        'Annual Membership Anniversary',
+        'Thank You Email Template',
+        '1-Year Work Anniversary',
+      ];
+
+      for (const title of bogusExtractionTitles) {
+        expect(sharedCore.extractRecipientName(title)).toBeNull();
+        expect(gasCore.extractRecipientName(title)).toBeNull();
+        expect(extCore.extractRecipientName(title)).toBeNull();
+      }
+    });
+
+    it('classifies all 12 Portuguese, Hebrew colloquial, Arabic, CJK, Cyrillic, Dutch, Polish, and Swedish birthday probes with exact recipient names across all 3 bundles', () => {
+      const globalBirthdayProbes: Array<{ title: string; expectedName: string }> = [
+        { title: 'Aniversário da Maria', expectedName: 'Maria' },
+        { title: 'Feliz Aniversário João!', expectedName: 'João' },
+        { title: 'מזל טוב לתמר!', expectedName: 'תמר' },
+        { title: 'عيد ميلاد أحمد', expectedName: 'أحمد' },
+        { title: '王明的生日', expectedName: '王明' },
+        { title: '田中さんの誕生日', expectedName: '田中' },
+        { title: '민수 생일', expectedName: '민수' },
+        { title: 'День рождения Анны', expectedName: 'Анны' },
+        { title: 'Verjaardag van Pieter', expectedName: 'Pieter' },
+        { title: 'Urodziny Kasi', expectedName: 'Kasi' },
+        { title: 'Födelsedag Erik', expectedName: 'Erik' },
+        { title: '生日 🎂 - Mei', expectedName: 'Mei' },
+      ];
+
+      expect(globalBirthdayProbes).toHaveLength(12);
+
+      for (const tc of globalBirthdayProbes) {
+        const res = sharedCore.classifyEvent(tc.title);
+        expect(res.isCelebration).toBe(true);
+        expect(res.celebrationType).toBe('birthday');
+        expect(res.recipientName).toBe(tc.expectedName);
+        expect(gasCore.classifyEvent(tc.title)).toEqual(res);
+        expect(extCore.classifyEvent(tc.title)).toEqual(res);
+      }
+    });
+
+    it('retains possessive personal celebrations with informal work words and Portuguese wedding anniversaries', () => {
+      const sarahFeature = sharedCore.classifyEvent("Sarah's Birthday feature dinner");
+      expect(sarahFeature.isCelebration).toBe(true);
+      expect(sarahFeature.celebrationType).toBe('birthday');
+      expect(sarahFeature.recipientName).toBe('Sarah');
+      expect(gasCore.classifyEvent("Sarah's Birthday feature dinner")).toEqual(sarahFeature);
+      expect(extCore.classifyEvent("Sarah's Birthday feature dinner")).toEqual(sarahFeature);
+
+      const wedding = sharedCore.classifyEvent("Sarah & David's Wedding Anniversary 💍");
+      expect(wedding.isCelebration).toBe(true);
+      expect(wedding.celebrationType).toBe('anniversary');
+      expect(wedding.recipientName).toBe('Sarah & David');
+
+      const ptWedding = sharedCore.classifyEvent('Aniversário de casamento de João e Maria');
+      expect(ptWedding.isCelebration).toBe(true);
+      expect(ptWedding.celebrationType).toBe('anniversary');
+      expect(ptWedding.recipientName).toBe('João e Maria');
+      expect(gasCore.classifyEvent('Aniversário de casamento de João e Maria')).toEqual(ptWedding);
+      expect(extCore.classifyEvent('Aniversário de casamento de João e Maria')).toEqual(ptWedding);
+    });
+  });
 });
