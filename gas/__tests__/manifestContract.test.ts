@@ -878,7 +878,10 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
     const allButtons = listSection.widgets
       .filter((w: any) => w.type === 'ButtonSet')
       .flatMap((bs: any) => bs.buttons);
-    const trackOrderBtns = allButtons.filter((b: any) => b.text === 'Track Order ↗');
+    const trackOrderBtns = allButtons.filter(
+      (b: any) =>
+        typeof b.text === 'string' && b.text.startsWith('Track Order for ') && b.text.endsWith(' ↗')
+    );
     expect(trackOrderBtns).toHaveLength(4);
     expect(trackOrderBtns.map((b: any) => b.openLink.url)).toEqual(
       expect.arrayContaining([
@@ -898,7 +901,9 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
     );
     expect(customWidget.text).not.toContain('<a ');
 
-    const sendAgainBtns = allButtons.filter((b: any) => b.text === 'Send Again');
+    const sendAgainBtns = allButtons.filter(
+      (b: any) => typeof b.text === 'string' && b.text.startsWith('Send Again to ')
+    );
     expect(sendAgainBtns).toHaveLength(5);
     expect(
       sendAgainBtns.some((b: any) => String(b.openLink?.url || '').includes('local-shop.example'))
@@ -981,7 +986,7 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
       const sendAgainBtns = listSection.widgets
         .filter((w: any) => w.type === 'ButtonSet')
         .flatMap((bs: any) => bs.buttons)
-        .filter((b: any) => b.text === 'Send Again');
+        .filter((b: any) => typeof b.text === 'string' && b.text.startsWith('Send Again to '));
       expect(sendAgainBtns).toHaveLength(count);
       sendAgainBtns.forEach((btn: any) => {
         expect(String(btn.openLink?.url || '')).toContain('777888999');
@@ -1020,7 +1025,7 @@ describe('GAS Manifest-Contract Enforcement (gas/appsscript.json)', () => {
       .flatMap((s: any) => s.widgets || [])
       .filter((w: any) => w.type === 'ButtonSet')
       .flatMap((bs: any) => bs.buttons)
-      .filter((b: any) => b.text === 'Send Again');
+      .filter((b: any) => typeof b.text === 'string' && b.text.startsWith('Send Again to '));
     expect(preloadedSendAgain).toHaveLength(30);
     expect(String(preloadedSendAgain[0].openLink?.url || '')).toContain('555444333');
 

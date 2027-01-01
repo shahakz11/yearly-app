@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SITEMAP_URL_FILE_MAP } from './sync-sitemap.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..');
@@ -31,17 +32,7 @@ export const SEO_INTENT_HUB_PAGES = [
   'yearly-vs-calendar-reminders-and-florists/index.html',
 ];
 
-export const PUBLIC_HTML_PAGES = [
-  'index.html',
-  'support.html',
-  'privacy.html',
-  'terms.html',
-  'quiz/index.html',
-  'google-calendar-birthday-reminders/index.html',
-  'send-flowers-from-google-calendar/index.html',
-  'how-to-never-forget-birthdays/index.html',
-  'yearly-vs-calendar-reminders-and-florists/index.html',
-];
+export const PUBLIC_HTML_PAGES = SITEMAP_URL_FILE_MAP.map((entry) => entry.file);
 
 export const BANNED_TERMS = [
   { name: 'CelebrationLog', pattern: /\bCelebrationLog\b/i },

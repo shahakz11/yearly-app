@@ -376,4 +376,63 @@ describe('Curated Catalog, Tiered SKUs & Seasonal Rotation (shared/catalog.json 
       expect(item?.petSafe).toBe(true);
     }
   });
+
+  it('enforces tightened top-3 curation and relevance ranking across sympathy, get_well, birthday, hanukkah, and new_baby', () => {
+    const fallHolidayRe =
+      /\b(thanksgiving|halloween|harvest|cornucopia|autumn|pumpkin|gourd|fall)\b/i;
+    const hanukkahExcludedRe =
+      /\b(pink|fuchsia|orange|red|yellow|salmon|peach|coral|baby(?!['’]?s\s+breath)|new mom|mom-to-be|little boy|little girl|boys are best|girls are great|perfect princess|oh boy)\b/i;
+    const genderSpecificBabyRe =
+      /\b(baby\s+boys?|baby\s+girls?|boys?\s+are\s+best|girls?\s+are\s+great|oh\s+boy|little\s+boy|boy-oh-boy|girl\s+power|little\s+miss|perfect\s+princess|little\s+girls?|girly-girls?|it'?s\s+a\s+(?:boy|girl))\b/i;
+
+    // 1. sympathy, get_well, and birthday exclude fall-holiday SKUs (including T167-1A, B2-4957, B2-5123)
+    for (const key of ['sympathy', 'get_well', 'birthday'] as const) {
+      const items = catalog[key];
+      for (const excludedId of ['T167-1A', 'B2-4957', 'B2-5123']) {
+        expect(items.some((item) => item.id === excludedId)).toBe(false);
+      }
+      for (const item of items) {
+        expect(fallHolidayRe.test(`${item.name} ${item.description}`)).toBe(false);
+      }
+    }
+
+    // 2. birthday caps plants to at most 1 in top 3 and excludes potted plants with sympathy copy (T106-1A)
+    expect(catalog.birthday.some((item) => item.id === 'T106-1A')).toBe(false);
+    for (const item of catalog.birthday) {
+      if (item.category === 'Plants') {
+        expect(/\bsympathy\b/i.test(`${item.name} ${item.description}`)).toBe(false);
+      }
+    }
+    expect(
+      catalog.birthday.slice(0, 3).filter((item) => item.category === 'Plants').length
+    ).toBeLessThanOrEqual(1);
+
+    // 3. hanukkah pins B19-5143 at slot 1 and excludes off-palette roses/lilies and baby themes across all 5 slots
+    expect(catalog.hanukkah).toHaveLength(5);
+    expect(catalog.hanukkah[0].id).toBe('B19-5143');
+    for (const excludedId of ['E9-4817', 'C12-5160']) {
+      expect(catalog.hanukkah.some((item) => item.id === excludedId)).toBe(false);
+    }
+    for (const item of catalog.hanukkah) {
+      expect(hanukkahExcludedRe.test(`${item.name} ${item.description}`)).toBe(false);
+    }
+
+    // 4. new_baby ranks only gender-neutral bouquets in slots 1-3 ahead of gender-specific SKUs (D7-4903, D7-4904)
+    const newBabyTop3 = catalog.new_baby.slice(0, 3);
+    for (const item of newBabyTop3) {
+      expect(genderSpecificBabyRe.test(`${item.name} ${item.description}`)).toBe(false);
+    }
+    const d74903Idx = catalog.new_baby.findIndex((item) => item.id === 'D7-4903');
+    const d74904Idx = catalog.new_baby.findIndex((item) => item.id === 'D7-4904');
+    expect(d74903Idx).toBeGreaterThanOrEqual(3);
+    expect(d74904Idx).toBeGreaterThanOrEqual(3);
+
+    // 5. CoreEngine embedded catalog matches shared/catalog.json ordering for all five occasions
+    for (const key of ['sympathy', 'get_well', 'birthday', 'hanukkah', 'new_baby'] as const) {
+      const engineTop3: CatalogItem[] = AutoGifterCore.getBestsellers(key, 3);
+      expect(engineTop3.map((item) => item.id)).toEqual(
+        catalog[key].slice(0, 3).map((item) => item.id)
+      );
+    }
+  });
 });

@@ -18,6 +18,7 @@
   --yearly-surface-rose-tint: #fff1f2;
   --yearly-bg-rose-badge: #ffe4e6;
   --yearly-surface-dark: #0f172a;
+  --yearly-surface-dark-elevated: #1e293b;
 
   /* Muted & Secondary Text */
   --yearly-text-muted: #475569; /* 7.58:1 on #ffffff, 7.25:1 on #f8fafc, 7.09:1 on #fff5f6 */
@@ -26,6 +27,7 @@
   /* Brand Semantic Accents (Text on Light/Tinted Surfaces) */
   --yearly-text-emerald: #047857; /* 5.48:1 on #ffffff */
   --yearly-text-rose-accent: #be123c; /* 6.01:1 on #ffffff, 5.54:1 on #fff1f2, 5.24:1 on #ffe4e6 */
+  --yearly-text-rose-accent-dark: #fb7185; /* 6.66:1 on #0f172a, 5.45:1 on #1e293b */
   --yearly-text-amber: #b45309; /* 5.02:1 on #ffffff */
 
   /* WhatsApp Primary Action */
@@ -35,6 +37,7 @@
 
   /* Non-Text UI Controls & Quiz SVG Score Gauge (>= 3:1 against #ffffff) */
   --yearly-ui-border-control: #64748b; /* 4.76:1 on #ffffff */
+  --yearly-ui-border-control-dark: #64748b; /* 3.75:1 on #0f172a, 3.07:1 on #1e293b */
   --yearly-gauge-track: #64748b; /* 4.76:1 on #ffffff */
   --yearly-gauge-tier-master: #047857; /* 5.48:1 on #ffffff */
   --yearly-gauge-tier-improviser: #b45309; /* 5.02:1 on #ffffff */

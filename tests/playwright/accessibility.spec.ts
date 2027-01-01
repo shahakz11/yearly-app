@@ -1393,4 +1393,421 @@ test.describe('WCAG 2.2 AA Accessibility Regression Suite (@axe-core/playwright)
       await page.close();
     }
   });
+
+  test('Popup light and dark interactive borders and rose rest/hover states meet WCAG 2.2 AA contrast', async () => {
+    test.setTimeout(60000);
+    for (const theme of ['light', 'dark'] as const) {
+      const popup = await openSeededPopup(context, extensionId, theme);
+      try {
+        // Seed a sent gift entry with tracking URL and reorder metadata so Gift Tracker controls render
+        await popup.evaluate(async () => {
+          const { chrome: chromeApi } = globalThis as unknown as ChromeExtensionGlobal;
+          await new Promise<void>((resolve) =>
+            chromeApi.storage.local.set(
+              {
+                autogifter_gift_history: [
+                  {
+                    id: 'gift-a11y-1',
+                    eventId: 'evt-a11y-sent-maya',
+                    recipientName: 'Maya',
+                    celebrationType: 'birthday',
+                    occasion: 'birthday',
+                    giftName: 'Best Day Bouquet',
+                    partnerId: 'floristone',
+                    productCode: 'F1-505',
+                    price: 59.99,
+                    status: 'shipped',
+                    trackingUrl: 'https://www.ups.com/track?tracknum=1Z999AA10123456784',
+                    sentAt: new Date().toISOString(),
+                  },
+                ],
+              },
+              () => resolve()
+            )
+          );
+        });
+        await popup.reload({ waitUntil: 'domcontentloaded' });
+        await expect(popup.locator('.celebration-card').first()).toBeVisible({ timeout: 8000 });
+
+        // Expand celebration card
+        await popup.locator('.celebration-card .card-accordion-trigger').first().click();
+
+        // Ensure Greeting subtab is active for Notes / Add Tag / Delivery Details controls
+        const greetingTab = popup.locator('.card-subtab-btn[data-subtab="greeting"]').first();
+        if (await greetingTab.isVisible().catch(() => false)) {
+          await greetingTab.click();
+        }
+        await expect(popup.locator('.popup-add-tag-btn').first()).toBeVisible();
+
+        // Expand delivery details if collapsed
+        const deliveryToggle = popup.locator('.popup-delivery-toggle-btn').first();
+        if (await deliveryToggle.isVisible().catch(() => false)) {
+          const expanded = await deliveryToggle.getAttribute('aria-expanded');
+          if (expanded !== 'true') {
+            await deliveryToggle.click();
+          }
+        }
+
+        // Expand Sent Gifts History section
+        await expect(popup.locator('#sentHistorySection')).toBeVisible();
+        await popup.locator('#sentHistoryToggle').click();
+        await expect(popup.locator('.gift-tracker-send-again-btn').first()).toBeVisible();
+
+        const computeContrast = async (
+          selector: string,
+          prop: 'color' | 'borderTopColor',
+          hover = false
+        ) => {
+          const loc = popup.locator(selector).first();
+          await expect(loc).toBeVisible();
+          if (hover) {
+            await loc.hover();
+          }
+          return popup.evaluate(
+            ({ sel, cssProp }) => {
+              const parseRgba = (str: string) => {
+                const m = str.match(
+                  /rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)/
+                );
+                if (!m) return null;
+                return {
+                  r: Number(m[1]),
+                  g: Number(m[2]),
+                  b: Number(m[3]),
+                  a: m[4] !== undefined ? Number(m[4]) : 1,
+                };
+              };
+              const blend = (
+                fg: { r: number; g: number; b: number; a: number },
+                bg: { r: number; g: number; b: number }
+              ) => ({
+                r: fg.r * fg.a + bg.r * (1 - fg.a),
+                g: fg.g * fg.a + bg.g * (1 - fg.a),
+                b: fg.b * fg.a + bg.b * (1 - fg.a),
+              });
+              const lum = (c: { r: number; g: number; b: number }) => {
+                const lin = [c.r, c.g, c.b].map((v) => {
+                  const s = v / 255;
+                  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+                });
+                return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+              };
+              const resolveEffectiveBg = (el: HTMLElement) => {
+                const layers: Array<{ r: number; g: number; b: number; a: number }> = [];
+                let cur: HTMLElement | null = el;
+                while (cur) {
+                  const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+                  if (bg && bg.a > 0) {
+                    layers.unshift(bg);
+                    if (bg.a >= 1) break;
+                  }
+                  cur = cur.parentElement;
+                }
+                let acc = { r: 255, g: 255, b: 255 };
+                for (const layer of layers) {
+                  acc = blend(layer, acc);
+                }
+                return acc;
+              };
+
+              const el = document.querySelector(sel) as HTMLElement | null;
+              if (!el) return 0;
+              const style = getComputedStyle(el);
+              const fgRaw = parseRgba(style[cssProp]);
+              if (!fgRaw) return 0;
+              const bgRef =
+                cssProp === 'borderTopColor' && el.parentElement
+                  ? resolveEffectiveBg(el.parentElement)
+                  : resolveEffectiveBg(el);
+              const fg = fgRaw.a < 1 ? blend(fgRaw, bgRef) : fgRaw;
+              const l1 = Math.max(lum(fg), lum(bgRef));
+              const l2 = Math.min(lum(fg), lum(bgRef));
+              return (l1 + 0.05) / (l2 + 0.05);
+            },
+            { sel: selector, cssProp: prop }
+          );
+        };
+
+        // Text / hover contrast >= 4.5:1 (SC 1.4.3) on Greeting subtab & Sent Gifts Tracker
+        expect(
+          await computeContrast('.gift-tracker-send-again-btn', 'color', false)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          await computeContrast('.gift-tracker-send-again-btn', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(await computeContrast('.popup-add-tag-btn', 'color', true)).toBeGreaterThanOrEqual(
+          4.5
+        );
+        expect(
+          await computeContrast('.gift-tracker-track-link', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          await computeContrast('.gift-tracker-inline-link', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+
+        // Interactive control border contrast >= 3.0:1 (SC 1.4.11) on Greeting subtab
+        expect(
+          await computeContrast('.popup-add-tag-btn', 'borderTopColor', false)
+        ).toBeGreaterThanOrEqual(3.0);
+        if (
+          await popup
+            .locator('.popup-delivery-input')
+            .first()
+            .isVisible()
+            .catch(() => false)
+        ) {
+          expect(
+            await computeContrast('.popup-delivery-input', 'borderTopColor', false)
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        await expectZeroWcagViolations(
+          popup,
+          `Popup Greeting subtab & gift tracker (${theme} theme)`
+        );
+
+        // Switch to Gifts subtab and verify budget chips, sort select, and checkout copy button contrast
+        const giftsTab = popup.locator('.card-subtab-btn[data-subtab="gifts"]').first();
+        await giftsTab.click();
+        await expect(popup.locator('.popup-budget-chip:not(.active)').first()).toBeVisible();
+        expect(
+          await computeContrast('.popup-budget-chip:not(.active)', 'color', true)
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          await computeContrast('.popup-budget-chip:not(.active)', 'borderTopColor', false)
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          await computeContrast('.popup-sort-select', 'borderTopColor', false)
+        ).toBeGreaterThanOrEqual(3.0);
+        if (
+          await popup
+            .locator('.popup-checkout-copy-btn')
+            .first()
+            .isVisible()
+            .catch(() => false)
+        ) {
+          expect(
+            await computeContrast('.popup-checkout-copy-btn', 'borderTopColor', false)
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+
+        await expectZeroWcagViolations(popup, `Popup Gifts subtab & gift tracker (${theme} theme)`);
+      } finally {
+        await popup.close();
+      }
+    }
+  });
+
+  test('Calendar Modal light and dark active chips, interactive borders, and reduced-motion meet WCAG 2.2 AA', async () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const page = await context.newPage();
+      try {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await page.goto('https://calendar.google.com/calendar/u/0/r', {
+          waitUntil: 'domcontentloaded',
+        });
+
+        if (theme === 'dark') {
+          await page.evaluate(() => {
+            const mainEl = document.querySelector('[role="main"]') as HTMLElement | null;
+            if (mainEl) mainEl.style.backgroundColor = '#131314';
+            document.body.style.backgroundColor = '#131314';
+            document.documentElement.style.backgroundColor = '#131314';
+          });
+        }
+
+        const sarahBadge = page.locator(
+          '[data-eventid="evt-sarah-bday"] + button.autogifter-badge[type="button"]'
+        );
+        await expect(sarahBadge).toBeVisible({ timeout: 5000 });
+        await sarahBadge.click();
+
+        const modalCard = page.locator('.autogifter-modal-card');
+        await expect(modalCard).toBeVisible({ timeout: 5000 });
+
+        const metrics = await page.evaluate(() => {
+          const parseRgba = (str: string) => {
+            const m = str.match(
+              /rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)/
+            );
+            if (!m) return null;
+            return {
+              r: Number(m[1]),
+              g: Number(m[2]),
+              b: Number(m[3]),
+              a: m[4] !== undefined ? Number(m[4]) : 1,
+            };
+          };
+          const blend = (
+            fg: { r: number; g: number; b: number; a: number },
+            bg: { r: number; g: number; b: number }
+          ) => ({
+            r: fg.r * fg.a + bg.r * (1 - fg.a),
+            g: fg.g * fg.a + bg.g * (1 - fg.a),
+            b: fg.b * fg.a + bg.b * (1 - fg.a),
+          });
+          const lum = (c: { r: number; g: number; b: number }) => {
+            const lin = [c.r, c.g, c.b].map((v) => {
+              const s = v / 255;
+              return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+          };
+          const resolveBg = (el: HTMLElement | null) => {
+            const layers: Array<{ r: number; g: number; b: number; a: number }> = [];
+            let cur: HTMLElement | null = el;
+            while (cur) {
+              const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+              if (bg && bg.a > 0) {
+                layers.unshift(bg);
+                if (bg.a >= 1) break;
+              }
+              cur = cur.parentElement;
+            }
+            let acc = { r: 255, g: 255, b: 255 };
+            for (const layer of layers) {
+              acc = blend(layer, acc);
+            }
+            return acc;
+          };
+          const contrast = (
+            fgRaw: { r: number; g: number; b: number; a: number } | null,
+            bg: { r: number; g: number; b: number }
+          ) => {
+            if (!fgRaw) return 0;
+            const fg = fgRaw.a < 1 ? blend(fgRaw, bg) : fgRaw;
+            const l1 = Math.max(lum(fg), lum(bg));
+            const l2 = Math.min(lum(fg), lum(bg));
+            return (l1 + 0.05) / (l2 + 0.05);
+          };
+
+          const host = document.getElementById('autogifter-modal-host');
+          const root = host?.shadowRoot;
+          if (!root) return null;
+
+          const card = root.querySelector('.autogifter-modal-card') as HTMLElement;
+          const activeChip = root.querySelector(
+            'button.autogifter-budget-chip.active'
+          ) as HTMLElement | null;
+          const inactiveTab = root.querySelector(
+            '.autogifter-tab-btn:not(.active)'
+          ) as HTMLElement | null;
+          const markSentBtn = root.querySelector(
+            '.autogifter-btn-mark-sent, .autogifter-btn-quick-log'
+          ) as HTMLElement | null;
+          const deleteBtn = root.querySelector(
+            '.autogifter-btn-modal-delete'
+          ) as HTMLElement | null;
+
+          return {
+            modalAnimationName: getComputedStyle(card).animationName,
+            activeChipTextContrast: activeChip
+              ? contrast(parseRgba(getComputedStyle(activeChip).color), resolveBg(activeChip))
+              : 0,
+            inactiveTabBorderContrast: inactiveTab
+              ? contrast(
+                  parseRgba(getComputedStyle(inactiveTab).borderTopColor),
+                  resolveBg(inactiveTab.parentElement)
+                )
+              : 0,
+            markSentBorderContrast: markSentBtn
+              ? contrast(
+                  parseRgba(getComputedStyle(markSentBtn).borderTopColor),
+                  resolveBg(markSentBtn.parentElement)
+                )
+              : 0,
+            deleteBorderContrast: deleteBtn
+              ? contrast(
+                  parseRgba(getComputedStyle(deleteBtn).borderTopColor),
+                  resolveBg(deleteBtn.parentElement)
+                )
+              : 0,
+          };
+        });
+
+        expect(metrics).not.toBeNull();
+        expect(metrics!.modalAnimationName).toBe('none');
+        expect(metrics!.activeChipTextContrast).toBeGreaterThanOrEqual(4.5);
+        expect(metrics!.inactiveTabBorderContrast).toBeGreaterThanOrEqual(3.0);
+        expect(metrics!.markSentBorderContrast).toBeGreaterThanOrEqual(3.0);
+        expect(metrics!.deleteBorderContrast).toBeGreaterThanOrEqual(3.0);
+
+        await expectZeroWcagViolations(
+          page,
+          `Calendar Modal Flowers/All tab (${theme}, reducedMotion)`
+        );
+
+        // Switch to Addressless tab and check .autogifter-addressless-chip border contrast >= 3.0:1
+        const addrTab = page.locator('#autogifter-tab-addressless');
+        if (await addrTab.isVisible().catch(() => false)) {
+          await addrTab.click();
+          const addrChipBorderContrast = await page.evaluate(() => {
+            const parseRgba = (str: string) => {
+              const m = str.match(
+                /rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)/
+              );
+              if (!m) return null;
+              return {
+                r: Number(m[1]),
+                g: Number(m[2]),
+                b: Number(m[3]),
+                a: m[4] !== undefined ? Number(m[4]) : 1,
+              };
+            };
+            const blend = (
+              fg: { r: number; g: number; b: number; a: number },
+              bg: { r: number; g: number; b: number }
+            ) => ({
+              r: fg.r * fg.a + bg.r * (1 - fg.a),
+              g: fg.g * fg.a + bg.g * (1 - fg.a),
+              b: fg.b * fg.a + bg.b * (1 - fg.a),
+            });
+            const lum = (c: { r: number; g: number; b: number }) => {
+              const lin = [c.r, c.g, c.b].map((v) => {
+                const s = v / 255;
+                return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+            };
+            const resolveBg = (el: HTMLElement | null) => {
+              const layers: Array<{ r: number; g: number; b: number; a: number }> = [];
+              let cur: HTMLElement | null = el;
+              while (cur) {
+                const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+                if (bg && bg.a > 0) {
+                  layers.unshift(bg);
+                  if (bg.a >= 1) break;
+                }
+                cur = cur.parentElement;
+              }
+              let acc = { r: 255, g: 255, b: 255 };
+              for (const layer of layers) {
+                acc = blend(layer, acc);
+              }
+              return acc;
+            };
+            const root = document.getElementById('autogifter-modal-host')?.shadowRoot;
+            const chip = root?.querySelector(
+              '.autogifter-addressless-chip:not(.active)'
+            ) as HTMLElement | null;
+            if (!chip) return 0;
+            const fgRaw = parseRgba(getComputedStyle(chip).borderTopColor);
+            if (!fgRaw) return 0;
+            const bg = resolveBg(chip.parentElement);
+            const fg = fgRaw.a < 1 ? blend(fgRaw, bg) : fgRaw;
+            const l1 = Math.max(lum(fg), lum(bg));
+            const l2 = Math.min(lum(fg), lum(bg));
+            return (l1 + 0.05) / (l2 + 0.05);
+          });
+          expect(addrChipBorderContrast).toBeGreaterThanOrEqual(3.0);
+          await expectZeroWcagViolations(
+            page,
+            `Calendar Modal Addressless tab (${theme}, reducedMotion)`
+          );
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  });
 });
