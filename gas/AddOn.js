@@ -43,6 +43,11 @@ var MAX_SNAPSHOT_TOTAL_BYTES = 450 * 1024;
 var SNAPSHOT_INDEX_PROP = 'autogifter_snapshot_index';
 var SNAPSHOT_PROP_PREFIX = 'autogifter_snap_';
 var SYNC_CURSOR_PROP_KEY = 'autogifter_sync_cursor';
+var SYNC_LEASE_PROP_KEY = 'AUTOGIFTER_SYNC_LEASE';
+var SYNC_LEASE_TTL_MS = 60000;
+var SYNC_LEASE_RENEW_INTERVAL_MS = 30000;
+var SYNC_LEASE_MAX_BYTES = 256;
+var _syncLeaseTokenSeq = 0;
 var YEARLY_SUPPORT_URL = 'https://yearly.click/support.html';
 var OPEN_LINK_URL_PREFIXES = [
   'https://www.floristone.com/',
@@ -283,6 +288,286 @@ function releaseUserLock(lock) {
     try {
       lock.releaseLock();
     } catch (_) {}
+  }
+}
+
+/**
+ * Generates a short, collision-resistant, PII-free token for sync lease ownership.
+ *
+ * @param {number} now
+ * @return {string}
+ */
+function generateSyncLeaseToken(now) {
+  _syncLeaseTokenSeq = (_syncLeaseTokenSeq + 1) % 1000000;
+  var tsPart = Math.max(0, Math.floor(Number(now) || Date.now())).toString(36);
+  var seqPart = _syncLeaseTokenSeq.toString(36);
+  var randPart = Math.floor(Math.random() * 1679616).toString(36);
+  return tsPart + '_' + seqPart + '_' + randPart;
+}
+
+/**
+ * Normalizes a sync lease owner identifier to a short, PII-free label.
+ *
+ * @param {*} owner
+ * @return {string}
+ */
+function normalizeSyncLeaseOwner(owner) {
+  var raw = typeof owner === 'string' ? owner.trim().toLowerCase() : '';
+  var safe = raw.replace(/[^a-z0-9_-]/g, '').slice(0, 24);
+  return safe || 'sync';
+}
+
+/**
+ * Safely parses the persisted sync lease JSON payload from UserProperties.
+ *
+ * @param {Object|null} userProps
+ * @return {{ token: string, owner: string, acquiredAt: number, expiresAt: number }|null}
+ */
+function readSyncLeaseRecord(userProps) {
+  if (!userProps || typeof userProps.getProperty !== 'function') {
+    return null;
+  }
+  try {
+    var raw = userProps.getProperty(SYNC_LEASE_PROP_KEY);
+    if (!raw || typeof raw !== 'string') {
+      return null;
+    }
+    var parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.token !== 'string' ||
+      !parsed.token ||
+      typeof parsed.expiresAt !== 'number' ||
+      !isFinite(parsed.expiresAt)
+    ) {
+      return null;
+    }
+    return {
+      token: parsed.token,
+      owner: typeof parsed.owner === 'string' ? parsed.owner : 'sync',
+      acquiredAt:
+        typeof parsed.acquiredAt === 'number' && isFinite(parsed.acquiredAt)
+          ? parsed.acquiredAt
+          : 0,
+      expiresAt: parsed.expiresAt,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Acquires the per-user sync lease stored in UserProperties under AUTOGIFTER_SYNC_LEASE.
+ * Takes LockService.getUserLock() only for the brief check-and-write critical section
+ * and always releases it in finally before returning.
+ *
+ * Returns:
+ * - lease handle object when acquired
+ * - false when an unexpired lease exists or LockService.getUserLock() timed out
+ *
+ * @param {string} owner Short PII-free owner label (e.g. 'manual', 'weekly')
+ * @param {Object} [options] Optional { waitMs, ttlMs }
+ * @return {{ token: string, owner: string, acquiredAt: number, expiresAt: number, ttlMs: number, lastRenewedAt: number }|boolean}
+ */
+function acquireSyncLease(owner, options) {
+  var opts = options || {};
+  var waitMs = typeof opts.waitMs === 'number' && opts.waitMs >= 0 ? Math.floor(opts.waitMs) : 1000;
+  var ttlMs =
+    typeof opts.ttlMs === 'number' && opts.ttlMs > 0 ? Math.floor(opts.ttlMs) : SYNC_LEASE_TTL_MS;
+  var normalizedOwner = normalizeSyncLeaseOwner(owner);
+
+  var lock = acquireUserLock(waitMs);
+  if (lock === false) {
+    return false;
+  }
+
+  try {
+    var now = Date.now();
+    var userProps =
+      typeof PropertiesService !== 'undefined' &&
+      PropertiesService &&
+      typeof PropertiesService.getUserProperties === 'function'
+        ? PropertiesService.getUserProperties()
+        : null;
+
+    if (userProps) {
+      var existing = readSyncLeaseRecord(userProps);
+      if (existing && existing.expiresAt > now) {
+        return false;
+      }
+    }
+
+    var token = generateSyncLeaseToken(now);
+    var payload = {
+      token: token,
+      owner: normalizedOwner,
+      acquiredAt: now,
+      expiresAt: now + ttlMs,
+    };
+    var serialized = JSON.stringify(payload);
+    if (getUtf8ByteLength(serialized) > SYNC_LEASE_MAX_BYTES) {
+      payload.owner = 'sync';
+      serialized = JSON.stringify(payload);
+    }
+
+    if (userProps && typeof userProps.setProperty === 'function') {
+      try {
+        userProps.setProperty(SYNC_LEASE_PROP_KEY, serialized);
+      } catch (writeErr) {
+        logAddOnWarn(
+          'AddOn:acquireSyncLease',
+          '[Auto-Gifter] Note writing sync lease property: ' + writeErr,
+          { owner: normalizedOwner },
+          writeErr
+        );
+      }
+    }
+
+    return {
+      token: payload.token,
+      owner: payload.owner,
+      acquiredAt: payload.acquiredAt,
+      expiresAt: payload.expiresAt,
+      ttlMs: ttlMs,
+      lastRenewedAt: now,
+    };
+  } finally {
+    releaseUserLock(lock);
+  }
+}
+
+/**
+ * Periodically renews the active sync lease expiresAt heartbeat inside a brief
+ * LockService.getUserLock() critical section. No-ops without locking when called
+ * before minIntervalMs has elapsed unless options.force is true.
+ *
+ * @param {Object|null} lease
+ * @param {Object} [options] Optional { minIntervalMs, ttlMs, waitMs, force }
+ * @return {boolean}
+ */
+function renewSyncLease(lease, options) {
+  if (!lease || typeof lease !== 'object' || typeof lease.token !== 'string' || !lease.token) {
+    return false;
+  }
+  var opts = options || {};
+  var now = Date.now();
+  var minIntervalMs =
+    typeof opts.minIntervalMs === 'number' && opts.minIntervalMs >= 0
+      ? Math.floor(opts.minIntervalMs)
+      : SYNC_LEASE_RENEW_INTERVAL_MS;
+  var lastRenewedAt =
+    typeof lease.lastRenewedAt === 'number' && isFinite(lease.lastRenewedAt)
+      ? lease.lastRenewedAt
+      : typeof lease.acquiredAt === 'number' && isFinite(lease.acquiredAt)
+        ? lease.acquiredAt
+        : 0;
+  if (!opts.force && now - lastRenewedAt < minIntervalMs) {
+    return true;
+  }
+
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    typeof PropertiesService.getUserProperties !== 'function'
+  ) {
+    return false;
+  }
+
+  var waitMs = typeof opts.waitMs === 'number' && opts.waitMs >= 0 ? Math.floor(opts.waitMs) : 1000;
+  var ttlMs =
+    typeof opts.ttlMs === 'number' && opts.ttlMs > 0
+      ? Math.floor(opts.ttlMs)
+      : typeof lease.ttlMs === 'number' && lease.ttlMs > 0
+        ? lease.ttlMs
+        : SYNC_LEASE_TTL_MS;
+
+  var lock = acquireUserLock(waitMs);
+  if (lock === false) {
+    return false;
+  }
+
+  try {
+    var userProps = PropertiesService.getUserProperties();
+    var stored = readSyncLeaseRecord(userProps);
+    if (!stored || stored.token !== lease.token) {
+      return false;
+    }
+    var renewNow = Date.now();
+    var nextPayload = {
+      token: stored.token,
+      owner: stored.owner,
+      acquiredAt: stored.acquiredAt,
+      expiresAt: renewNow + ttlMs,
+    };
+    if (typeof userProps.setProperty === 'function') {
+      userProps.setProperty(SYNC_LEASE_PROP_KEY, JSON.stringify(nextPayload));
+    }
+    lease.expiresAt = nextPayload.expiresAt;
+    lease.lastRenewedAt = renewNow;
+    return true;
+  } catch (err) {
+    logAddOnWarn('AddOn:renewSyncLease', '[Auto-Gifter] Note renewing sync lease: ' + err, {}, err);
+    return false;
+  } finally {
+    releaseUserLock(lock);
+  }
+}
+
+/**
+ * Releases the per-user sync lease inside a brief LockService.getUserLock() critical
+ * section, deleting AUTOGIFTER_SYNC_LEASE only when the stored token matches lease.token.
+ *
+ * @param {Object|null} lease
+ * @param {Object} [options] Optional { waitMs }
+ * @return {boolean}
+ */
+function releaseSyncLease(lease, options) {
+  if (!lease || typeof lease !== 'object' || typeof lease.token !== 'string' || !lease.token) {
+    return false;
+  }
+  if (
+    typeof PropertiesService === 'undefined' ||
+    !PropertiesService ||
+    typeof PropertiesService.getUserProperties !== 'function'
+  ) {
+    return false;
+  }
+
+  var opts = options || {};
+  var waitMs = typeof opts.waitMs === 'number' && opts.waitMs >= 0 ? Math.floor(opts.waitMs) : 2000;
+  var lock = acquireUserLock(waitMs);
+  if (lock === false) {
+    logAddOnWarn(
+      'AddOn:releaseSyncLease',
+      '[Auto-Gifter] releaseSyncLease deferred: another execution holds the user lock.',
+      { skippedDueToLock: true }
+    );
+    return false;
+  }
+
+  try {
+    var userProps = PropertiesService.getUserProperties();
+    var stored = readSyncLeaseRecord(userProps);
+    if (!stored || stored.token !== lease.token) {
+      return false;
+    }
+    if (typeof userProps.deleteProperty === 'function') {
+      userProps.deleteProperty(SYNC_LEASE_PROP_KEY);
+    } else if (typeof userProps.setProperty === 'function') {
+      userProps.setProperty(SYNC_LEASE_PROP_KEY, '');
+    }
+    return true;
+  } catch (err) {
+    logAddOnWarn(
+      'AddOn:releaseSyncLease',
+      '[Auto-Gifter] Note releasing sync lease: ' + err,
+      {},
+      err
+    );
+    return false;
+  } finally {
+    releaseUserLock(lock);
   }
 }
 
@@ -2566,9 +2851,19 @@ SnapshotBatchContext.prototype.flush = function () {
   if (!this._dirty) {
     return { flushedCount: 0, evictedCount: 0 };
   }
+  var lock = null;
   try {
     if (typeof PropertiesService === 'undefined' || !PropertiesService.getUserProperties) {
       return { flushedCount: 0, evictedCount: 0 };
+    }
+    lock = acquireUserLock(2000);
+    if (lock === false) {
+      logAddOnWarn(
+        'AddOn:SnapshotBatchContext.flush',
+        '[Auto-Gifter] SnapshotBatchContext.flush deferred: another execution holds the user lock.',
+        { skippedDueToLock: true }
+      );
+      return { flushedCount: 0, evictedCount: 0, skippedDueToLock: true };
     }
     var userProps = PropertiesService.getUserProperties();
     var pendingWrites = {};
@@ -2650,6 +2945,8 @@ SnapshotBatchContext.prototype.flush = function () {
       err
     );
     return { flushedCount: 0, evictedCount: 0 };
+  } finally {
+    releaseUserLock(lock);
   }
 };
 
@@ -18142,9 +18439,9 @@ function onSyncAllCelebrations(e) {
     }
   }
 
-  var lock = acquireUserLock(1000);
-  if (lock === false) {
-    logAddOnInfo('[Auto-Gifter] onSyncAllCelebrations skipped: another sync holds the user lock.');
+  var syncLease = acquireSyncLease('manual', { waitMs: 1000 });
+  if (syncLease === false) {
+    logAddOnInfo('[Auto-Gifter] onSyncAllCelebrations skipped: another sync holds the sync lease.');
     return CardService.newActionResponseBuilder()
       .setNotification(
         CardService.newNotification().setText(
@@ -18328,12 +18625,13 @@ function onSyncAllCelebrations(e) {
       giftHistory: syncGiftHistory,
     };
     if (weeklyAutoSyncEnabled) {
-      ensureWeeklyTriggerInstalled(true);
+      ensureWeeklyTriggerInstalled(false, defaultTimeZone);
     }
 
     var syncSnapshotBatch = new SnapshotBatchContext(syncUserProps);
     try {
       for (var m = 0; m < matchedItems.length; m++) {
+        renewSyncLease(syncLease);
         var item = matchedItems[m];
         var timeElapsed = Date.now() - enrichStartTime;
         var withinBudget = timeElapsed < MANUAL_SYNC_BUDGET_MS;
@@ -18621,7 +18919,7 @@ function onSyncAllCelebrations(e) {
       )
       .build();
   } finally {
-    releaseUserLock(lock);
+    releaseSyncLease(syncLease);
   }
 }
 
@@ -18840,10 +19138,20 @@ function removeWeeklyTrigger(alreadyLocked) {
  * and prunes any orphaned dailyCelebrationScan or duplicate autoSyncWeeklyTrigger triggers.
  *
  * @param {boolean} [alreadyLocked] True when caller already holds LockService.getUserLock()
+ * @param {string} [preferredTimeZone] Optional pre-resolved IANA timezone to avoid network fallback while locked
  */
-function ensureWeeklyTriggerInstalled(alreadyLocked) {
+function ensureWeeklyTriggerInstalled(alreadyLocked, preferredTimeZone) {
   if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function')
     return;
+
+  // Resolve timezone before acquiring LockService.getUserLock() so any Calendar.CalendarList.get
+  // fallback RPC never runs while the per-user lock is held.
+  var preResolvedTimeZone =
+    typeof preferredTimeZone === 'string' && preferredTimeZone.trim()
+      ? preferredTimeZone.trim()
+      : alreadyLocked
+        ? ''
+        : resolveUserTimeZone();
 
   var lock = alreadyLocked ? null : acquireUserLock(2000);
   if (lock === false) {
@@ -18856,7 +19164,7 @@ function ensureWeeklyTriggerInstalled(alreadyLocked) {
   try {
     var pruneResult = pruneObsoleteTriggers(true);
     if (!pruneResult.hasWeeklyTrigger && typeof ScriptApp.newTrigger === 'function') {
-      var userTimeZone = resolveUserTimeZone();
+      var userTimeZone = preResolvedTimeZone || resolveUserTimeZone();
       var triggerBuilder = ScriptApp.newTrigger('autoSyncWeeklyTrigger')
         .timeBased()
         .everyWeeks(1)
@@ -18899,16 +19207,16 @@ function autoSyncWeeklyTrigger() {
       return { skippedUnavailable: true };
     }
 
-    var lock = acquireUserLock(5000);
-    if (lock === false) {
+    var syncLease = acquireSyncLease('weekly', { waitMs: 5000 });
+    if (syncLease === false) {
       logAddOnInfo(
-        '[Auto-Gifter] autoSyncWeeklyTrigger skipped: another sync holds the user lock.'
+        '[Auto-Gifter] autoSyncWeeklyTrigger skipped: another sync holds the sync lease.'
       );
       if (obs && typeof obs.log === 'function') {
         obs.log(
           'INFO',
           'AddOn:autoSyncWeeklyTrigger',
-          'Skipped weekly sync because user lock is held',
+          'Skipped weekly sync because sync lease or user lock is held',
           {
             skippedDueToLock: true,
           },
@@ -18931,8 +19239,8 @@ function autoSyncWeeklyTrigger() {
     try {
       var weeklyScriptProps = readScriptPropertiesBulk();
       hydratePartnerCredentialsFromScriptProperties(core, weeklyScriptProps);
-      // Self-heal obsolete/duplicate triggers on every background run without requiring manual sync
-      pruneObsoleteTriggers(true);
+      // Self-heal obsolete/duplicate triggers on every background run inside its own short lock
+      pruneObsoleteTriggers(false);
 
       var weeklyUserProps = readUserPropertiesBulk();
       var weeklyCals = getCalendarsToScan(weeklyUserProps);
@@ -18984,6 +19292,7 @@ function autoSyncWeeklyTrigger() {
               budgetExhausted = true;
               return false;
             }
+            renewSyncLease(syncLease);
           },
           onBeforeEvent: function () {
             if (Date.now() - syncStartTime >= WEEKLY_SYNC_BUDGET_MS) {
@@ -18991,6 +19300,7 @@ function autoSyncWeeklyTrigger() {
               skippedBudget++;
               return false;
             }
+            renewSyncLease(syncLease);
           },
           onFetchError: function (_cal, calErr, calIndex) {
             calendarErrors++;
@@ -19140,7 +19450,7 @@ function autoSyncWeeklyTrigger() {
 
       return summary;
     } finally {
-      releaseUserLock(lock);
+      releaseSyncLease(syncLease);
     }
   }
 
@@ -19347,6 +19657,12 @@ if (typeof module !== 'undefined' && module.exports) {
     removeEnrichmentSnapshot: removeEnrichmentSnapshot,
     SnapshotBatchContext: SnapshotBatchContext,
     MAX_ENRICHMENT_SNAPSHOTS: MAX_ENRICHMENT_SNAPSHOTS,
+    SYNC_LEASE_PROP_KEY: SYNC_LEASE_PROP_KEY,
+    SYNC_LEASE_TTL_MS: SYNC_LEASE_TTL_MS,
+    SYNC_LEASE_RENEW_INTERVAL_MS: SYNC_LEASE_RENEW_INTERVAL_MS,
+    acquireSyncLease: acquireSyncLease,
+    renewSyncLease: renewSyncLease,
+    releaseSyncLease: releaseSyncLease,
     pruneObsoleteTriggers: pruneObsoleteTriggers,
     dailyCelebrationScan: dailyCelebrationScan,
     removeWeeklyTrigger: removeWeeklyTrigger,
