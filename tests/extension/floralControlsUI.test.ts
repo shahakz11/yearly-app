@@ -300,6 +300,82 @@ describe('Shared Floral Controls & ZIP UI (extension/shared/floralControlsUI.js)
     saveBtn.dispatchEvent(new MockEvent('click', { bubbles: true }));
     expect(saved).toHaveLength(1);
     expect(saved[0].deliveryZip).toBe('SW1A 1AA');
+
+    // Fallback ordering with counts (core: null) filters out 0-count options and sorts descending
+    controller.setFloralPrefs({ colors: ['blue'], vaseIncluded: false, petSafe: true });
+    controller.renderFacetControls({
+      floralCategory: { bouquet: 2, plant: 5 },
+      colors: { pink: 3, red: 3, blue: 0 },
+      stemTypes: { roses: 4 },
+      vaseIncluded: 0,
+      petSafe: 0,
+    });
+    const fallbackOrdered = elements.facetsBody.querySelectorAll('.popup-facet-pill');
+    expect(fallbackOrdered.map((p: any) => p.dataset.facetValue || p.dataset.facetKey)).toEqual([
+      'plant',
+      'bouquet',
+      'pink',
+      'red',
+      'blue',
+      'roses',
+      'true',
+    ]);
+  });
+
+  it('hides unselected zero-count facets across all 21 occasions, sorts by descending count, surfaces green/chrysanthemums/plants, and retains selected zero-count pills', () => {
+    const catalog = require('../../shared/catalog.json') as Record<string, any[]>;
+    let activePrefs = floralUi.sanitizeFloralPrefs(null, core);
+    const controller = floralUi.createFloralControlsController({
+      core,
+      recipientName: 'Maya',
+      getFloralPrefs: () => activePrefs,
+      setFloralPrefs: (p: any) => {
+        activePrefs = p;
+      },
+    });
+
+    for (const occ of Object.keys(catalog)) {
+      const counts = core.getCatalogFacetCounts({ occasion: occ });
+      controller.renderFacetControls(counts);
+      const pills = Array.from(
+        controller.elements.facetsBody.querySelectorAll('.popup-facet-pill')
+      ) as any[];
+      for (const pill of pills) {
+        expect(pill.textContent).toMatch(/\(\d+\)$/);
+      }
+      if ((counts.colors.green || 0) > 0) {
+        expect(pills.some((p: any) => p.dataset.facetValue === 'green')).toBe(true);
+      }
+      if ((counts.stemTypes.chrysanthemums || 0) > 0) {
+        expect(pills.some((p: any) => p.dataset.facetValue === 'chrysanthemums')).toBe(true);
+      }
+      if ((counts.stemTypes.plants || 0) > 0) {
+        expect(pills.some((p: any) => p.dataset.facetValue === 'plants')).toBe(true);
+      }
+    }
+
+    // Selected zero-count pill stays rendered so user can deselect it
+    activePrefs = floralUi.sanitizeFloralPrefs(
+      { colors: ['blue'], vaseIncluded: true, petSafe: false },
+      core
+    );
+    const xmasCounts = core.getCatalogFacetCounts({ occasion: 'christmas' });
+    controller.renderFacetControls(xmasCounts);
+    const xmasPills = Array.from(
+      controller.elements.facetsBody.querySelectorAll('.popup-facet-pill')
+    ) as any[];
+    expect(
+      xmasPills.some(
+        (p: any) => p.dataset.facetValue === 'blue' && p.getAttribute('aria-pressed') === 'true'
+      )
+    ).toBe(true);
+    expect(
+      xmasPills.some(
+        (p: any) =>
+          p.dataset.facetKey === 'vaseIncluded' && p.getAttribute('aria-pressed') === 'true'
+      )
+    ).toBe(true);
+    expect(xmasPills.some((p: any) => p.dataset.facetKey === 'petSafe')).toBe(false);
   });
 
   it('wires aria-controls, group role/aria-labelledby, and restores focus across renderFacetControls rebuilds', () => {
